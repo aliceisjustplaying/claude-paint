@@ -225,13 +225,20 @@ impl Style {
                 key.update(texture.to_bits().to_le_bytes());
             }
             let key = format!("{:x}", key.finalize());
-            (dir.join(build).join(format!("{key}.ckpt")), key)
+            (dir.join(build).join(format!("{key}.ckpt.zst")), key)
         });
         if let Some((path, key)) = &cache {
-            if let Ok(bytes) = std::fs::read(path) {
+            let read = std::fs::read(path).ok().and_then(|z| {
+                let size = zstd::zstd_safe::get_frame_content_size(&z).ok()??;
+                zstd::bulk::decompress(&z, usize::try_from(size).ok()?).ok()
+            });
+            if let Some(bytes) = read {
                 if bytes.len() >= 32 && Sha256::digest(&bytes[32..]).as_slice() == &bytes[..32] {
                     if let Ok((cached, header)) = Canvas::read_state(&mut &bytes[32..]) {
                         if header == *key {
+                            // a hit keeps the entry warm: the cache's owner
+                            // evicts by modification time (easel's ground_cache.rs)
+                            let _ = std::fs::File::options().write(true).open(path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
                             // (written with the drain switch on to keep the
                             // paint's packing, below; prepared, it is off)
                             return cached.with_drain(false).with_quarter_tiles(self.palette.quarter_tiles).with_glaze_film(self.palette.glaze_film).with_liquid_film_levels(self.palette.liquid_film_levels).with_sealed_drawing_guide(self.palette.sealed_drawing_guide).with_drawing_optics(self.palette.drawing_optics).with_rag_lift(self.palette.rag_lift).with_knife_skim(self.palette.knife_skim).with_blend_feather(self.palette.blend_feather).with_brush_skim(self.palette.brush_skim).with_material(self.palette.material);
@@ -256,10 +263,15 @@ impl Style {
                 let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
                 let saved = (|| -> std::io::Result<()> {
                     std::fs::create_dir_all(path.parent().unwrap())?;
-                    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-                    file.write_all(&Sha256::digest(&bytes))?;
-                    file.write_all(&bytes)?;
-                    drop(file);
+                    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+                    // level 1 shrinks a ground 3.6-5.8x at about 1 GB/s; the
+                    // pledged size lets a read allocate the ground once
+                    let mut z = zstd::stream::write::Encoder::new(file, 1)?;
+                    z.multithread(std::thread::available_parallelism().map_or(1, |n| n.get() as u32))?;
+                    z.set_pledged_src_size(Some(32 + bytes.len() as u64))?;
+                    z.write_all(&Sha256::digest(&bytes))?;
+                    z.write_all(&bytes)?;
+                    z.finish()?;
                     std::fs::rename(&temp, &path)
                 })();
                 if saved.is_err() { let _ = std::fs::remove_file(temp); }

@@ -14,7 +14,7 @@ pub const FLOW_TICKS: u32 = 64;
 pub(crate) const SOLVENT_FLOOR: f32 = 1e-8;
 const MAX_SUBSTEPS: usize = 64;
 const MAX_OUT: f32 = 0.5;
-const PAR_MIN: usize = 4096;
+const PAR_MIN: usize = 24_576;
 
 pub fn stroke_limit_um(t: f32) -> f32 {
     if t.is_nan() || t <= 0.0 { f32::INFINITY } else { let t = t.min(0.95); STROKE_FILM_UM * (1.0 - t) / t }
@@ -37,10 +37,12 @@ pub fn spread_mm2_min(phi: f32) -> f32 {
     SPREAD_MM2_MIN * phi / (1.0 - phi)
 }
 
+#[derive(Default)]
 struct FlowNext {
     pv: f32,
     ps: f32,
-    lat: Option<Latent>,
+    lat: Latent,
+    lat_dirty: bool,
     hide: Prop,
     cure: f32,
     changed: bool,
@@ -219,7 +221,7 @@ impl Canvas {
                 else { indices.binary_search(&(y * w + x)).ok() }
             };
             let out = &scratch.out;
-            let gather = |k2: usize| -> FlowNext {
+            let gather = |k2: usize, cell: &mut FlowNext| {
                 let i = index(k2);
                 let (x, y) = (i % w, i / w);
                 let (v, s) = (wet.vol[i], wet.solv[i] / COAT_UM);
@@ -235,11 +237,14 @@ impl Canvas {
                 for &(fx, fy, d) in from.iter().flatten() {
                     if let Some(ki) = at(fx, fy) && out[ki][d] > 0.0 { any_in = true; break; }
                 }
+                cell.lat_dirty = false;
                 if gone <= 0.0 && !any_in {
                     let cure = cure_of(i);
                     let hide = wet.hide[i];
                     let flowing = if drain { v * (1.0 - hide[7].clamp(0.0, 1.0)) } else { v };
-                    return FlowNext { pv: v, ps: s, lat: None, hide, cure, changed: false, mob: mob_of(flowing, s, cure), th_in: 0.0, cap: 0.0 };
+                    cell.changed = false;
+                    cell.mob = mob_of(flowing, s, cure);
+                    return;
                 }
                 let keep = if l > 0.0 { ((l - gone) / l).max(0.0) } else { 0.0 };
                 let (mut pv, mut ps, mut hide, mut cure) = (v * keep, s * keep, wet.hide[i], cure_of(i));
@@ -254,7 +259,14 @@ impl Canvas {
                         hide[7] = (pk * v / pv).min(1.0);
                     }
                 }
-                let mut lat: Option<Latent> = None;
+                let init_lat = |cell: &mut FlowNext| {
+                    if !cell.lat_dirty {
+                        cell.lat.color[..lat_len].copy_from_slice(&wet.lat[i].color[..lat_len]);
+                        cell.lat.parts.clone_from(&wet.lat[i].parts);
+                        if !cell.lat.layers.is_empty() { cell.lat.layers.clear(); }
+                        cell.lat_dirty = true;
+                    }
+                };
                 let (mut qin, mut thin) = (0.0f32, 0.0f32);
                 if any_in {
                     for &(fx, fy, d) in from.iter().flatten() {
@@ -267,13 +279,13 @@ impl Canvas {
                         if lj <= 0.0 { continue; }
                         let (qp, qs) = (q * vj / lj, q * (wet.solv[j] / COAT_UM) / lj);
                         if qp > 0.0 {
-                            let ldst = lat.get_or_insert_with(|| wet.lat[i].clone());
+                            init_lat(cell);
                             qin += qp;
                             thin += qp * th_of(j);
                             cure = if pv + qp > 0.0 { cure + (cure_of(j) - cure) * qp / (pv + qp) } else { cure };
                             let hj = wet.hide[j];
                             let hj = if drain { let mut h = crate::bristle::fluid_of(hj); h[4] = crate::bristle::surface_oil(&hj); h } else { hj };
-                            mix_into_n(&mut pv, ldst, &mut hide, qp, &wet.lat[j], hj, lat_len);
+                            mix_into_n(&mut pv, &mut cell.lat, &mut hide, qp, &wet.lat[j], hj, lat_len);
                         }
                         ps += qs;
                     }
@@ -283,25 +295,27 @@ impl Canvas {
                     let scatter = hide[0];
                     pv = crate::bristle::ground_drain(&mut cap, pv, &mut hide);
                     if e9 && scatter > 0.0 {
-                        lat.get_or_insert_with(|| wet.lat[i].clone()).concentrate(hide[0] / scatter);
+                        init_lat(cell);
+                        cell.lat.concentrate(hide[0] / scatter);
                     }
                 }
                 let cure = if pv <= 0.0 { 0.0 } else { cure };
                 let own = th_of(i);
                 let th_in = if qin <= 0.0 { own } else if own > 0.0 && v * keep > 0.0 { (own * v * keep + thin) / (v * keep + qin) } else { thin / qin };
                 let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
-                FlowNext { pv, ps, lat, hide, cure, changed: true, mob: mob_of(flowing, ps, cure), th_in, cap }
+                (cell.pv, cell.ps, cell.hide, cell.cure, cell.changed, cell.mob, cell.th_in, cell.cap) =
+                    (pv, ps, hide, cure, true, mob_of(flowing, ps, cure), th_in, cap);
             };
-            scratch.next.clear();
+            if scratch.next.len() < len { scratch.next.resize_with(len, FlowNext::default); }
             if parallel {
-                (0..len).into_par_iter().map(gather).collect_into_vec(&mut scratch.next);
+                scratch.next[..len].par_iter_mut().enumerate().for_each(|(k2, cell)| gather(k2, cell));
             } else {
-                scratch.next.extend((0..len).map(gather));
+                for (k2, cell) in scratch.next[..len].iter_mut().enumerate() { gather(k2, cell); }
             }
 
             m_max = 0.0;
             scratch.active.clear();
-            for (k2, cell) in scratch.next.iter_mut().enumerate() {
+            for (k2, cell) in scratch.next[..len].iter_mut().enumerate() {
                 let i = if sparse { scratch.indices[k2] } else { (y0 + k2 / rw) * w + x0 + k2 % rw };
                 if cell.mob > 0.0 {
                     m_max = m_max.max(cell.mob);
@@ -317,11 +331,13 @@ impl Canvas {
                 self.wet.vol[i] = cell.pv;
                 if cell.ps > 0.0 && self.wet.solv[i] <= 0.0 { solvent.push(i); }
                 self.wet.solv[i] = cell.ps * COAT_UM;
-                if let Some(lat) = cell.lat.take() {
-                    self.wet.lat[i] = lat;
+                if cell.lat_dirty {
+                    let dst = &mut self.wet.lat[i];
+                    dst.color[..lat_len].copy_from_slice(&cell.lat.color[..lat_len]);
+                    dst.parts.clone_from(&cell.lat.parts);
                 }
                 if !self.wet.lat[i].layers.is_empty() {
-                    self.wet.lat[i].layers.clear();
+                    self.wet.lat[i].layers = Vec::new();
                 }
                 self.wet.hide[i] = cell.hide;
                 if soaks { self.absorb[i] = cell.cap; }

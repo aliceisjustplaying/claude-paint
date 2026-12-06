@@ -304,31 +304,24 @@ impl Canvas {
     /// packed layer follows the relief (`settle_for`).
     pub(crate) fn wet_surface(&self) -> Vec<f32> {
         let (w, h) = (self.f.w, self.f.h);
+        if self.engine < 4 || self.engine >= 9 {
+            return (0..w * h).into_par_iter().map(|i| self.height[i] + self.wet.vol[i] * COAT_UM + self.wet.solv.get(i).copied().unwrap_or(0.0)).collect();
+        }
         let wet: Vec<f32> = self.wet.vol.par_iter().enumerate().map(|(i, v)| v * COAT_UM + self.wet.solv.get(i).copied().unwrap_or(0.0)).collect();
-        // (the drain switch: the paint still liquid, above a packed layer)
+        if wet.par_iter().all(|&a| a <= 0.0) {
+            return self.height.clone();
+        }
         let liquid = |i: usize| {
             let paint = self.wet.vol[i] * COAT_UM;
             if self.drain { paint - paint * self.wet.hide[i][7].clamp(0.0, 1.0) } else { paint }
         };
-        if self.engine < 4 {
-            return self.height.par_iter().zip(&wet).map(|(a, b)| a + b).collect();
-        }
-        // (no wet paint anywhere: every pixel is its dry height, without the blurs)
-        if wet.par_iter().all(|&a| a <= 0.0) {
-            return self.height.clone();
-        }
         let Bands { r1, .. } = Bands::at(self.px_mm());
-        if self.engine >= 9 {
-            return self.height.par_iter().zip(&wet).map(|(a, b)| a + b).collect();
-        }
         let fine = box_blur(&box_blur(&self.height, w, h, r1), w, h, r1);
         (0..w * h)
             .into_par_iter()
             .map(|i| {
                 let a = wet[i];
-                if a <= 0.0 {
-                    return self.height[i];
-                }
+                if a <= 0.0 { return self.height[i]; }
                 let bridge = if self.liquid_film_levels { liquid(i) + self.wet.solv.get(i).copied().unwrap_or(0.0) } else { liquid(i) };
                 let keep = (-bridge / BRIDGE_UM).exp();
                 fine[i] + (self.height[i] - fine[i]) * keep + a
@@ -336,21 +329,12 @@ impl Canvas {
             .collect()
     }
 
-    /// `settle`, with each pixel's paint leveling for its own time `sets`
-    /// (s): how long it stayed fluid (see `drying`). With `fluid`, only that
-    /// share of each pixel's film flows (the drain switch: the rest has
-    /// packed on an absorbent ground, `bristle::ground_drain`). The packed
-    /// layer is a filter cake bonded to the ground: it follows the relief
-    /// and keeps its thickness, and the liquid above it levels over its top,
-    /// its depth setting how fast (as depth cubed) and how much of the relief
-    /// under it it bridges. Only the liquid is rescaled and conserved, so no
-    /// pixel ends below its packed layer, and the film returned is the two's.
-    /// Where nothing has packed (`fluid` 1) it is as without `fluid`.
     pub(crate) fn settle_for(&mut self, rect: (usize, usize, usize, usize), add: &[f32], stiff: &[f32], sets: &[f32], bridge: bool, fluid: Option<&[f32]>) -> Vec<f32> {
-        self.settle_with_transport(rect, add, stiff, sets, bridge, fluid, None)
+        self.settle_with_transport(rect, add, stiff, sets, bridge, fluid, None, true)
     }
 
-    pub(crate) fn settle_with_transport(&mut self, rect: (usize, usize, usize, usize), add: &[f32], stiff: &[f32], sets: &[f32], bridge: bool, fluid: Option<&[f32]>, transport: Option<&mut Vec<(usize, usize, f32)>>) -> Vec<f32> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn settle_with_transport(&mut self, rect: (usize, usize, usize, usize), add: &[f32], stiff: &[f32], sets: &[f32], bridge: bool, fluid: Option<&[f32]>, transport: Option<&mut Vec<(usize, usize, f32)>>, raise: bool) -> Vec<f32> {
         // far below any film is nothing at all (see ADD_EPS_UM): zero it so
         // float residue can't pose as paint in the ratios below
         let clean: Vec<f32>;
@@ -457,16 +441,27 @@ impl Canvas {
         if let Some(transport) = transport {
             let target = out;
             out = liq.to_vec();
+            let mut donors = Vec::new();
+            let mut receivers = Vec::new();
+            let mut zeros = Vec::new();
             for vertical in [false, true] {
                 let (lines, len) = if vertical { (rw, rh) } else { (rh, rw) };
+                zeros.resize(len + 1, 0u32);
                 for line in 0..lines {
                     let index = |p| if vertical { p * rw + line } else { line * rw + p };
-                    let donors: Vec<_> = (0..len).filter(|&p| out[index(p)] > target[index(p)]).collect();
-                    let receivers: Vec<_> = (0..len).filter(|&p| out[index(p)] < target[index(p)]).collect();
+                    donors.clear();
+                    receivers.clear();
+                    zeros[0] = 0;
+                    for p in 0..len {
+                        let idx = index(p);
+                        zeros[p + 1] = zeros[p] + u32::from(liq[idx] <= 0.0);
+                        if out[idx] > target[idx] { donors.push(p); }
+                        else if out[idx] < target[idx] { receivers.push(p); }
+                    }
                     let (mut d, mut r) = (0, 0);
                     while d < donors.len() && r < receivers.len() {
                         let (from, to) = (donors[d], receivers[r]);
-                        if from.abs_diff(to) > 2 * r2 || (from.min(to)..from.max(to)).any(|p| liq[index(p)] <= 0.0) {
+                        if from.abs_diff(to) > 2 * r2 || zeros[from.max(to)] > zeros[from.min(to)] {
                             if from < to { d += 1; } else { r += 1; }
                             continue;
                         }
@@ -485,35 +480,26 @@ impl Canvas {
                 }
             }
         }
-        // (the drain switch: the liquid, which bridges the relief, and the
-        // film, the packed layer under it plus the liquid)
         let liquid = under.map(|p| {
             let l = out.clone();
             out.par_iter_mut().zip(p).for_each(|(o, &p)| {
-                if p > 0.0 {
-                    *o += p;
-                }
+                if p > 0.0 { *o += p; }
             });
             l
         });
-        self.raise(rect, &old, add, &out);
-        // engine 4: a thick film bridges the fine relief under it (the weave,
-        // the ground's brush marks): its top is shaped by the brush, not by
-        // what it covers, so the fine relief fades from its surface over
-        // some tens of µm of paint. Only the surface: the film's thickness
-        // (and so its color) is as leveled above.
-        if bridge && self.engine < 9 {
-            box_blur_into(old, rw, rh, r1, mid);
-            box_blur_into(mid, rw, rh, r1, fine);
-            for y in 0..rh {
-                for x in 0..rw {
-                    let i = y * rw + x;
-                    if add[i] > 0.0 {
-                        // (by the film as it leveled here: thin on a peak it
-                        // drained from; with the drain switch its liquid)
-                        let depth = liquid.as_ref().map_or(out[i], |l| l[i]);
-                        let keep = (-depth.max(0.0) / BRIDGE_UM).exp();
-                        self.height[(y0 + y) * w + x0 + x] -= (old[i] - fine[i]) * (1.0 - keep);
+        if raise {
+            self.raise(rect, &old, add, &out);
+            if bridge && self.engine < 9 {
+                box_blur_into(old, rw, rh, r1, mid);
+                box_blur_into(mid, rw, rh, r1, fine);
+                for y in 0..rh {
+                    for x in 0..rw {
+                        let i = y * rw + x;
+                        if add[i] > 0.0 {
+                            let depth = liquid.as_ref().map_or(out[i], |l| l[i]);
+                            let keep = (-depth.max(0.0) / BRIDGE_UM).exp();
+                            self.height[(y0 + y) * w + x0 + x] -= (old[i] - fine[i]) * (1.0 - keep);
+                        }
                     }
                 }
             }

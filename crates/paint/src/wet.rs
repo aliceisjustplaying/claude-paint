@@ -196,7 +196,7 @@ impl Latent {
     }
 
     pub(crate) fn blend_parts(&mut self, other: &Self, weight: f32) {
-        self.layers = Vec::new();
+        if !self.layers.is_empty() { self.layers = Vec::new(); }
         if self.parts.is_empty() && other.parts.is_empty() { return; }
         self.scale_parts(1.0 - weight);
         self.add_parts(other, weight);
@@ -455,12 +455,17 @@ impl Wet {
 /// Mix `v` of (`lat`, `hide`) into a reservoir (`rv`, `rl`, `rh`).
 #[inline]
 pub fn mix_into(rv: &mut f32, rl: &mut Latent, rh: &mut Prop, v: f32, lat: &Latent, hide: Prop) {
+    mix_into_n(rv, rl, rh, v, lat, hide, LAT);
+}
+
+#[inline]
+pub(crate) fn mix_into_n(rv: &mut f32, rl: &mut Latent, rh: &mut Prop, v: f32, lat: &Latent, hide: Prop, lat_len: usize) {
     if v <= 0.0 {
         return;
     }
     let t = *rv + v;
     let a = v / t;
-    for k in 0..LAT {
+    for k in 0..lat_len {
         rl[k] += (lat[k] - rl[k]) * a;
     }
     rl.blend_parts(lat, a);

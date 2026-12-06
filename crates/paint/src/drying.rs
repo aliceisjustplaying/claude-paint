@@ -810,26 +810,23 @@ impl Canvas {
         let mut add = Vec::with_capacity(ew * eh);
         let mut stiff = Vec::with_capacity(ew * eh);
         let mut sets = Vec::with_capacity(ew * eh);
-        let mut fluid = Vec::with_capacity(ew * eh);
-        let mut old = Vec::with_capacity(ew * eh);
+        let mut fluid = if self.drain { Vec::with_capacity(ew * eh) } else { Vec::new() };
         for y in ex.1..ex.3 {
             for x in ex.0..ex.2 {
                 let i = y * w + x;
                 add.push(if self.wet.vol[i] >= 1e-5 { self.wet.vol[i] * COAT_UM } else { 0.0 });
                 stiff.push(self.wet.hide[i][1]);
                 sets.push(self.wet.clock.px[i].lev);
-                fluid.push(1.0 - self.wet.hide[i][7].clamp(0.0, 1.0));
-                old.push(self.height[i]);
+                if self.drain { fluid.push(1.0 - self.wet.hide[i][7].clamp(0.0, 1.0)); }
             }
         }
         let mut transport = Vec::new();
-        let t = self.settle_with_transport(ex, &add, &stiff, &sets, true, self.drain.then_some(&fluid[..]), Some(&mut transport));
-        self.transport_settled(ex, &add, &t, &transport, &mut vec![0.0; ew * eh]);
+        let t = self.settle_with_transport(ex, &add, &stiff, &sets, true, self.drain.then_some(&fluid[..]), Some(&mut transport), false);
+        self.transport_settled(ex, &add, &t, &transport, &mut []);
         for y in ex.1..ex.3 {
             for x in ex.0..ex.2 {
                 let i = y * w + x;
                 let k = (y - ex.1) * ew + x - ex.0;
-                self.height[i] = old[k];
                 if add[k] > 0.0 {
                     self.wet.vol[i] = t[k] / COAT_UM;
                     let p = &mut self.wet.clock.px[i];
@@ -844,6 +841,7 @@ impl Canvas {
         let (w, ew, eh) = (self.f.w, ex.2 - ex.0, ex.3 - ex.1);
         let mut volumes = add.to_vec();
         let packed: Vec<_> = add.iter().enumerate().map(|(k, &a)| a * self.wet.hide[(ex.1 + k / ew) * w + ex.0 + k % ew][7]).collect();
+        let timed = self.wet.clock.px.len() == self.f.w * self.f.h;
         for &(from, to, amount) in transport {
             let i = (ex.1 + from / ew) * w + ex.0 + from % ew;
             let j = (ex.1 + to / ew) * w + ex.0 + to % ew;
@@ -852,19 +850,15 @@ impl Canvas {
             let latent = &mut self.wet.lat[j];
             let hide = &mut self.wet.hide[j];
             let volume = volumes[to] + amount;
-            if self.wet.clock.px.len() == self.f.w * self.f.h {
+            let weight = amount / volume;
+            if timed {
                 let cure = self.wet.clock.px[i].cure;
                 let receiver = &mut self.wet.clock.px[j];
-                receiver.cure += (cure - receiver.cure) * (amount / volume);
+                receiver.cure += (cure - receiver.cure) * weight;
             }
-            let weight = amount / volume;
-            for k in 0..crate::wet::LAT {
-                latent[k] += (source[k] - latent[k]) * weight;
-            }
-            latent.blend_parts(&source, amount / volume);
-            for k in 0..hide.len() {
-                hide[k] += (prop[k] - hide[k]) * (amount / volume);
-            }
+            for k in 0..crate::wet::LAT { latent[k] += (source[k] - latent[k]) * weight; }
+            latent.blend_parts(&source, weight);
+            for k in 0..hide.len() { hide[k] += (prop[k] - hide[k]) * weight; }
             volumes[from] -= amount;
             volumes[to] = volume;
         }
@@ -875,7 +869,9 @@ impl Canvas {
                 let i = (ex.1 + y) * w + ex.0 + x;
                 let hd = &mut self.wet.hide[i];
                 hd[7] = packed[k] / t[k];
-                oil[k] = if self.drain { crate::bristle::surface_oil(hd) * crate::wet::PACKED_OIL / hd[5].max(0.05) } else { hd[4] };
+                if !oil.is_empty() {
+                    oil[k] = if self.drain { crate::bristle::surface_oil(hd) * crate::wet::PACKED_OIL / hd[5].max(0.05) } else { hd[4] };
+                }
             }
         }
     }
@@ -995,21 +991,27 @@ impl Canvas {
         // either side) keeps its share (see `wet::over_share`)
         let cover = {
             let wet = &self.wet;
-            // (two passes: a gap two pixels wide closes too)
             cv.clear();
-            cv.extend((ex.1..ex.3).flat_map(|y| (ex.0..ex.2).map(move |x| if wet.vol[y * w + x] >= 1e-5 { wet.cover[y * w + x] } else { 0.0 })));
-            for _ in 0..2 {
-                prev.clone_from(cv);
-                let held = |x: usize, y: usize| prev[(y - ex.1) * ew + x - ex.0];
-                for y in ex.1 + 1..ex.3.saturating_sub(1) {
-                    for x in ex.0 + 1..ex.2.saturating_sub(1) {
-                        let c = held(x, y);
-                        if c >= 1.0 || c <= 0.0 {
-                            continue;
+            let mut any_partial = false;
+            for y in ex.1..ex.3 {
+                let row = y * w;
+                for x in ex.0..ex.2 {
+                    let c = if wet.vol[row + x] >= 1e-5 { wet.cover[row + x] } else { 0.0 };
+                    if c > 0.0 && c < 1.0 { any_partial = true; }
+                    cv.push(c);
+                }
+            }
+            if any_partial {
+                for _ in 0..2 {
+                    prev.clone_from(cv);
+                    let held = |x: usize, y: usize| prev[(y - ex.1) * ew + x - ex.0];
+                    for y in ex.1 + 1..ex.3.saturating_sub(1) {
+                        for x in ex.0 + 1..ex.2.saturating_sub(1) {
+                            let c = held(x, y);
+                            if c >= 1.0 || c <= 0.0 { continue; }
+                            let across = [((x - 1, y), (x + 1, y)), ((x, y - 1), (x, y + 1)), ((x - 1, y - 1), (x + 1, y + 1)), ((x + 1, y - 1), (x - 1, y + 1))];
+                            cv[(y - ex.1) * ew + x - ex.0] = across.iter().fold(c, |m, &(a, b)| m.max(held(a.0, a.1).min(held(b.0, b.1))));
                         }
-                        // bridged between two opposite neighbors, any direction
-                        let across = [((x - 1, y), (x + 1, y)), ((x, y - 1), (x, y + 1)), ((x - 1, y - 1), (x + 1, y + 1)), ((x + 1, y - 1), (x - 1, y + 1))];
-                        cv[(y - ex.1) * ew + x - ex.0] = across.iter().fold(c, |m, &(a, b)| m.max(held(a.0, a.1).min(held(b.0, b.1))));
                     }
                 }
             }

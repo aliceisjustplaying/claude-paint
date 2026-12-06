@@ -51,7 +51,7 @@ pub(crate) fn contact_level(height: &[f32], w: usize, h: usize, r: usize) -> Vec
 }
 
 /// Median of `s[i - r ..= i + r]` (edges repeated) into `out[i]`.
-fn running_median(s: &[f32], r: usize, out: &mut [f32]) {
+pub(crate) fn running_median(s: &[f32], r: usize, out: &mut [f32]) {
     let n = s.len();
     let at = |i: isize| s[i.clamp(0, n as isize - 1) as usize];
     let mut win: Vec<f32> = (-(r as isize)..=r as isize).map(at).collect();
@@ -555,9 +555,7 @@ impl Held {
         for (i, b) in self.bristles.iter_mut().enumerate() {
             let k = 0.75 + 0.5 * crate::rng::hash2(i as i64, 17, 3);
             if t > 0.0 {
-                // a thinned load: the hairs take up `amount` of liquid, the
-                // share `t` of it solvent (crate::thinner)
-                let v = amount * full * k * if crate::thinner::exchange() { (1.0 - t).powf(crate::thinner::exchange_kj().1) } else { 1.0 };
+                let v = amount * full * k;
                 let vp = v * (1.0 - t);
                 b.cure = mix_cure(b.cure, b.vol, 0.0, vp);
                 mix_into(&mut b.vol, &mut b.lat, &mut b.hide, vp, &lat, [scatter, paint.stiff, paint.drying, paint.solvent, paint.oil, paint.packed, paint.floor, 0.0, paint.oil_volume, 0.0]);
@@ -855,52 +853,42 @@ pub(crate) fn grow(b: &mut Bounds, x0: usize, y0: usize, x1: usize, y1: usize) {
 }
 
 impl Surf {
-    /// Lay `v` coats of paint of cure `cure` (0: fresh) at pixel `i`: it
-    /// mixes by volume into the color and into the film's cure, so the next
-    /// bristle feels the film as it now is, not as it was at the last wait.
     #[inline]
     pub(crate) unsafe fn add(&self, i: usize, v: f32, lat: &Latent, hide: Prop, cure: f32) {
+        if v <= 0.0 { return; }
+        let (v, hide) = if self.lean && hide[3] > 0.0 {
+            let mut h = hide;
+            h[3] = 0.0;
+            (v * (1.0 - hide[3].clamp(0.0, 0.95)), h)
+        } else {
+            (v, hide)
+        };
+        let hide = if self.drain { fluid_of(hide) } else { hide };
+        unsafe { self.add_prepared(i, v, lat, hide, cure) }
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn add_prepared(&self, i: usize, v: f32, lat: &Latent, hide: Prop, cure: f32) {
+        if v <= 0.0 { return; }
         unsafe {
-            if v <= 0.0 {
-                return;
-            }
-            // engine 4: the solvent in the paint evaporates as it is laid
-            // (in minutes: before anything else can work it), leaving a film
-            // of the paint's own body that much thinner
-            let (v, hide) = if self.lean && hide[3] > 0.0 {
-                let mut h = hide;
-                h[3] = 0.0;
-                (v * (1.0 - hide[3].clamp(0.0, 0.95)), h)
-            } else {
-                (v, hide)
-            };
             let vol = &mut *self.vol.add(i);
             let l = &mut *self.lat.add(i);
             let hd = &mut *self.hide.add(i);
             let t = *vol + v;
             let a = v / t;
-            for k in 0..LAT {
+            let lat_len = if self.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
+            for k in 0..lat_len {
                 l[k] += (lat[k] - l[k]) * a;
             }
             l.blend_parts(lat, a);
-            // (the drain switch: paint laid is fluid however packed it was
-            // where the brush took it up; the film's packed share, by
-            // volume, thins)
-            let hide = if self.drain { fluid_of(hide) } else { hide };
             for k in 0..hd.len() {
                 hd[k] += (hide[k] - hd[k]) * a;
             }
             if self.cure_now && !self.dry.is_null() {
-                // (a film too thin for `wait` to count is bare: no cure)
                 let p = &mut *self.dry.add(i);
                 p.cure = if t < 1e-5 { 0.0 } else { p.cure + (cure - p.cure) * a };
             }
             *vol = t;
-            // engine 4: an absorbent ground under the film draws oil out of
-            // the paint just laid, until its pores are full: a thin wash goes
-            // lean (stiff, matte, quick to set), thick paint barely notices.
-            // With the drain switch it drains the film as its pigment packs,
-            // from the ground up (`ground_drain`)
             if !self.absorb.is_null() {
                 let scatter = hd[0];
                 *vol = if self.drain { ground_drain(&mut *self.absorb.add(i), t, hd) } else { ground_draw(&mut *self.absorb.add(i), v, t, hd) };
@@ -909,25 +897,34 @@ impl Surf {
         }
     }
 
-    /// `add`, for paint a brush lays from its load: with `skim` it mixes
-    /// with only the top `skim` coats of the wet paint there, and the paint
-    /// below lies buried under it, out of sight.
     #[inline]
     pub(crate) unsafe fn lay(&self, i: usize, v: f32, lat: &Latent, hide: Prop, cure: f32) {
-        if self.drain && v <= 0.0 {
-            return;
-        }
-        if self.skim <= 0.0 {
-            return unsafe { self.add(i, v, lat, hide, cure) };
+        if self.drain && v <= 0.0 { return; }
+        let (keep, hide) = if self.lean && hide[3] > 0.0 {
+            let mut h = hide;
+            h[3] = 0.0;
+            (1.0 - hide[3].clamp(0.0, 0.95), h)
+        } else {
+            (1.0, hide)
+        };
+        let hide = if self.drain { fluid_of(hide) } else { hide };
+        unsafe { self.lay_prepared(i, v, keep, lat, hide, cure, self.skim) }
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn lay_prepared(&self, i: usize, v: f32, keep: f32, lat: &Latent, hide: Prop, cure: f32, skim: f32) {
+        if self.drain && v <= 0.0 { return; }
+        if skim <= 0.0 {
+            return unsafe { self.add_prepared(i, v * keep, lat, hide, cure) };
         }
         unsafe {
-            if self.layers && *self.vol.add(i) > self.skim {
-                return self.lay_layers(i, v, lat, hide, cure, self.skim);
+            if self.layers && *self.vol.add(i) > skim {
+                return self.lay_layers(i, v * keep, lat, hide, cure, skim);
             }
-            let buried = (*self.vol.add(i) - self.skim).max(0.0);
+            let buried = (*self.vol.add(i) - skim).max(0.0);
             let below = (self.drain && buried > 0.0).then(|| skim_top(&mut *self.hide.add(i), *self.vol.add(i), buried));
             *self.vol.add(i) -= buried;
-            self.add(i, v, lat, hide, cure);
+            self.add_prepared(i, v * keep, lat, hide, cure);
             *self.vol.add(i) += buried;
             if let Some(below) = below {
                 restore_buried(&mut *self.hide.add(i), &below, buried / *self.vol.add(i));
@@ -1293,31 +1290,25 @@ pub(crate) fn footprint(tool: &Tool, pts: &[(f32, f32)], shake: f32, scale: f32,
     footprint_checked(tool, pts, shake, scale, w, h).unwrap_or_else(|| panic!("non-finite brush footprint (gesture or tool parameters)"))
 }
 
-/// `footprint`, or None if it isn't finite.
 pub(crate) fn footprint_checked(tool: &Tool, pts: &[(f32, f32)], shake: f32, scale: f32, w: usize, h: usize) -> Option<Option<Rect>> {
-    if pts.is_empty() {
-        return Some(None);
-    }
-    let s = scale;
-    let px: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (x * s, y * s)).collect();
+    if pts.is_empty() { return Some(None); }
+    let px: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (x * scale, y * scale)).collect();
     let path = if px.len() >= 2 { densify(&px) } else { px };
+    footprint_of_path(tool, &path, shake, scale, w, h)
+}
+
+fn footprint_of_path(tool: &Tool, path: &[(f32, f32)], shake: f32, scale: f32, w: usize, h: usize) -> Option<Option<Rect>> {
+    if path.is_empty() { return Some(None); }
+    let s = scale;
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for &(x, y) in &path {
-        x0 = x0.min(x);
-        y0 = y0.min(y);
-        x1 = x1.max(x);
-        y1 = y1.max(y);
+    for &(x, y) in path {
+        x0 = x0.min(x); y0 = y0.min(y); x1 = x1.max(x); y1 = y1.max(y);
     }
     let shake_px = shake.abs() * (0.05 * tool.width + 0.12) * s * 1.5;
     let half = tool.width * 0.5 * s * (1.0 + tool.splay.abs() * 0.5);
     let root = (ROOT_MAX + 0.12 * tool.ragged.abs()) * std::f32::consts::SQRT_2 * half;
     let bend = tool.length * s * LEN_MAX + root * tool.splay.abs() * 0.3;
     let rb = (tool.hair_radius() * s).max(0.55);
-    // exchange rect: capsule ± (rb + 1); plough target ≤ off from a pixel in
-    // it, off = rb + 1; bounds padding off + 2; plus rounding
-    // a pointed tool's hairs lay tracks up to the tool's half-width wide
-    // (a wet tuft bridging between its hairs, see `drag_on`), ploughing up
-    // to twice that away
     let bridge = if tool.point > 0.0 { 3.0 * half } else { 0.0 };
     let pad = shake_px + root + bend * 0.6 + (rb + 1.0) + 2.0 * (rb + 1.0) + bridge + 4.0;
     if !pad.is_finite() || !x0.is_finite() || !x1.is_finite() || !y0.is_finite() || !y1.is_finite() {
@@ -1413,133 +1404,102 @@ pub(crate) unsafe fn drag_on(
     sf.sweep_spacing = if step > rb.max(1.25) { Some(rb.max(1.25)) } else { None };
     let nsteps = ((total / step).ceil() as usize).max(1);
     let bend_len = tool.length * (0.25 + 0.75 * (1.0 - tool.stiffness));
-    let lim = limit(footprint_checked(&tool, &g.pts, g.shake, s, sf.fw, sf.fh));
-
+    let lim = limit(footprint_of_path(&tool, &path, g.shake, s, sf.fw, sf.fh));
     for b in &mut held.bristles {
         b.prev = [None, None];
         b.bend = (0.0, 0.0);
     }
     let mut seg = 0usize;
     let mut last_dir = (1.0f32, 0.0f32);
-    // capillary feed per step (a share per distance, so any resolution
-    // feeds the tip alike)
-    // (the widest a track may be, bounded in `footprint`)
     let half_max = tool.width * 0.5 * s * (1.0 + tool.splay * 0.5);
-    // per hair: the radius (pixels) of the track it lays this step
-    let mut excl = vec![rb; held.bristles.len()];
-    let mut shift = vec![0.0f32; held.bristles.len()];
-    let mut contact: Vec<Option<((f32, f32), f32)>> = vec![None; held.bristles.len()];
-    let mut order: Vec<(f32, usize)> = Vec::with_capacity(held.bristles.len());
+    let nb = held.bristles.len();
+    let pointed = tool.point > 0.0;
+    let mut excl = if pointed { vec![rb; nb] } else { Vec::new() };
+    let mut shift = if pointed { vec![0.0f32; nb] } else { Vec::new() };
+    let mut contact: Vec<Option<((f32, f32), f32)>> = vec![None; nb];
+    let mut order: Vec<(f32, usize)> = if pointed { Vec::with_capacity(nb) } else { Vec::new() };
     let feed_k = tool.point * (1.0 - (-(step / s) / (FEED_WIDTHS * tool.width).max(0.3)).exp());
-    // the hair that comes down first: the tip. However lightly the brush is
-    // pressed or lifted, the tip is on the canvas until the hand leaves it
-    // at the path's end (a lift-off draws down to the tip, it doesn't stop
-    // short of the end where the pressure falls below the tip's own length)
     let tip = held.bristles.iter().enumerate().min_by(|a, b| a.1.thresh.total_cmp(&b.1.thresh)).map_or(0, |(i, _)| i);
-    for k in 0..=nsteps {
-        let d = (k as f32 * step).min(total);
-        while seg + 1 < path.len() - 1 && arc[seg + 1] < d {
-            seg += 1;
-        }
-        let seg_len = (arc[seg + 1] - arc[seg]).max(1e-6);
-        let f = ((d - arc[seg]) / seg_len).clamp(0.0, 1.0);
-        let (ax, ay) = path[seg];
-        let (bx, by) = path[seg + 1];
-        let hx = ax + (bx - ax) * f;
-        let hy = ay + (by - ay) * f;
-        let dir = if seg_len > 1e-3 { ((bx - ax) / seg_len, (by - ay) / seg_len) } else { last_dir };
-        last_dir = dir;
-        // the hand is never exact: the path drifts sideways a little and the
-        // pressure breathes, both slowly along the stroke
-        let lw = (tool.width * 2.5 + 6.0) * s;
-        let hs = id as u64 * 7919;
-        let off = g.shake * (0.05 * tool.width + 0.12) * s * (wander(d / lw, hs + 1) + 0.5 * wander(d / (lw * 0.37), hs + 2));
-        let (hx, hy) = (hx - dir.1 * off, hy + dir.0 * off);
-        let u = if total > 0.0 { d / total } else { 0.5 };
-        let p = (g.pressure_at(u) * (1.0 + g.shake * 0.14 * wander(d / (lw * 0.8), hs + 3))).clamp(0.0, 1.0);
-        let theta = match g.orient {
-            Orient::Across => dir.1.atan2(dir.0) + std::f32::consts::FRAC_PI_2,
-            Orient::Along => dir.1.atan2(dir.0),
-            Orient::Fixed(a) => a,
-        };
-        let (st, ct) = theta.sin_cos();
-        let coh = cohesion(held, full);
-        let half = tool.width * 0.5 * s * (0.45 + 0.55 * p) * (1.0 + tool.splay * (p - 0.5)) * cone(&tool, p, coh);
-        // bend relaxes toward its target: a rate in 0..1 keeps it a blend of
-        // targets, within the reach `footprint` allows for
-        let rate = (1.0 - (-(step / s) / (bend_len.max(0.0) + 1e-3)).exp()).clamp(0.0, 1.0);
-
-        // where each touching hair meets the canvas this step
-        for (bi, b) in held.bristles.iter_mut().enumerate() {
-            let reach = (p - b.thresh) / (1.0 - b.thresh).max(1e-3);
-            if reach <= 0.0 && !(bi == tip && p > 0.0) {
-                b.prev = [None, None];
-                contact[bi] = None;
-                continue;
-            }
-            // bristles wander a little across the stroke
-            let wv = wander(d / s / tool.width.max(2.0) * 1.3, b.seed) * tool.ragged;
-            let (ox, oy) = ((b.rx + wv * 0.12) * half, (b.ry + wv * 0.05) * half);
-            let root = (hx + ox * ct - oy * st, hy + ox * st + oy * ct);
-            // tips trail behind the motion and splay outward under pressure
-            let trail = tool.length * s * b.len * p;
+    let lw = (tool.width * 2.5 + 6.0) * s;
+    let hs = id as u64 * 7919;
+    let rate = (1.0 - (-(step / s) / (bend_len.max(0.0) + 1e-3)).exp()).clamp(0.0, 1.0);
+    let mut run_steps = |mut win: Option<&mut crate::engine7::window::Window>| {
+        for k in 0..=nsteps {
+            let d = (k as f32 * step).min(total);
+            while seg + 1 < path.len() - 1 && arc[seg + 1] < d { seg += 1; }
+            let seg_len = (arc[seg + 1] - arc[seg]).max(1e-6);
+            let f = ((d - arc[seg]) / seg_len).clamp(0.0, 1.0);
+            let ((ax, ay), (bx, by)) = (path[seg], path[seg + 1]);
+            let (hx, hy) = (ax + (bx - ax) * f, ay + (by - ay) * f);
+            let dir = if seg_len > 1e-3 { ((bx - ax) / seg_len, (by - ay) / seg_len) } else { last_dir };
+            last_dir = dir;
+            let off = g.shake * (0.05 * tool.width + 0.12) * s * (wander(d / lw, hs + 1) + 0.5 * wander(d / (lw * 0.37), hs + 2));
+            let (hx, hy) = (hx - dir.1 * off, hy + dir.0 * off);
+            let u = if total > 0.0 { d / total } else { 0.5 };
+            let p = (g.pressure_at(u) * (1.0 + g.shake * 0.14 * wander(d / (lw * 0.8), hs + 3))).clamp(0.0, 1.0);
+            let theta = match g.orient {
+                Orient::Across => dir.1.atan2(dir.0) + std::f32::consts::FRAC_PI_2,
+                Orient::Along => dir.1.atan2(dir.0),
+                Orient::Fixed(a) => a,
+            };
+            let (st, ct) = theta.sin_cos();
+            let coh = cohesion(held, full);
+            let half = tool.width * 0.5 * s * (0.45 + 0.55 * p) * (1.0 + tool.splay * (p - 0.5)) * cone(&tool, p, coh);
             let spread = tool.splay * p * 0.3;
-            let target = (-dir.0 * trail + (ox * ct - oy * st) * spread, -dir.1 * trail + (ox * st + oy * ct) * spread);
-            b.bend.0 += (target.0 - b.bend.0) * rate;
-            b.bend.1 += (target.1 - b.bend.1) * rate;
-            // one contact point: the belly-to-tip region of the bent bristle.
-            // At the path's end the hand lifts and the hairs straighten under
-            // it as they leave, so the last step draws the trailing tips up
-            // to the end (engine 8; before it the mark stopped short by the trail)
             let lag = if k == nsteps && sf.reach_end { 0.0 } else { 0.6 };
-            contact[bi] = Some(((root.0 + b.bend.0 * lag, root.1 + b.bend.1 * lag), reach.max(0.0)));
-        }
-        // the track each hair of a pointed tuft lays (see `exchange`): the
-        // touching hairs lie over and beside each other, so each covers its
-        // own share of the contact's width, from halfway to its neighbor on
-        // one side to halfway to the one on the other, across the direction
-        // of travel (a round tuft has more hairs over its middle than its
-        // edges). In a wet tuft the paint between the hairs bridges wider
-        // gaps too, so the shares tile the whole mark; a dry one leaves the
-        // gaps open (a split, streaky mark)
-        if tool.point > 0.0 {
-            order.clear();
-            for (bi, ct) in contact.iter().enumerate() {
-                excl[bi] = rb;
-                shift[bi] = 0.0;
-                if let Some(((cx, cy), _)) = ct {
-                    order.push(((cx - hx) * -dir.1 + (cy - hy) * dir.0, bi));
+
+            for (bi, b) in held.bristles.iter_mut().enumerate() {
+                let reach = (p - b.thresh) / (1.0 - b.thresh).max(1e-3);
+                if reach <= 0.0 && !(bi == tip && p > 0.0) {
+                    b.prev = [None, None];
+                    contact[bi] = None;
+                    continue;
+                }
+                let wv = wander(d / s / tool.width.max(2.0) * 1.3, b.seed) * tool.ragged;
+                let (ox, oy) = ((b.rx + wv * 0.12) * half, (b.ry + wv * 0.05) * half);
+                let root = (hx + ox * ct - oy * st, hy + ox * st + oy * ct);
+                let trail = tool.length * s * b.len * p;
+                let target = (-dir.0 * trail + (ox * ct - oy * st) * spread, -dir.1 * trail + (ox * st + oy * ct) * spread);
+                b.bend.0 += (target.0 - b.bend.0) * rate;
+                b.bend.1 += (target.1 - b.bend.1) * rate;
+                contact[bi] = Some(((root.0 + b.bend.0 * lag, root.1 + b.bend.1 * lag), reach.max(0.0)));
+            }
+            if pointed {
+                order.clear();
+                for (bi, ct) in contact.iter().enumerate() {
+                    excl[bi] = rb;
+                    shift[bi] = 0.0;
+                    if let Some(((cx, cy), _)) = ct {
+                        order.push(((cx - hx) * -dir.1 + (cy - hy) * dir.0, bi));
+                    }
+                }
+                order.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let n = order.len();
+                let bridge = |g: f32| g.min(rb) + (g - g.min(rb)) * coh;
+                for m in 0..n {
+                    let lo = bridge(if m > 0 { 0.5 * (order[m].0 - order[m - 1].0) } else { rb });
+                    let hi = bridge(if m + 1 < n { 0.5 * (order[m + 1].0 - order[m].0) } else { rb });
+                    excl[order[m].1] = (0.5 * (lo + hi)).clamp((0.01 * rb).max(1e-4), half_max.max(rb));
+                    shift[order[m].1] = (0.5 * (hi - lo)).clamp(-half_max, half_max);
                 }
             }
-            order.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let n = order.len();
-            let bridge = |g: f32| g.min(rb) + (g - g.min(rb)) * coh;
-            for k in 0..n {
-                let lo = bridge(if k > 0 { 0.5 * (order[k].0 - order[k - 1].0) } else { rb });
-                let hi = bridge(if k + 1 < n { 0.5 * (order[k + 1].0 - order[k].0) } else { rb });
-                // (the floor is far below a hair, and physical, so no
-                // resolution adds to it however many hairs lie stacked)
-                excl[order[k].1] = (0.5 * (lo + hi)).clamp((0.01 * rb).max(1e-4), half_max.max(rb));
-                shift[order[k].1] = (0.5 * (hi - lo)).clamp(-half_max, half_max);
+            for (bi, b) in held.bristles.iter_mut().enumerate() {
+                let Some((cur, reach)) = contact[bi] else { continue };
+                let prev = b.prev[0].unwrap_or(if pointed && k > 0 { (cur.0 - dir.0 * step, cur.1 - dir.1 * step) } else { cur });
+                let (rk, sh) = if pointed { (excl[bi], shift[bi]) } else { (rb, 0.0) };
+                let (sx, sy) = (-dir.1 * sh, dir.0 * sh);
+                let (a, c) = ((prev.0 + sx, prev.1 + sy), (cur.0 + sx, cur.1 + sy));
+                if let Some(w) = win.as_deref_mut() {
+                    unsafe { crate::engine7::exchange::exchange_with(sf, b, &tool, a, c, rk, reach, full, None, 1.0, clip, id, scratch, &mut bounds, lim, w) };
+                } else {
+                    unsafe { exchange(sf, b, &tool, a, c, rk, reach, full, None, 1.0, clip, id, scratch, &mut bounds, lim) };
+                }
+                b.prev[0] = Some(cur);
             }
+            if feed_k > 0.0 { feed(&mut held.bristles, feed_k); }
         }
-        for (bi, b) in held.bristles.iter_mut().enumerate() {
-            let Some((cur, reach)) = contact[bi] else { continue };
-            // a pointed tool's hair that has just come down lays its share
-            // of the step it came down in (its neighbors' tracks tile with it)
-            let prev = b.prev[0].unwrap_or(if tool.point > 0.0 && k > 0 { (cur.0 - dir.0 * step, cur.1 - dir.1 * step) } else { cur });
-            let (rk, sh) = if tool.point > 0.0 { (excl[bi], shift[bi]) } else { (rb, 0.0) };
-            let (sx, sy) = (-dir.1 * sh, dir.0 * sh);
-            let (a, c) = ((prev.0 + sx, prev.1 + sy), (cur.0 + sx, cur.1 + sy));
-            if sf.e7 {
-                unsafe { crate::engine7::exchange::exchange(sf, b, &tool, a, c, rk, reach, full, None, 1.0, clip, id, scratch, &mut bounds, lim) };
-            } else {
-                unsafe { exchange(sf, b, &tool, a, c, rk, reach, full, None, 1.0, clip, id, scratch, &mut bounds, lim) };
-            }
-            b.prev[0] = Some(cur);
-        }
-        feed(&mut held.bristles, feed_k);
-    }
+    };
+    if sf.e7 { crate::engine7::window::with(|w| run_steps(Some(w))); } else { run_steps(None); }
     // whole-canvas pixels → buffer pixels
     bounds.map(|(x0, y0, x1, y1)| (x0 - sf.ox, y0 - sf.oy, x1 - sf.ox, y1 - sf.oy))
 }
@@ -1707,119 +1667,67 @@ pub(crate) unsafe fn exchange(
         let (x0, y0, x1, y1) = (cx0.max(ox), cy0.max(oy), cx1.min(ox + sf.w), cy1.min(oy + sf.h));
         let windowed = (x0, y0, x1, y1) != (cx0, cy0, cx1, cy1);
         if x1 <= x0 || y1 <= y0 {
-            // outside the window the canvas isn't there to feel: assume the
-            // bristle touched and laid paint as usual (so it arrives in the
-            // window about as spent as in a whole render), lifting none
             let travel = (seg / s).max(rb / s * 0.5);
+            let l = if br.solvent > 0.0 { br.vol + br.solvent } else { br.vol };
+            let left = match dep {
+                None => l * (1.0 - (1.0 - (-travel / tool.run).exp()) * GHOST_TOUCH),
+                Some(v) => (l - v.min(l * 0.5) * GHOST_TOUCH).max(0.0),
+            };
             if br.solvent > 0.0 {
-                // (a thinned load: its liquid runs down the same way, paint
-                // and solvent alike)
-                let l = br.vol + br.solvent;
-                // (the exchange experiment: a thinned hair lets go more slowly)
-                let travel = if crate::thinner::exchange() && !sf.laid.is_null() { travel * (1.0 - br.solvent / l).powf(crate::thinner::exchange_kj().0) } else { travel };
-                let left = match dep {
-                    None => l * (1.0 - (1.0 - (-travel / tool.run).exp()) * GHOST_TOUCH),
-                    Some(v) => (l - v.min(l * 0.5) * GHOST_TOUCH).max(0.0),
-                };
                 let f = if l > 0.0 { left / l } else { 0.0 };
                 br.vol *= f;
                 br.solvent *= f;
-                return;
+            } else {
+                br.vol = left;
             }
-            br.vol = match dep {
-                None => br.vol * (1.0 - (1.0 - (-travel / tool.run).exp()) * GHOST_TOUCH),
-                Some(v) => (br.vol - v.min(br.vol * 0.5) * GHOST_TOUCH).max(0.0),
-            };
             return;
         }
-        // never outside the stroke's footprint: the scheduler runs strokes
-        // whose footprints don't overlap at once
-        debug_assert!(
-            x0 >= lim.0 && y0 >= lim.1 && x1 <= lim.2 && y1 <= lim.3,
-            "bristle contact ({x0},{y0},{x1},{y1}) outside the stroke footprint {lim:?}"
-        );
+        debug_assert!(x0 >= lim.0 && y0 >= lim.1 && x1 <= lim.2 && y1 <= lim.3, "bristle contact ({x0},{y0},{x1},{y1}) outside {lim:?}");
         let (x0, y0, x1, y1) = (x0.max(lim.0), y0.max(lim.1), x1.min(lim.2), y1.min(lim.3));
-        if x1 <= x0 || y1 <= y0 {
-            return;
-        }
+        if x1 <= x0 || y1 <= y0 { return; }
+        let lat_len = if sf.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
         let (mx, my) = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
         let (nx, ny) = (-my, mx);
-        // a pointed tool's moving hair covers pixels by the exact share of
-        // its track in them (see `strip_cover`)
         let fine = tool.point > 0.0 && dep.is_none();
-        // lowest surface height this bristle reaches down to. The loaded tip
-        // of a pointed soft brush carries a bead of paint that wets the
-        // weave's valleys as well as its peaks, however lightly it is
-        // pressed; run dry, it skims the peaks
-        // pressed; run dry, it skims the peaks. Any loaded hair carries
-        // paint proud of itself: the paint touches before the hair does, so
-        // a well-loaded blunt brush wets the shallow hollows too (up to half
-        // the tooth's range); a nearly dry one drags over the peaks only
-        // (dry brush, broken color)
-        // what the hair carries: its paint, and with a thinned load the
-        // solvent in it too (crate::thinner): a thinned brush is a wet one.
-        // Unthinned (no solvent), exactly the paint, as before
         let liquid = if br.solvent > 0.0 { br.vol + br.solvent } else { br.vol };
-        // the share of solvent in what it lays, and the most wet film this
-        // stroke may add to a pixel (coats; engine 3)
         let phi = if br.solvent > 0.0 { br.solvent / liquid } else { 0.0 };
-        // (the exchange experiment drops the ceiling and the per-stroke
-        // allowance for a thinned hair, `crate::thinner::set_exchange`)
-        let exch = phi > 0.0 && !sf.laid.is_null() && crate::thinner::exchange();
-        // a pass that lays a thin film (`Handling::film`): all its strokes
-        // together add no more than its ceiling to a pixel, and what the hair
-        // can't lay stays on it, as a thinned load's does (with both, the
-        // lower ceiling, for the whole pass)
         let pass_film = sf.film.filter(|_| !sf.laid.is_null());
-        let thinned = phi > 0.0 && !sf.laid.is_null() && !exch;
+        let thinned = phi > 0.0 && !sf.laid.is_null();
         let capped = thinned || pass_film.is_some();
         let cap = pass_film.map_or(f32::INFINITY, |f| f.0).min(if thinned { crate::thinner::stroke_limit_um(phi) / COAT_UM } else { f32::INFINITY });
         let wet = smoothstep(0.1, 0.8, liquid / full);
         let wick = if tool.point > 0.0 { tool.point * smoothstep(0.02, 0.25, liquid / full) } else { 0.0 }.max(WET_REACH * wet);
         let th = 1.0 - reach.max(wick) * 1.6;
 
-        // pass 1: contact weights
         let bw = x1 - x0;
         wts.clear();
         wts.resize(bw * (y1 - y0), 0.0);
-        let mut sum_w = 0.0f32;
-        let mut sum_cov = 0.0f32;
-        let mut sum_tack = 0.0f32;
-        // past a fence a lifting brush lays a thinner film too (see `Clip`)
-        let mut sum_k = 0.0f32;
-        // the contact weight on pixels that take what the bristle lays
-        let mut sum_r = 0.0f32;
+        let (mut sum_w, mut sum_cov, mut sum_tack, mut sum_k, mut sum_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let r_out = rb + 0.5;
+        let r_out2 = r_out * r_out;
+        let give = 0.15 + 0.45 * (1.0 - tool.stiffness).clamp(0.0, 1.0);
         for y in y0..y1 {
+            let py = y as f32 + 0.5;
+            let row = (y - oy) * bw_buf;
             for x in x0..x1 {
-                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let t = if seg2 > 1e-8 { (((px - a.0) * dx + (py - a.1) * dy) / seg2).clamp(0.0, 1.0) } else { 0.0 };
-                let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
-                let dist = (qx * qx + qy * qy).sqrt();
-                // a moving bristle has a crisp track; in a pressed tip (fixed
-                // deposit) paint wicks between the hairs, so each hair's
-                // contact fades out and neighbors sum to one smooth patch
+                let px = x as f32 + 0.5;
                 let cov = if fine {
                     fine_cover(a, b, rb, px, py)
-                } else if dist > rb + 0.5 {
-                    continue;
-                } else if dep.is_some() {
-                    1.0 - smoothstep(0.0, rb, dist)
                 } else {
-                    1.0 - smoothstep(rb * 0.5, rb + 0.5, dist)
+                    let t = if seg2 > 1e-8 { (((px - a.0) * dx + (py - a.1) * dy) / seg2).clamp(0.0, 1.0) } else { 0.0 };
+                    let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
+                    let d2 = qx * qx + qy * qy;
+                    if d2 > r_out2 { continue; }
+                    let dist = d2.sqrt();
+                    if dep.is_some() { 1.0 - smoothstep(0.0, rb, dist) } else { 1.0 - smoothstep(rb * 0.5, r_out, dist) }
                 };
-                if cov <= 0.0 {
-                    continue;
-                }
+                if cov <= 0.0 { continue; }
                 sum_cov += cov;
-                let i = (y - oy) * bw_buf + x - ox;
+                let i = row + x - ox;
                 let surf = (*sf.base.add(i) + 0.35 * *sf.vol.add(i)).min(1.5);
-                // soft hair bends down into the valleys of the weave; stiff hog
-                // bristles ride on the peaks
-                let give = 0.15 + 0.45 * (1.0 - tool.stiffness).clamp(0.0, 1.0);
                 let wt = match clip {
                     None => cov * smoothstep(th - give, th + 0.2, surf),
                     Some(Clip::Mask(m)) => cov * smoothstep(th - give, th + 0.2, surf) * m.data[y * w + x],
-                    // past a fence the hairs lift off the weave's hollows
                     Some(c @ Clip::Fence { .. }) => {
                         let (k, lift) = c.at(y * w + x);
                         let th = th + lift;
@@ -1837,19 +1745,9 @@ pub(crate) unsafe fn exchange(
                 }
             }
         }
-        if sum_w <= 1e-6 {
-            return;
-        }
-        // a tacky surface grabs: it pulls paint off the bristle faster, in
-        // patches as the bristle sticks and slips
+        if sum_w <= 1e-6 { return; }
         let tack = sum_tack / sum_w;
-
-        // deposit: a share of the load, proportional to distance traveled
         let travel = (seg / s).max(rb / s * 0.5);
-        // (the exchange experiment: a thinned hair lets go more slowly)
-        let travel = if exch { travel * (1.0 - phi).powf(crate::thinner::exchange_kj().0) } else { travel };
-        // only the part of the footprint actually in contact takes paint: a
-        // bristle skimming the weave peaks keeps most of its load
         let touch = (sum_w / sum_cov.max(1e-6)).min(1.0);
         let dep_total = match dep {
             None => liquid * (1.0 - (-travel / tool.run).exp()) * touch,
@@ -1866,15 +1764,7 @@ pub(crate) unsafe fn exchange(
         } else {
             dep_total
         };
-        // engine 4: in stiff paint the hairs gather into clumps, a few hairs
-        // to a clump, more the stiffer the paint; a clump lays more and the
-        // gaps between clumps less, so the stroke lies in ridges and furrows
-        // along its length (the variation averages out across the brush).
-        // A pointed tip's few hairs lie together already.
-        // (the paint as it is on the brush: solvent makes it flow)
         let ps = (br.hide[1] * (1.0 - br.hide[3]).powi(2)).clamp(0.0, 1.0);
-        // how far the paint is stiff enough to hold hairs together: none in
-        // fluid paint, rising steeply in stiff
         let stiffen = ((ps - 0.4) / 0.6).clamp(0.0, 1.0);
         let dep_total = if sf.clump && dep.is_none() && !fine && stiffen > 0.0 {
             let clump_u = tool.hair_radius() * (1.0 + 4.0 * stiffen * stiffen);
@@ -1883,36 +1773,16 @@ pub(crate) unsafe fn exchange(
             let (b0, f) = (u.floor(), u - u.floor());
             let h0 = crate::rng::hash2(b0 as i64, id as i64, 0x51C0);
             let h1 = crate::rng::hash2(b0 as i64 + 1, id as i64, 0x51C0);
-            let band = h0 + (h1 - h0) * crate::smoothstep(0.0, 1.0, f);
+            let band = h0 + (h1 - h0) * smoothstep(0.0, 1.0, f);
             (dep_total * (1.0 + 0.6 * stiffen * (2.0 * band - 1.0))).min(liquid * 0.95)
         } else {
             dep_total
         };
-        // a capsule cut by the window edge lays only the window's share there
         let share = if windowed { sum_cov / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
         let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
-        // film splitting: a bristle in wet paint always lifts some of it, even
-        // when loaded; a spent bristle drinks more
         let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
-        // a moving hair ploughs aside the share `push` of the paint in its
-        // own track, 2·`hair` wide, and lays it a hair's width away (shared
-        // bilinearly, below): the same paint moved the same distance at any
-        // resolution. A hair finer than a pixel is drawn wider than it is
-        // (`rb`, see `drag_on`), so each pixel of its drawn track gives up
-        // only its share of it, hair / rb. (Ploughing by the whole drawn
-        // track and throwing it to the next pixel would move many times the
-        // paint a hair's width does, e.g. some 18× for a filbert 5 at 1000px
-        // whose hairs are a quarter of a pixel, compounding over the ~50
-        // hairs over each pixel into rims along the stroke's edges.) A
-        // pressed tip's hairs lie together
-        // (see `touch_rb`): its contact is its track.
         let hair = if fine || dep.is_some() { rb } else { (tool.hair_radius() * s).min(rb) };
         let push_k = tool.push * (seg / (2.0 * hair)).clamp(0.0, 1.0) * (hair / rb);
-        // (engine 4: each hair still moves only its own share of paint, but a
-        // clump of hairs in stiff paint throws it aside the clump's width,
-        // up to a few pixels: walls along the stroke's edges, a bead ahead)
-        // (only the hairs along the brush's sides: inside it, a clump's
-        // neighbors hem it in, and its paint stays in the stroke)
         let off = if dep.is_some() {
             rb + 1.0
         } else if sf.clump && stiffen > 0.0 && !fine && br.rx.abs() > 0.7 {
@@ -1922,39 +1792,35 @@ pub(crate) unsafe fn exchange(
         };
         let spread = dep.is_none();
 
-        let mut got_v = 0.0f32;
+        let (mut got_v, mut got_c, mut got_s, mut laid_liq) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
         let mut got_l = Latent::default();
         let mut got_h: Prop = [0.0; 10];
-        let mut got_c = 0.0f32;
-        // solvent lifted with the paint, and wet film (paint + solvent) laid
-        let mut got_s = 0.0f32;
-        let mut laid_liq = 0.0f32;
-        let (blat, bhide, bcure) = (br.lat.clone(), br.hide, br.cure);
+        let (keep, bhide) = if sf.lean && br.hide[3] > 0.0 {
+            let mut h = br.hide;
+            h[3] = 0.0;
+            (1.0 - br.hide[3].clamp(0.0, 0.95), if sf.drain { fluid_of(h) } else { h })
+        } else {
+            (1.0, if sf.drain { fluid_of(br.hide) } else { br.hide })
+        };
+        let bcure = br.cure;
         for y in y0..y1 {
+            let row = (y - oy) * bw_buf;
+            let wrow = (y - y0) * bw;
             for x in x0..x1 {
-                let wt = wts[(y - y0) * bw + (x - x0)];
-                if wt <= 0.0 {
-                    continue;
-                }
-                let i = (y - oy) * bw_buf + x - ox;
+                let wt = wts[wrow + (x - x0)];
+                if wt <= 0.0 { continue; }
+                let i = row + x - ox;
                 let v = *sf.vol.add(i);
-                // paint that is setting is stiff: it comes up and moves less
                 let fl = if sf.dry.is_null() { 1.0 } else { crate::drying::fluid((*sf.dry.add(i)).cure) };
-                // one stroke lifts only part of the film
                 if *sf.touched.add(i) != id {
                     *sf.touched.add(i) = id;
                     *sf.floor.add(i) = v * (1.0 - tool.pickup * fl);
                 }
                 if v > 1e-6 {
+                    let own = if *sf.stroke.add(i) == id { 0.15 } else { 1.0 };
                     let take = if pickup_passes > 1.0 {
-                        let own = if !exch && *sf.stroke.add(i) == id { 0.15 } else { 1.0 };
-                        let rate = tool.pickup * wt * hunger * own * fl;
-                        let take = v * pickup_fraction(rate, pickup_passes);
-                        if exch { take.min(v) } else { take.min((v - *sf.floor.add(i)).max(0.0)) }
-                    } else if exch {
-                        (v * tool.pickup * wt * hunger * fl).min(v)
+                        (v * pickup_fraction(tool.pickup * wt * hunger * own * fl, pickup_passes)).min((v - *sf.floor.add(i)).max(0.0))
                     } else {
-                        let own = if *sf.stroke.add(i) == id { 0.15 } else { 1.0 };
                         (v * tool.pickup * wt * hunger * own * fl).min((v - *sf.floor.add(i)).max(0.0))
                     };
                     if take > 0.0 {
@@ -1962,17 +1828,10 @@ pub(crate) unsafe fn exchange(
                         got_v += tv;
                         let picked = sf.pickup_lat(i, take);
                         let l = picked.as_ref().unwrap_or(&*sf.lat.add(i));
-                        got_l.add_parts(l, tv);
-                        for k in 0..LAT {
-                            got_l[k] += l[k] * tv;
-                        }
-                        if !sf.dry.is_null() {
-                            got_c += (*sf.dry.add(i)).cure * tv;
-                        }
-                        // the solvent comes up with the paint, in the
-                        // film's own proportions
+                        if !l.parts.is_empty() { got_l.add_parts(l, tv); }
+                        for k in 0..lat_len { got_l[k] += l[k] * tv; }
+                        if !sf.dry.is_null() { got_c += (*sf.dry.add(i)).cure * tv; }
                         if !sf.solv.is_null() {
-                            // (the canvas holds its solvent in µm)
                             let sv = &mut *sf.solv.add(i);
                             if *sv > 0.0 {
                                 let ts = (*sv * take / v).min(*sv);
@@ -1982,24 +1841,16 @@ pub(crate) unsafe fn exchange(
                             }
                         }
                         let hp = sf.take(i, take);
-                        for k in 0..hp.len() {
-                            got_h[k] += hp[k] * tv;
-                        }
+                        for k in 0..hp.len() { got_h[k] += hp[k] * tv; }
                     }
                 }
                 let takes = sf.takes(i);
                 if dep_per_w > 0.0 && !capped && phi <= 0.0 {
-                    // the share of the pixel this paint covers: its contact
-                    // (a fine hair's own share of the tuft's width, where
-                    // the hairs of a gathered point lie over each other)
                     let cv = &mut *sf.cover.add(i);
                     *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
-                    sf.lay(i, dep_per_w * wt * takes, &blat, bhide, bcure);
+                    sf.lay_prepared(i, dep_per_w * wt * takes, keep, &br.lat, bhide, bcure, sf.skim);
                     *sf.stroke.add(i) = id;
                 } else if dep_per_w > 0.0 {
-                    // a thinned load lays liquid: no more than what is left
-                    // of this pixel's ceiling for this stroke, shared by all
-                    // its hairs (crate::thinner); the rest stays on the hair
                     let mut d = dep_per_w * wt * takes;
                     if let Some((_, from)) = pass_film {
                         d *= film_lay(&sf, i, from, cap * clip.map_or(1.0, |c| c.at(y * w + x).0), id, d);
@@ -2012,15 +1863,12 @@ pub(crate) unsafe fn exchange(
                     if d > 0.0 {
                         let cv = &mut *sf.cover.add(i);
                         *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
-                        sf.lay(i, d * (1.0 - phi), &blat, bhide, bcure);
-                        if !sf.solv.is_null() {
-                            *sf.solv.add(i) += d * phi * COAT_UM;
-                        }
+                        sf.lay_prepared(i, d * (1.0 - phi), keep, &br.lat, bhide, bcure, sf.skim);
+                        if !sf.solv.is_null() { *sf.solv.add(i) += d * phi * COAT_UM; }
                         *sf.stroke.add(i) = id;
                         laid_liq += d * px_area;
                     }
                 }
-                // plough: move paint outward from the bristle's path, and ahead
                 if push_k > 0.0 {
                     let v = *sf.vol.add(i);
                     let m = v * push_k * wt * fl;
@@ -2029,11 +1877,6 @@ pub(crate) unsafe fn exchange(
                         let side = if (px - a.0) * nx + (py - a.1) * ny >= 0.0 { 1.0 } else { -1.0 };
                         let tx = px + (nx * side * 0.75 + mx * 0.45) * off;
                         let ty = py + (ny * side * 0.75 + my * 0.45) * off;
-                        // where the paint goes: the pixel under the target,
-                        // or for a moving hair, shared
-                        // bilinearly by the four pixels around it (a hair
-                        // finer than a pixel would otherwise leave a ridge
-                        // of dots along its track where rounding lands it)
                         let mut to = [(0.0f32, 0.0f32, 0.0f32); 4];
                         let n_to = if spread {
                             let (gx, gy) = (tx - 0.5, ty - 0.5);
@@ -2045,24 +1888,14 @@ pub(crate) unsafe fn exchange(
                             to[0] = (tx, ty, 1.0);
                             1
                         };
-                        let l = (*sf.lat.add(i)).clone();
                         for &(tx, ty, share) in &to[..n_to] {
-                            if share <= 0.0 {
-                                continue;
-                            }
-                            // (paint pushed out of a crop window stays put)
+                            if share <= 0.0 { continue; }
                             let inside = tx >= ox as f32 && ty >= oy as f32 && (tx as usize) < w.min(ox + sf.w) && (ty as usize) < h.min(oy + sf.h);
-                            debug_assert!(!inside || (tx >= lim.0 as f32 && ty >= lim.1 as f32 && (tx as usize) < lim.2 && (ty as usize) < lim.3), "plough target outside the stroke footprint {lim:?}");
+                            debug_assert!(!inside || (tx >= lim.0 as f32 && ty >= lim.1 as f32 && (tx as usize) < lim.2 && (ty as usize) < lim.3), "plough target outside {lim:?}");
                             if inside && tx >= lim.0 as f32 && ty >= lim.1 as f32 && (tx as usize) < lim.2 && (ty as usize) < lim.3 {
                                 let (tx, ty) = (tx as usize, ty as usize);
                                 let j = (ty - oy) * bw_buf + tx - ox;
-                                // a clipped stroke can't push paint past its mask:
-                                // only the accepted share moves, the rest stays
                                 let m = m * share * clip.map_or(1.0, |c| c.at(ty * w + tx).0) * sf.takes(j);
-                                // a thinned stroke adds no more wet film to the
-                                // pixel it ploughs into than its ceiling there
-                                // allows; the solvent goes with the paint
-                                // (solvent in µm, as the canvas holds it)
                                 let sol = if sf.solv.is_null() { 0.0 } else { *sf.solv.add(i) / COAT_UM };
                                 let vi = *sf.vol.add(i);
                                 let ms = if sol > 0.0 && vi > 0.0 { (sol * m / vi).min(sol) } else { 0.0 };
@@ -2088,14 +1921,10 @@ pub(crate) unsafe fn exchange(
                                         *sf.solv.add(j) += mu;
                                     }
                                     let cure = if sf.dry.is_null() { 0.0 } else { (*sf.dry.add(i)).cure };
-                                    // the paint moved covers its share of
-                                    // the pixel it came from
-                                    // (its film there thins but still covers it)
                                     let cj = &mut *sf.cover.add(j);
                                     *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + (m / v.max(1e-9)).min(1.0) * *sf.cover.add(i)).min(1.0) } else { 1.0 };
-                                    let picked = sf.pickup_lat(i, m).or_else(|| sf.layers.then(|| (*sf.lat.add(i)).clone()));
-                                    let hd = sf.take(i, m);
-                                    sf.add(j, m, picked.as_ref().unwrap_or(&l), hd, cure);
+                                    let (hd, picked) = sf.take_with_lat(i, m);
+                                    sf.add(j, m, picked.as_ref().unwrap_or(&*sf.lat.add(i)), hd, cure);
                                 }
                             }
                         }
@@ -2104,28 +1933,21 @@ pub(crate) unsafe fn exchange(
             }
         }
         if phi > 0.0 || pass_film.is_some() {
-            // the hair loses what it laid (and in a crop, the share laid
-            // outside the window), paint and solvent in its proportions
             let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
             br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
             br.solvent = (br.solvent - gone * phi).max(0.0);
         } else if sf.receptive.is_null() {
             br.vol = (br.vol - dep_total).max(0.0);
         } else {
-            // (what the pixels it touched didn't take stays on the hair)
             br.vol = (br.vol - dep_total * (sum_r / sum_w).min(1.0)).max(0.0);
         }
         br.solvent += got_s;
         if got_v > 0.0 {
-            for k in 0..LAT {
-                got_l[k] /= got_v;
-            }
+            for k in 0..lat_len { got_l[k] /= got_v; }
             got_l.scale_parts(1.0 / got_v);
-            for g in &mut got_h {
-                *g /= got_v;
-            }
+            for g in &mut got_h { *g /= got_v; }
             br.cure = mix_cure(br.cure, br.vol, got_c / got_v, got_v);
-            mix_into(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h);
+            crate::wet::mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
         }
         let pad = (off + 2.0) as usize;
         grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
@@ -2295,33 +2117,35 @@ pub(crate) unsafe fn touch_on(sf: Surf, held: &mut Held, t: &Touch, clip: Option
     for b in &mut held.bristles {
         b.prev = [None, None];
     }
-    for k in 0..steps {
-        let (u, pk) = at(k);
-        let half = touch_half(&tool, pk, s);
-        let theta = t.angle + t.twist * u;
-        let (st, ct) = theta.sin_cos();
-        let (hx, hy) = (cx + dx * u, cy + dy * u);
-        for (bi, b) in held.bristles.iter_mut().enumerate() {
-            let reach = reach_of(b, pk);
-            if reach <= 0.0 {
-                b.prev[0] = None;
-                continue;
+    let mut run_touch = |mut win: Option<&mut crate::engine7::window::Window>| {
+        for k in 0..steps {
+            let (u, pk) = at(k);
+            let half = touch_half(&tool, pk, s);
+            let theta = t.angle + t.twist * u;
+            let (st, ct) = theta.sin_cos();
+            let (hx, hy) = (cx + dx * u, cy + dy * u);
+            for (bi, b) in held.bristles.iter_mut().enumerate() {
+                let reach = reach_of(b, pk);
+                if reach <= 0.0 {
+                    b.prev[0] = None;
+                    continue;
+                }
+                let spread = (1.0 + tool.splay * pk * 0.3) * (1.0 + 0.5 * (b.len - 1.0));
+                let (ox, oy) = (b.rx * half * spread, b.ry * half * spread);
+                let cur = (hx + ox * ct - oy * st, hy + ox * st + oy * ct);
+                let prev = b.prev[0].unwrap_or(cur);
+                let fill = ((b.vol + b.solvent) / full).min(1.0);
+                let v = film * fill * reach / sums[bi].max(1e-6);
+                if let Some(w) = win.as_deref_mut() {
+                    unsafe { crate::engine7::exchange::exchange_with(sf, b, &tool, prev, cur, rb, reach, full, Some(v), 1.0, clip, id, scratch, &mut bounds, lim, w) };
+                } else {
+                    unsafe { exchange(sf, b, &tool, prev, cur, rb, reach, full, Some(v), 1.0, clip, id, scratch, &mut bounds, lim) };
+                }
+                b.prev[0] = Some(cur);
             }
-            // tips slide outward as the belly flattens; longer hairs farther
-            let spread = (1.0 + tool.splay * pk * 0.3) * (1.0 + 0.5 * (b.len - 1.0));
-            let (ox, oy) = (b.rx * half * spread, b.ry * half * spread);
-            let cur = (hx + ox * ct - oy * st, hy + ox * st + oy * ct);
-            let prev = b.prev[0].unwrap_or(cur);
-            let fill = ((b.vol + b.solvent) / full).min(1.0);
-            let v = film * fill * reach / sums[bi].max(1e-6);
-            if sf.e7 {
-                unsafe { crate::engine7::exchange::exchange(sf, b, &tool, prev, cur, rb, reach, full, Some(v), 1.0, clip, id, scratch, &mut bounds, lim) };
-            } else {
-                unsafe { exchange(sf, b, &tool, prev, cur, rb, reach, full, Some(v), 1.0, clip, id, scratch, &mut bounds, lim) };
-            }
-            b.prev[0] = Some(cur);
         }
-    }
+    };
+    if sf.e7 { crate::engine7::window::with(|w| run_touch(Some(w))); } else { run_touch(None); }
     // whole-canvas pixels → buffer pixels
     bounds.map(|(x0, y0, x1, y1)| (x0 - sf.ox, y0 - sf.oy, x1 - sf.ox, y1 - sf.oy))
 }

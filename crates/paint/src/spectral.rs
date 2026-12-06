@@ -100,11 +100,23 @@ pub fn to_xyz(r: &Spectrum) -> [f32; 3] {
     })
 }
 
-/// Linear sRGB of a reflectance spectrum (clamped at 0: a mixture can land
-/// just outside the gamut).
+/// Linear sRGB of a reflectance spectrum (clamped at 0).
+#[inline]
 pub fn to_rgb(r: &Spectrum) -> Rgb {
-    let xyz = to_xyz(r).map(|v| v as f64);
-    std::array::from_fn(|k| ((XYZ_RGB[k][0] * xyz[0] + XYZ_RGB[k][1] * xyz[1] + XYZ_RGB[k][2] * xyz[2]) as f32).max(0.0))
+    static MAT: std::sync::OnceLock<[[f32; N]; 3]> = std::sync::OnceLock::new();
+    let m = MAT.get_or_init(|| {
+        std::array::from_fn(|k| {
+            std::array::from_fn(|i| (XYZ_RGB[k][0] * CMF[0][i] + XYZ_RGB[k][1] * CMF[1][i] + XYZ_RGB[k][2] * CMF[2][i]) as f32)
+        })
+    });
+    let (mut c0, mut c1, mut c2) = (0.0f32, 0.0f32, 0.0f32);
+    for i in 0..N {
+        let ri = r[i];
+        c0 += m[0][i] * ri;
+        c1 += m[1][i] * ri;
+        c2 += m[2][i] * ri;
+    }
+    [c0.max(0.0), c1.max(0.0), c2.max(0.0)]
 }
 
 /// Luminance Y of a linear RGB color (spectral.js uses the XYZ Y of the

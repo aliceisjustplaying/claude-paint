@@ -828,21 +828,30 @@ pub struct Palette {
     pub material: u32,
     lat: Vec<[f32; crate::mixer::LATENT_SIZE]>,
     lat9: Vec<[f32; crate::mixer::LATENT_SIZE]>,
-    /// Scattering per coat of each tube paint.
     scat: Vec<f32>,
-    /// Each tube's packed oil, drained floor and oil share by volume, in
-    /// its box's period (`tube_packing`).
+    strength9: Vec<f32>,
     pack: Vec<(f32, f32, f32)>,
-    /// The box whose colormen ground its tubes (`pack`): its own name, kept
-    /// when it is renamed (`named`).
+    tube_sig: Vec<(&'static str, Rgb, f32, f32)>,
     stock: &'static str,
+}
+
+fn catalog_ref() -> &'static [Tube] {
+    static CAT: std::sync::OnceLock<Vec<Tube>> = std::sync::OnceLock::new();
+    CAT.get_or_init(catalog)
 }
 
 impl Clone for Palette {
     fn clone(&self) -> Self {
-        // (its tubes ground by its box's colormen: a renamed palette's are
-        // its box's, `named`; rebuilt from its tubes as they are now)
-        Palette { engine: self.engine, quarter_tiles: self.quarter_tiles, adaptive_sweep: self.adaptive_sweep, drain: self.drain, liquid_film_levels: self.liquid_film_levels, sealed_drawing_guide: self.sealed_drawing_guide, drawing_optics: self.drawing_optics, limbs_join_nearest: self.limbs_join_nearest, carried_paint: self.carried_paint, reload_finite: self.reload_finite, blend_at_masks: self.blend_at_masks, glaze_film: self.glaze_film, rag_lift: self.rag_lift, full_palette_refuses: self.full_palette_refuses, knife_skim: self.knife_skim, blend_feather: self.blend_feather, brush_skim: self.brush_skim, pastel_current_heap: self.pastel_current_heap, material: self.material, calls_agree: self.calls_agree, name: self.name, ..Palette::new(self.stock, self.tubes.clone()) }
+        let unchanged = self.tubes.len() == self.tube_sig.len()
+            && self.tubes.iter().zip(&self.tube_sig).all(|(t, &(n, c, h, s))| t.name == n && t.color == c && t.hiding == h && t.strength == s);
+        if unchanged {
+            return Palette {
+                name: self.name, tubes: self.tubes.clone(), lat: self.lat.clone(), lat9: self.lat9.clone(),
+                scat: self.scat.clone(), strength9: self.strength9.clone(), pack: self.pack.clone(),
+                tube_sig: self.tube_sig.clone(), stock: self.stock, ..*self
+            };
+        }
+        self.with_tubes(self.tubes.clone())
     }
 }
 
@@ -854,16 +863,23 @@ impl std::fmt::Debug for Palette {
 
 impl Palette {
     pub fn new(name: &'static str, tubes: Vec<Tube>) -> Self {
+        let originals = catalog_ref();
         let lat = tubes.iter().map(|t| crate::mixer::tube(t.name).unwrap_or_else(|| crate::mixer::encode(&t.color))).collect();
-        let originals = catalog();
         let lat9 = tubes.iter().map(|t| crate::mixer::tube(t.name).or_else(|| {
             originals.iter().find(|original| original.name == t.name)
                 .filter(|original| original.color == t.color && original.hiding == t.hiding)
                 .and_then(|_| crate::mixer::tube9(t.name))
         }).unwrap_or_else(|| crate::mixer::encode_tube9(&t.color, t.hiding))).collect();
         let scat = tubes.iter().map(|t| scatter_for(luminance(t.color), t.hiding)).collect();
+        let strength9 = tubes.iter().map(|t| crate::mixer::tube_strength9(t.name).unwrap_or(t.strength)).collect();
         let pack = tubes.iter().map(|t| tube_packing(t, name)).collect();
-        Palette { name, tubes, engine: crate::ENGINE, quarter_tiles: false, adaptive_sweep: false, drain: false, liquid_film_levels: false, sealed_drawing_guide: false, drawing_optics: false, limbs_join_nearest: false, carried_paint: false, reload_finite: false, blend_at_masks: false, glaze_film: false, rag_lift: false, full_palette_refuses: false, knife_skim: false, blend_feather: false, brush_skim: false, pastel_current_heap: false, material: 0, calls_agree: false, lat, lat9, scat, pack, stock: name }
+        let tube_sig = tubes.iter().map(|t| (t.name, t.color, t.hiding, t.strength)).collect();
+        Palette { name, tubes, engine: crate::ENGINE, quarter_tiles: false, adaptive_sweep: false, drain: false, liquid_film_levels: false, sealed_drawing_guide: false, drawing_optics: false, limbs_join_nearest: false, carried_paint: false, reload_finite: false, blend_at_masks: false, glaze_film: false, rag_lift: false, full_palette_refuses: false, knife_skim: false, blend_feather: false, brush_skim: false, pastel_current_heap: false, material: 0, calls_agree: false, lat, lat9, scat, strength9, pack, tube_sig, stock: name }
+    }
+
+    fn with_tubes(&self, tubes: Vec<Tube>) -> Palette {
+        let fresh = Palette::new(self.stock, tubes);
+        Palette { name: self.name, tubes: fresh.tubes, lat: fresh.lat, lat9: fresh.lat9, scat: fresh.scat, strength9: fresh.strength9, pack: fresh.pack, tube_sig: fresh.tube_sig, stock: self.stock, ..*self }
     }
 
     /// Return a palette restricted to the named tubes. Unknown names panic.
@@ -872,8 +888,7 @@ impl Palette {
             .iter()
             .map(|n| self.tubes.iter().find(|t| t.name == *n).unwrap_or_else(|| panic!("no tube {n:?} in palette {}", self.name)).clone())
             .collect();
-        // (ground by its box's colormen, as `clone` and `with`)
-        Palette { engine: self.engine, quarter_tiles: self.quarter_tiles, adaptive_sweep: self.adaptive_sweep, drain: self.drain, liquid_film_levels: self.liquid_film_levels, sealed_drawing_guide: self.sealed_drawing_guide, drawing_optics: self.drawing_optics, limbs_join_nearest: self.limbs_join_nearest, carried_paint: self.carried_paint, reload_finite: self.reload_finite, blend_at_masks: self.blend_at_masks, glaze_film: self.glaze_film, rag_lift: self.rag_lift, full_palette_refuses: self.full_palette_refuses, knife_skim: self.knife_skim, blend_feather: self.blend_feather, brush_skim: self.brush_skim, pastel_current_heap: self.pastel_current_heap, material: self.material, calls_agree: self.calls_agree, name: self.name, ..Palette::new(self.stock, tubes) }
+        self.with_tubes(tubes)
     }
 
     /// Lead white, smalt (semi-transparent cobalt glass, weak) and pale
@@ -970,12 +985,10 @@ impl Palette {
         s
     }
 
-    /// This palette with extra tubes appended.
     pub fn with(&self, extra: Vec<Tube>) -> Palette {
         let mut t = self.tubes.clone();
         t.extend(extra);
-        // (ground by its box's colormen: a renamed palette's are its box's, `named`)
-        Palette { engine: self.engine, quarter_tiles: self.quarter_tiles, adaptive_sweep: self.adaptive_sweep, drain: self.drain, liquid_film_levels: self.liquid_film_levels, sealed_drawing_guide: self.sealed_drawing_guide, drawing_optics: self.drawing_optics, limbs_join_nearest: self.limbs_join_nearest, carried_paint: self.carried_paint, reload_finite: self.reload_finite, blend_at_masks: self.blend_at_masks, glaze_film: self.glaze_film, rag_lift: self.rag_lift, full_palette_refuses: self.full_palette_refuses, knife_skim: self.knife_skim, blend_feather: self.blend_feather, brush_skim: self.brush_skim, pastel_current_heap: self.pastel_current_heap, material: self.material, calls_agree: self.calls_agree, name: self.name, ..Palette::new(self.stock, t) }
+        self.with_tubes(t)
     }
 
     /// How fast the tube `t` dries in this box's engine version.
@@ -986,24 +999,24 @@ impl Palette {
     /// Masstone, scattering per coat and stiffness of a mixture.
     fn eval(&self, parts: &[(usize, f32)]) -> ([f32; crate::mixer::LATENT_SIZE], f32, f32) {
         let mut lat = [0.0f32; crate::mixer::LATENT_SIZE];
-        let tubes = if self.engine >= crate::PIGMENT_MIXER { &self.lat9 } else { &self.lat };
+        let e9 = self.engine >= crate::PIGMENT_MIXER;
+        let tubes = if e9 { &self.lat9 } else { &self.lat };
+        let lat_len = if e9 { crate::mixer::LATENT_SIZE } else { crate::mixer::LEGACY_LATENT_SIZE };
         let (mut wsum, mut sct, mut stf) = (0.0, 0.0, 0.0);
         for &(i, f) in parts {
-            let strength = if self.engine >= crate::PIGMENT_MIXER { crate::mixer::tube_strength9(self.tubes[i].name).unwrap_or(self.tubes[i].strength) } else { self.tubes[i].strength };
+            let strength = if e9 { self.strength9[i] } else { self.tubes[i].strength };
             let w = f * strength;
-            for k in 0..crate::mixer::LATENT_SIZE {
+            for k in 0..lat_len {
                 lat[k] += tubes[i][k] * w;
             }
             wsum += w;
             sct += self.scat[i] * f;
             stf += self.tubes[i].stiff * f;
         }
-        if self.engine < crate::PIGMENT_MIXER {
-            for v in lat.iter_mut() {
-                *v /= wsum.max(1e-9);
-            }
+        if !e9 {
+            for v in &mut lat[..lat_len] { *v /= wsum.max(1e-9); }
         }
-        if self.engine >= crate::PIGMENT_MIXER && self.glaze_film {
+        if e9 && self.glaze_film {
             sct = crate::mixer::scattering9(&lat);
         }
         (lat, sct, stf)
@@ -1039,7 +1052,7 @@ impl Palette {
     /// tube's masstone, scattering in oil and refractive index.
     pub fn dry_color(&self, parts: &[(usize, f32)]) -> crate::Rgb {
         if self.engine >= crate::PIGMENT_MIXER {
-            let originals = catalog();
+            let originals = catalog_ref();
             let pigment = |i: usize| crate::mixer::tube(self.tubes[i].name).or_else(|| {
                 let t = &self.tubes[i];
                 originals.iter().find(|original| original.name == t.name)

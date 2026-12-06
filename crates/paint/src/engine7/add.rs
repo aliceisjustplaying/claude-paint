@@ -1,44 +1,19 @@
-//! Engine 7's paint laying: engine 5's `Surf::add` (paint mixed by volume
-//! into a pixel's latent color, properties and cure) with everything that
-//! depends only on the paint being laid worked out once per source instead
-//! of once per pixel, and the latent channels blended over their full
-//! layout. The 10 properties use overlapping 4-lane rows. Every lane runs engine 5's arithmetic in
-//! engine 5's order, so a pixel ends bit for bit where engine 5 leaves it.
+//! Engine 7's hoisted paint laying over `Surf::add_prepared` / `Surf::lay_prepared`.
 
-use crate::bristle::{Surf, fluid_of, ground_draw, ground_drain, restore_buried, skim_top};
-use crate::drying::Px;
+use crate::bristle::{Surf, fluid_of};
 use crate::wet::{Latent, Prop};
 
-/// The wet film's buffers as `add` writes them: one pixel's volume, latent
-/// color, properties, drying state and ground absorbency per index.
 #[derive(Clone, Copy)]
 pub(crate) struct Film {
-    vol: *mut f32,
-    lat: *mut Latent,
-    hide: *mut Prop,
-    /// Null when laid paint leaves the cure to the next `wait` (engine 1)
-    /// or the canvas has not waited yet.
-    dry: *mut Px,
-    /// Null when no part of the ground is absorbent.
-    absorb: *mut f32,
-    /// The drain switch (`Surf::drain`): the ground drains the film as its
-    /// pigment packs (`bristle::ground_drain`) instead of drawing oil from
-    /// the paint just laid (`bristle::ground_draw`).
-    drain: bool,
     surf: Surf,
 }
 
-/// Paint ready to lay: the source's color and properties with the solvent
-/// that evaporates as it is laid (engine 4's lean film) already taken out,
-/// and with the drain switch broken up and fluid (`bristle::fluid_of`), as
-/// `Surf::add` lays it.
 #[derive(Clone)]
 pub(crate) struct Paint7<'a> {
-    parts: &'a Latent,
-    hide: [[f32; 4]; 3],
-    /// Share of the laid volume left once the solvent is gone.
-    keep: f32,
-    cure: f32,
+    pub(crate) parts: &'a Latent,
+    pub(crate) hide: Prop,
+    pub(crate) keep: f32,
+    pub(crate) cure: f32,
 }
 
 impl<'a> Paint7<'a> {
@@ -52,99 +27,21 @@ impl<'a> Paint7<'a> {
             (1.0, hide)
         };
         let hide = if drain { fluid_of(hide) } else { hide };
-        Paint7 {
-            parts: lat,
-            hide: [[hide[0], hide[1], hide[2], hide[3]], [hide[3], hide[4], hide[5], hide[6]], [hide[6], hide[7], hide[8], hide[9]]],
-            keep,
-            cure,
-        }
+        Paint7 { parts: lat, hide, keep, cure }
     }
-}
-
-#[inline(always)]
-fn lerp4(p: [f32; 4], q: [f32; 4], a: f32) -> [f32; 4] {
-    [p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a, p[2] + (q[2] - p[2]) * a, p[3] + (q[3] - p[3]) * a]
 }
 
 impl Film {
-    /// The film of `sf`'s buffers, taken once per exchange call.
-    pub(crate) fn of(sf: &Surf) -> Film {
-        Film { vol: sf.vol, lat: sf.lat, hide: sf.hide, dry: if sf.cure_now { sf.dry } else { std::ptr::null_mut() }, absorb: sf.absorb, drain: sf.drain, surf: *sf }
-    }
+    #[inline(always)]
+    pub(crate) fn of(sf: &Surf) -> Film { Film { surf: *sf } }
 
-    /// `add`, for paint a brush lays from its load (`Surf::lay`): with
-    /// `skim` > 0 it mixes with only the top `skim` coats of the wet paint
-    /// at `i`, the rest lying buried under it.
-    ///
-    /// # Safety
-    /// As `add`.
     #[inline(always)]
     pub(crate) unsafe fn lay(&self, i: usize, v: f32, p: &Paint7, skim: f32) {
-        if self.drain && v <= 0.0 {
-            return;
-        }
-        unsafe {
-            if skim <= 0.0 {
-                return self.add(i, v, p);
-            }
-            if self.surf.layers && *self.vol.add(i) > skim {
-                let hide = [p.hide[0][0], p.hide[0][1], p.hide[0][2], p.hide[0][3], p.hide[1][1], p.hide[1][2], p.hide[1][3], p.hide[2][1], p.hide[2][2], p.hide[2][3]];
-                return self.surf.lay_layers(i, v * p.keep, p.parts, hide, p.cure, skim);
-            }
-            let buried = (*self.vol.add(i) - skim).max(0.0);
-            let below = (self.drain && buried > 0.0).then(|| skim_top(&mut *self.hide.add(i), *self.vol.add(i), buried));
-            *self.vol.add(i) -= buried;
-            self.add(i, v, p);
-            *self.vol.add(i) += buried;
-            if let Some(below) = below {
-                restore_buried(&mut *self.hide.add(i), &below, buried / *self.vol.add(i));
-            }
-        }
+        unsafe { self.surf.lay_prepared(i, v, p.keep, p.parts, p.hide, p.cure, skim) }
     }
 
-    /// Lay `v` coats of `p` at pixel `i`, as engine 5's `Surf::add` does.
-    ///
-    /// # Safety
-    /// `i` indexes every non-null buffer, and no other thread touches pixel
-    /// `i` meanwhile.
     #[inline(always)]
     pub(crate) unsafe fn add(&self, i: usize, v: f32, p: &Paint7) {
-        if v <= 0.0 {
-            return;
-        }
-        let v = v * p.keep;
-        unsafe {
-            let vol = &mut *self.vol.add(i);
-            let t = *vol + v;
-            let a = v / t;
-            // every row is read before any is written: the shared property
-            // lanes (3 and 6) blend once from the old value and are written
-            // twice with the same result
-            let l = &mut (*self.lat.add(i)).color;
-            for k in 0..crate::wet::LAT {
-                l[k] += (p.parts[k] - l[k]) * a;
-            }
-            (*self.lat.add(i)).blend_parts(p.parts, a);
-            let h = self.hide.add(i).cast::<f32>();
-            let (h0, h1, h2) = (h.cast::<[f32; 4]>().read_unaligned(), h.add(3).cast::<[f32; 4]>().read_unaligned(), h.add(6).cast::<[f32; 4]>().read_unaligned());
-            h.cast::<[f32; 4]>().write_unaligned(lerp4(h0, p.hide[0], a));
-            h.add(3).cast::<[f32; 4]>().write_unaligned(lerp4(h1, p.hide[1], a));
-            h.add(6).cast::<[f32; 4]>().write_unaligned(lerp4(h2, p.hide[2], a));
-            if !self.dry.is_null() {
-                // (a film too thin for `wait` to count is bare: no cure)
-                let d = &mut *self.dry.add(i);
-                d.cure = if t < 1e-5 { 0.0 } else { d.cure + (p.cure - d.cure) * a };
-            }
-            *vol = t;
-            if self.absorb.is_null() {
-                return;
-            }
-            // (the ground's draw, or with the drain switch its drain, as
-            // `Surf::add` has them)
-            let (cap, hd) = (&mut *self.absorb.add(i), &mut *self.hide.add(i));
-            let scatter = hd[0];
-            *vol = if self.drain { ground_drain(cap, t, hd) } else { ground_draw(cap, v, t, hd) };
-            if self.surf.volume_latent && scatter > 0.0 { (*self.lat.add(i)).concentrate(hd[0] / scatter); }
-        }
+        unsafe { self.surf.add_prepared(i, v * p.keep, p.parts, p.hide, p.cure) }
     }
 }

@@ -163,13 +163,16 @@ fn normalized9(lat: &[f32; LATENT_SIZE]) -> [f32; LATENT_SIZE] {
     lat.map(|c| c / total)
 }
 
+fn reference_spectrum() -> &'static crate::spectral::Spectrum {
+    static REF: std::sync::OnceLock<crate::spectral::Spectrum> = std::sync::OnceLock::new();
+    REF.get_or_init(|| std::array::from_fn(|w| f32::from_le_bytes(REFERENCE[w * 4..w * 4 + 4].try_into().unwrap())))
+}
+
 pub fn decode9(lat: &[f32; LATENT_SIZE]) -> Rgb {
     let lat = normalized9(lat);
     let p = pigment9(&lat);
-    let reflectance = std::array::from_fn(|w| {
-        let rg = f32::from_le_bytes(REFERENCE[w * 4..w * 4 + 4].try_into().unwrap());
-        outside(film(p.k[w], p.s[w], rg))
-    });
+    let rg = reference_spectrum();
+    let reflectance = std::array::from_fn(|w| outside(film(p.k[w], p.s[w], rg[w])));
     let base = crate::spectral::to_rgb(&reflectance).map(|v| v.clamp(0.0, 1.0));
     std::array::from_fn(|k| (base[k] + lat[PIGMENTS + k]).clamp(0.0, 1.0))
 }
@@ -230,11 +233,8 @@ pub fn lerp(a: &Rgb, b: &Rgb, t: f32) -> Rgb {
 
 fn pigment_rgb(lat: &[f32; LATENT_SIZE]) -> Rgb {
     let pigment = pigment(lat);
-    let reflectance = std::array::from_fn(|w| {
-        let rg = f32::from_le_bytes(REFERENCE[w * 4..w * 4 + 4].try_into().unwrap());
-        let r = film(pigment.k[w], pigment.s[w], rg);
-        outside(r)
-    });
+    let rg = reference_spectrum();
+    let reflectance = std::array::from_fn(|w| outside(film(pigment.k[w], pigment.s[w], rg[w])));
     crate::spectral::to_rgb(&reflectance).map(|v| v.clamp(0.0, 1.0))
 }
 

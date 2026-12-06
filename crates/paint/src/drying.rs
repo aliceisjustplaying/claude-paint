@@ -514,13 +514,13 @@ impl Canvas {
         }
         let low = if flow { f32::MIN_POSITIVE } else { 1e-5 };
         let w = self.f.w;
-        // age the open films
+        const PAR_MIN: usize = 32_768;
         if let Some((x0, y0, x1, y1)) = self.wet.dirty {
             let (x1, y1) = (x1.min(w), y1.min(self.f.h));
             let (pace, drain) = (Pace::of(self.engine), self.drain);
             let wet = &mut self.wet;
             let (vol, hide) = (&wet.vol, &wet.hide);
-            wet.clock.px[y0 * w..y1 * w].par_chunks_mut(w).enumerate().for_each(|(j, row)| {
+            let age_row = |j: usize, row: &mut [Px]| {
                 for x in x0..x1 {
                     let i = (y0 + j) * w + x;
                     if vol[i] >= low {
@@ -528,31 +528,31 @@ impl Canvas {
                         p.cure = pace.age(p.cure, dt, rate(p.th, lean_of(drain, &hide[i]), hide[i][2]));
                     }
                 }
-            });
-        }
-        // and the set ones
-        if let Some((x0, y0, x1, y1)) = self.wet.clock.tacky {
-            let mut left = false;
-            self.wet.clock.px[y0 * w..y1 * w]
-                .par_chunks_mut(w)
-                .map(|row| {
-                    let mut any = false;
-                    for p in &mut row[x0..x1] {
-                        if p.sub < 1.0 {
-                            p.sub += dt * p.srate;
-                            any |= p.sub < 1.0;
-                        }
-                    }
-                    any
-                })
-                .collect::<Vec<bool>>()
-                .into_iter()
-                .for_each(|a| left |= a);
-            if !left {
-                self.wet.clock.tacky = None;
+            };
+            if (x1 - x0) * (y1 - y0) >= PAR_MIN {
+                wet.clock.px[y0 * w..y1 * w].par_chunks_mut(w).enumerate().for_each(|(j, row)| age_row(j, row));
+            } else {
+                for (j, row) in wet.clock.px[y0 * w..y1 * w].chunks_mut(w).enumerate() { age_row(j, row); }
             }
         }
-        // films past the gel point level and set
+        if let Some((x0, y0, x1, y1)) = self.wet.clock.tacky {
+            let tacky_row = |row: &mut [Px]| {
+                let mut any = false;
+                for p in &mut row[x0..x1] {
+                    if p.sub < 1.0 {
+                        p.sub += dt * p.srate;
+                        any |= p.sub < 1.0;
+                    }
+                }
+                any
+            };
+            let left = if (x1 - x0) * (y1 - y0) >= PAR_MIN {
+                self.wet.clock.px[y0 * w..y1 * w].par_chunks_mut(w).map(tacky_row).reduce(|| false, |a, b| a | b)
+            } else {
+                self.wet.clock.px[y0 * w..y1 * w].chunks_mut(w).fold(false, |acc, row| acc | tacky_row(row))
+            };
+            if !left { self.wet.clock.tacky = None; }
+        }
         self.bake(false, end);
     }
 
@@ -740,35 +740,39 @@ impl Canvas {
         let now = self.engine >= 2;
         let worked = |wet: &crate::wet::Wet, i: usize| wet.touched[i] > mark || wet.stroke[i] > mark || (now && wet.clock.px[i].seen != wet.vol[i]);
         let fresh = |wet: &crate::wet::Wet, i: usize| worked(wet, i) || wet.clock.px[i].th <= 0.0;
-        let any = (y0..y1).into_par_iter().any(|y| (x0..x1).any(|x| self.wet.vol[y * w + x] >= 1e-5 && fresh(&self.wet, y * w + x)));
+        let par = (x1 - x0) * (y1 - y0) >= 32_768;
+        let any = if par {
+            (y0..y1).into_par_iter().any(|y| (x0..x1).any(|x| self.wet.vol[y * w + x] >= 1e-5 && fresh(&self.wet, y * w + x)))
+        } else {
+            (y0..y1).any(|y| (x0..x1).any(|x| self.wet.vol[y * w + x] >= 1e-5 && fresh(&self.wet, y * w + x)))
+        };
         let th = if any { self.film_thickness((x0, y0, x1, y1)) } else { Vec::new() };
         let bw = x1 - x0;
         let wet = &mut self.wet;
         let (vol, touched, stroke) = (&wet.vol, &wet.touched, &wet.stroke);
-        wet.clock.px[y0 * w..y1 * w].par_chunks_mut(w).enumerate().for_each(|(j, row)| {
+        let absorb_row = |j: usize, row: &mut [Px]| {
             for x in x0..x1 {
                 let i = (y0 + j) * w + x;
                 let v = vol[i];
                 let p = &mut row[x];
                 if !(v >= 1e-5) {
-                    if !(flow && v > 0.0) {
-                        (p.cure, p.lev, p.seen, p.th) = (0.0, SET_TIME, 0.0, 0.0);
-                    }
+                    if !(flow && v > 0.0) { (p.cure, p.lev, p.seen, p.th) = (0.0, SET_TIME, 0.0, 0.0); }
                     continue;
                 }
                 let worked = touched[i] > mark || stroke[i] > mark || (now && p.seen != v);
                 if worked {
-                    if !now {
-                        p.cure *= p.seen.min(v) / v;
-                    }
+                    if !now { p.cure *= p.seen.min(v) / v; }
                     p.lev = SET_TIME * fluid(p.cure);
                 }
-                if worked || p.th <= 0.0 {
-                    p.th = th[j * bw + x - x0];
-                }
+                if worked || p.th <= 0.0 { p.th = th[j * bw + x - x0]; }
                 p.seen = v;
             }
-        });
+        };
+        if par {
+            wet.clock.px[y0 * w..y1 * w].par_chunks_mut(w).enumerate().for_each(|(j, row)| absorb_row(j, row));
+        } else {
+            for (j, row) in wet.clock.px[y0 * w..y1 * w].chunks_mut(w).enumerate() { absorb_row(j, row); }
+        }
         wet.clock.mark = wet.current;
     }
 
@@ -885,12 +889,11 @@ impl Canvas {
         let (ew, eh) = (ex.2 - ex.0, ex.3 - ex.1);
         // Most minute steps set no film. Avoid allocating the five full
         // buffers in that case; this is the same selection as below.
-        if !all && !(ex.1..ex.3).into_par_iter().any(|y| {
-            (ex.0..ex.2).any(|x| {
-                let i = y * w + x;
-                self.wet.vol[i] >= 1e-5 && self.wet.clock.px.get(i).is_some_and(|p| p.cure >= GEL)
-            })
-        }) {
+        let has_gel = |y: usize| (ex.0..ex.2).any(|x| {
+            let i = y * w + x;
+            self.wet.vol[i] >= 1e-5 && self.wet.clock.px.get(i).is_some_and(|p| p.cure >= GEL)
+        });
+        if !all && !if ew * eh >= 32_768 { (ex.1..ex.3).into_par_iter().any(has_gel) } else { (ex.1..ex.3).any(has_gel) } {
             return;
         }
         let [add, stiff, oil, sets, rates, cv, prev, fluid] = scratch;

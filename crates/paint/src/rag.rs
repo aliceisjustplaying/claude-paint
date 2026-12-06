@@ -178,7 +178,7 @@ fn reach_fluid(c: f32) -> f32 {
 }
 
 /// O(w·h) separable sliding-window maximum over radius `r`.
-fn local_max(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+pub(crate) fn local_max(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     if w == 0 || h == 0 { return Vec::new(); }
     if r == 0 { return v.to_vec(); }
     let mut a = vec![0.0f32; v.len()];

@@ -1685,6 +1685,9 @@ pub(crate) unsafe fn exchange(
         debug_assert!(x0 >= lim.0 && y0 >= lim.1 && x1 <= lim.2 && y1 <= lim.3, "bristle contact ({x0},{y0},{x1},{y1}) outside {lim:?}");
         let (x0, y0, x1, y1) = (x0.max(lim.0), y0.max(lim.1), x1.min(lim.2), y1.min(lim.3));
         if x1 <= x0 || y1 <= y0 { return; }
+        let has_dry = !sf.dry.is_null();
+        let has_solv = !sf.solv.is_null();
+        let has_rec = !sf.receptive.is_null();
         let lat_len = if sf.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
         let (mx, my) = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
         let (nx, ny) = (-my, mx);
@@ -1699,124 +1702,118 @@ pub(crate) unsafe fn exchange(
         let wick = if tool.point > 0.0 { tool.point * smoothstep(0.02, 0.25, liquid / full) } else { 0.0 }.max(WET_REACH * wet);
         let th = 1.0 - reach.max(wick) * 1.6;
 
-        let bw = x1 - x0;
-        wts.clear();
-        wts.resize(bw * (y1 - y0), 0.0);
+        // Compact hit list in scratch (4 f32 slots per hit: packed via TLS to avoid scanning zero-weight pixels in pass 2)
+        thread_local! {
+            static HITS: std::cell::RefCell<Vec<(usize, usize, usize, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let _ = wts;
         let (mut sum_w, mut sum_cov, mut sum_tack, mut sum_k, mut sum_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
         let r_out = rb + 0.5;
         let r_out2 = r_out * r_out;
         let give = 0.15 + 0.45 * (1.0 - tool.stiffness).clamp(0.0, 1.0);
-        for y in y0..y1 {
-            let py = y as f32 + 0.5;
-            let row = (y - oy) * bw_buf;
-            for x in x0..x1 {
-                let px = x as f32 + 0.5;
-                let cov = if fine {
-                    fine_cover(a, b, rb, px, py)
-                } else {
-                    let t = if seg2 > 1e-8 { (((px - a.0) * dx + (py - a.1) * dy) / seg2).clamp(0.0, 1.0) } else { 0.0 };
-                    let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
-                    let d2 = qx * qx + qy * qy;
-                    if d2 > r_out2 { continue; }
-                    let dist = d2.sqrt();
-                    if dep.is_some() { 1.0 - smoothstep(0.0, rb, dist) } else { 1.0 - smoothstep(rb * 0.5, r_out, dist) }
-                };
-                if cov <= 0.0 { continue; }
-                sum_cov += cov;
-                let i = row + x - ox;
-                let surf = (*sf.base.add(i) + 0.35 * *sf.vol.add(i)).min(1.5);
-                let wt = match clip {
-                    None => cov * smoothstep(th - give, th + 0.2, surf),
-                    Some(Clip::Mask(m)) => cov * smoothstep(th - give, th + 0.2, surf) * m.data[y * w + x],
-                    Some(c @ Clip::Fence { .. }) => {
-                        let (k, lift) = c.at(y * w + x);
-                        let th = th + lift;
-                        let wt = cov * smoothstep(th - give, th + 0.2, surf) * k;
-                        sum_k += wt * k * k;
-                        wt
+        HITS.with(|cell| {
+            let mut hits = cell.borrow_mut();
+            hits.clear();
+            for y in y0..y1 {
+                let py = y as f32 + 0.5;
+                let row = (y - oy) * bw_buf;
+                for x in x0..x1 {
+                    let px = x as f32 + 0.5;
+                    let cov = if fine {
+                        fine_cover(a, b, rb, px, py)
+                    } else {
+                        let t = if seg2 > 1e-8 { (((px - a.0) * dx + (py - a.1) * dy) / seg2).clamp(0.0, 1.0) } else { 0.0 };
+                        let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
+                        let d2 = qx * qx + qy * qy;
+                        if d2 > r_out2 { continue; }
+                        let dist = d2.sqrt();
+                        if dep.is_some() { 1.0 - smoothstep(0.0, rb, dist) } else { 1.0 - smoothstep(rb * 0.5, r_out, dist) }
+                    };
+                    if cov <= 0.0 { continue; }
+                    sum_cov += cov;
+                    let i = row + x - ox;
+                    let surf = (*sf.base.add(i) + 0.35 * *sf.vol.add(i)).min(1.5);
+                    let wt = match clip {
+                        None => cov * smoothstep(th - give, th + 0.2, surf),
+                        Some(Clip::Mask(m)) => cov * smoothstep(th - give, th + 0.2, surf) * m.data[y * w + x],
+                        Some(c @ Clip::Fence { .. }) => {
+                            let (k, lift) = c.at(y * w + x);
+                            let wt = cov * smoothstep(th + lift - give, th + lift + 0.2, surf) * k;
+                            sum_k += wt * k * k;
+                            wt
+                        }
+                    };
+                    if wt <= 0.0 { continue; }
+                    hits.push((i, x, y, wt));
+                    sum_w += wt;
+                    if has_rec { sum_r += wt * *sf.receptive.add(i); } else { sum_r += wt; }
+                    if has_dry {
+                        let p = *sf.dry.add(i);
+                        sum_tack += wt * crate::drying::feel(*sf.vol.add(i), p.cure, p.sub).1;
                     }
-                };
-                wts[(y - y0) * bw + (x - x0)] = wt;
-                sum_w += wt;
-                sum_r += wt * sf.takes(i);
-                if !sf.dry.is_null() {
-                    let p = *sf.dry.add(i);
-                    sum_tack += wt * crate::drying::feel(*sf.vol.add(i), p.cure, p.sub).1;
                 }
             }
-        }
-        if sum_w <= 1e-6 { return; }
-        let tack = sum_tack / sum_w;
-        let travel = (seg / s).max(rb / s * 0.5);
-        let touch = (sum_w / sum_cov.max(1e-6)).min(1.0);
-        let dep_total = match dep {
-            None => liquid * (1.0 - (-travel / tool.run).exp()) * touch,
-            Some(v) => v.min(liquid * 0.5) * touch,
-        };
-        let dep_total = if matches!(clip, Some(Clip::Fence { .. })) { dep_total * (sum_k / sum_w).min(1.0) } else { dep_total };
-        let dep_total = if tack > 0.0 {
-            let g = crate::drying::grab(tack) * crate::drying::stick(b.0, b.1, rb, br.seed, tack);
-            let d = match dep {
-                None => liquid * (1.0 - (-travel * g / tool.run).exp()) * touch,
-                Some(_) => dep_total * g,
+            if sum_w <= 1e-6 { return; }
+            let tack = sum_tack / sum_w;
+            let travel = (seg / s).max(rb / s * 0.5);
+            let touch = (sum_w / sum_cov.max(1e-6)).min(1.0);
+            let dep_total = match dep {
+                None => liquid * (1.0 - (-travel / tool.run).exp()) * touch,
+                Some(v) => v.min(liquid * 0.5) * touch,
             };
-            d.min(liquid * 0.9)
-        } else {
-            dep_total
-        };
-        let ps = (br.hide[1] * (1.0 - br.hide[3]).powi(2)).clamp(0.0, 1.0);
-        let stiffen = ((ps - 0.4) / 0.6).clamp(0.0, 1.0);
-        let dep_total = if sf.clump && dep.is_none() && !fine && stiffen > 0.0 {
-            let clump_u = tool.hair_radius() * (1.0 + 4.0 * stiffen * stiffen);
-            let bands = (tool.width / (2.0 * clump_u)).clamp(2.0, 48.0);
-            let u = (br.rx.clamp(-1.0, 1.0) + 1.0) * 0.5 * bands;
-            let (b0, f) = (u.floor(), u - u.floor());
-            let h0 = crate::rng::hash2(b0 as i64, id as i64, 0x51C0);
-            let h1 = crate::rng::hash2(b0 as i64 + 1, id as i64, 0x51C0);
-            let band = h0 + (h1 - h0) * smoothstep(0.0, 1.0, f);
-            (dep_total * (1.0 + 0.6 * stiffen * (2.0 * band - 1.0))).min(liquid * 0.95)
-        } else {
-            dep_total
-        };
-        let share = if windowed { sum_cov / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
-        let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
-        let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
-        let hair = if fine || dep.is_some() { rb } else { (tool.hair_radius() * s).min(rb) };
-        let push_k = tool.push * (seg / (2.0 * hair)).clamp(0.0, 1.0) * (hair / rb);
-        let off = if dep.is_some() {
-            rb + 1.0
-        } else if sf.clump && stiffen > 0.0 && !fine && br.rx.abs() > 0.7 {
-            (2.0 * tool.hair_radius() * s * (1.0 + 4.0 * stiffen * stiffen)).max(2.0 * hair).min(3.0)
-        } else {
-            2.0 * hair
-        };
-        let spread = dep.is_none();
+            let dep_total = if matches!(clip, Some(Clip::Fence { .. })) { dep_total * (sum_k / sum_w).min(1.0) } else { dep_total };
+            let dep_total = if tack > 0.0 {
+                let g = crate::drying::grab(tack) * crate::drying::stick(b.0, b.1, rb, br.seed, tack);
+                let d = match dep {
+                    None => liquid * (1.0 - (-travel * g / tool.run).exp()) * touch,
+                    Some(_) => dep_total * g,
+                };
+                d.min(liquid * 0.9)
+            } else { dep_total };
+            let ps = (br.hide[1] * (1.0 - br.hide[3]).powi(2)).clamp(0.0, 1.0);
+            let stiffen = ((ps - 0.4) / 0.6).clamp(0.0, 1.0);
+            let dep_total = if sf.clump && dep.is_none() && !fine && stiffen > 0.0 {
+                let clump_u = tool.hair_radius() * (1.0 + 4.0 * stiffen * stiffen);
+                let bands = (tool.width / (2.0 * clump_u)).clamp(2.0, 48.0);
+                let u = (br.rx.clamp(-1.0, 1.0) + 1.0) * 0.5 * bands;
+                let (b0, f) = (u.floor(), u - u.floor());
+                let h0 = crate::rng::hash2(b0 as i64, id as i64, 0x51C0);
+                let h1 = crate::rng::hash2(b0 as i64 + 1, id as i64, 0x51C0);
+                let band = h0 + (h1 - h0) * smoothstep(0.0, 1.0, f);
+                (dep_total * (1.0 + 0.6 * stiffen * (2.0 * band - 1.0))).min(liquid * 0.95)
+            } else { dep_total };
+            let share = if windowed { sum_cov / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
+            let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
+            let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
+            let hair = if fine || dep.is_some() { rb } else { (tool.hair_radius() * s).min(rb) };
+            let push_k = tool.push * (seg / (2.0 * hair)).clamp(0.0, 1.0) * (hair / rb);
+            let off = if dep.is_some() {
+                rb + 1.0
+            } else if sf.clump && stiffen > 0.0 && !fine && br.rx.abs() > 0.7 {
+                (2.0 * tool.hair_radius() * s * (1.0 + 4.0 * stiffen * stiffen)).max(2.0 * hair).min(3.0)
+            } else { 2.0 * hair };
+            let spread = dep.is_none();
 
-        let (mut got_v, mut got_c, mut got_s, mut laid_liq) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        let mut got_l = Latent::default();
-        let mut got_h: Prop = [0.0; 10];
-        let (keep, bhide) = if sf.lean && br.hide[3] > 0.0 {
-            let mut h = br.hide;
-            h[3] = 0.0;
-            (1.0 - br.hide[3].clamp(0.0, 0.95), if sf.drain { fluid_of(h) } else { h })
-        } else {
-            (1.0, if sf.drain { fluid_of(br.hide) } else { br.hide })
-        };
-        let bcure = br.cure;
-        for y in y0..y1 {
-            let row = (y - oy) * bw_buf;
-            let wrow = (y - y0) * bw;
-            for x in x0..x1 {
-                let wt = wts[wrow + (x - x0)];
-                if wt <= 0.0 { continue; }
-                let i = row + x - ox;
+            let (mut got_v, mut got_c, mut got_s, mut laid_liq) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            let mut got_l = Latent::default();
+            let mut got_h: Prop = [0.0; 10];
+            let (keep, bhide) = if sf.lean && br.hide[3] > 0.0 {
+                let mut h = br.hide;
+                h[3] = 0.0;
+                (1.0 - br.hide[3].clamp(0.0, 0.95), if sf.drain { fluid_of(h) } else { h })
+            } else {
+                (1.0, if sf.drain { fluid_of(br.hide) } else { br.hide })
+            };
+            let bcure = br.cure;
+            let do_pickup = tool.pickup > 0.0;
+            for &(i, x, y, wt) in hits.iter() {
                 let v = *sf.vol.add(i);
-                let fl = if sf.dry.is_null() { 1.0 } else { crate::drying::fluid((*sf.dry.add(i)).cure) };
+                let fl = if has_dry { crate::drying::fluid((*sf.dry.add(i)).cure) } else { 1.0 };
                 if *sf.touched.add(i) != id {
                     *sf.touched.add(i) = id;
                     *sf.floor.add(i) = v * (1.0 - tool.pickup * fl);
                 }
-                if v > 1e-6 {
+                if do_pickup && v > 1e-6 {
                     let own = if *sf.stroke.add(i) == id { 0.15 } else { 1.0 };
                     let take = if pickup_passes > 1.0 {
                         (v * pickup_fraction(tool.pickup * wt * hunger * own * fl, pickup_passes)).min((v - *sf.floor.add(i)).max(0.0))
@@ -1830,8 +1827,8 @@ pub(crate) unsafe fn exchange(
                         let l = picked.as_ref().unwrap_or(&*sf.lat.add(i));
                         if !l.parts.is_empty() { got_l.add_parts(l, tv); }
                         for k in 0..lat_len { got_l[k] += l[k] * tv; }
-                        if !sf.dry.is_null() { got_c += (*sf.dry.add(i)).cure * tv; }
-                        if !sf.solv.is_null() {
+                        if has_dry { got_c += (*sf.dry.add(i)).cure * tv; }
+                        if has_solv {
                             let sv = &mut *sf.solv.add(i);
                             if *sv > 0.0 {
                                 let ts = (*sv * take / v).min(*sv);
@@ -1844,7 +1841,7 @@ pub(crate) unsafe fn exchange(
                         for k in 0..hp.len() { got_h[k] += hp[k] * tv; }
                     }
                 }
-                let takes = sf.takes(i);
+                let takes = if has_rec { *sf.receptive.add(i) } else { 1.0 };
                 if dep_per_w > 0.0 && !capped && phi <= 0.0 {
                     let cv = &mut *sf.cover.add(i);
                     *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
@@ -1864,7 +1861,7 @@ pub(crate) unsafe fn exchange(
                         let cv = &mut *sf.cover.add(i);
                         *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
                         sf.lay_prepared(i, d * (1.0 - phi), keep, &br.lat, bhide, bcure, sf.skim);
-                        if !sf.solv.is_null() { *sf.solv.add(i) += d * phi * COAT_UM; }
+                        if has_solv { *sf.solv.add(i) += d * phi * COAT_UM; }
                         *sf.stroke.add(i) = id;
                         laid_liq += d * px_area;
                     }
@@ -1896,7 +1893,7 @@ pub(crate) unsafe fn exchange(
                                 let (tx, ty) = (tx as usize, ty as usize);
                                 let j = (ty - oy) * bw_buf + tx - ox;
                                 let m = m * share * clip.map_or(1.0, |c| c.at(ty * w + tx).0) * sf.takes(j);
-                                let sol = if sf.solv.is_null() { 0.0 } else { *sf.solv.add(i) / COAT_UM };
+                                let sol = if has_solv { *sf.solv.add(i) / COAT_UM } else { 0.0 };
                                 let vi = *sf.vol.add(i);
                                 let ms = if sol > 0.0 && vi > 0.0 { (sol * m / vi).min(sol) } else { 0.0 };
                                 let (m, ms) = if let Some((_, from)) = pass_film.filter(|_| j != i && m > 0.0) {
@@ -1909,9 +1906,7 @@ pub(crate) unsafe fn exchange(
                                     *sf.laid_id.add(j) = id;
                                     *sf.laid.add(j) = used + (m + ms) * f;
                                     (m * f, ms * f)
-                                } else {
-                                    (m, ms)
-                                };
+                                } else { (m, ms) };
                                 if j != i && m > 0.0 {
                                     if ms > 0.0 {
                                         let si = &mut *sf.solv.add(i);
@@ -1920,7 +1915,7 @@ pub(crate) unsafe fn exchange(
                                         sf.film_give(i, mu / COAT_UM);
                                         *sf.solv.add(j) += mu;
                                     }
-                                    let cure = if sf.dry.is_null() { 0.0 } else { (*sf.dry.add(i)).cure };
+                                    let cure = if has_dry { (*sf.dry.add(i)).cure } else { 0.0 };
                                     let cj = &mut *sf.cover.add(j);
                                     *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + (m / v.max(1e-9)).min(1.0) * *sf.cover.add(i)).min(1.0) } else { 1.0 };
                                     let (hd, picked) = sf.take_with_lat(i, m);
@@ -1931,26 +1926,26 @@ pub(crate) unsafe fn exchange(
                     }
                 }
             }
-        }
-        if phi > 0.0 || pass_film.is_some() {
-            let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
-            br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
-            br.solvent = (br.solvent - gone * phi).max(0.0);
-        } else if sf.receptive.is_null() {
-            br.vol = (br.vol - dep_total).max(0.0);
-        } else {
-            br.vol = (br.vol - dep_total * (sum_r / sum_w).min(1.0)).max(0.0);
-        }
-        br.solvent += got_s;
-        if got_v > 0.0 {
-            for k in 0..lat_len { got_l[k] /= got_v; }
-            got_l.scale_parts(1.0 / got_v);
-            for g in &mut got_h { *g /= got_v; }
-            br.cure = mix_cure(br.cure, br.vol, got_c / got_v, got_v);
-            crate::wet::mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
-        }
-        let pad = (off + 2.0) as usize;
-        grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
+            if phi > 0.0 || pass_film.is_some() {
+                let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
+                br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
+                br.solvent = (br.solvent - gone * phi).max(0.0);
+            } else if !has_rec {
+                br.vol = (br.vol - dep_total).max(0.0);
+            } else {
+                br.vol = (br.vol - dep_total * (sum_r / sum_w).min(1.0)).max(0.0);
+            }
+            br.solvent += got_s;
+            if got_v > 0.0 {
+                for k in 0..lat_len { got_l[k] /= got_v; }
+                got_l.scale_parts(1.0 / got_v);
+                for g in &mut got_h { *g /= got_v; }
+                br.cure = mix_cure(br.cure, br.vol, got_c / got_v, got_v);
+                crate::wet::mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
+            }
+            let pad = (off + 2.0) as usize;
+            grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
+        });
     }
 }
 

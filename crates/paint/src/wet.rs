@@ -11,7 +11,10 @@ pub const DRAINED_FLOOR: f32 = 0.6;
 pub const OIL_VOLUME: f32 = 0.54;
 const BEAD_ASPECT: f32 = 0.5;
 
-#[derive(Clone, PartialEq)]
+#[cfg(feature = "replay-effects")]
+fn all_lat_mask() -> u64 { (1u64 << LAT) - 1 }
+
+#[derive(Clone)]
 #[cfg_attr(feature = "replay-effects", derive(serde::Serialize, serde::Deserialize))]
 #[repr(C)]
 pub struct Latent {
@@ -20,13 +23,19 @@ pub struct Latent {
     pub parts: Vec<(usize, f32)>,
     #[cfg_attr(feature = "replay-effects", serde(skip))]
     pub(crate) layers: Vec<Layer>,
+    #[cfg_attr(feature = "replay-effects", serde(skip, default = "all_lat_mask"))]
+    pub(crate) mask: u64,
+}
+
+impl PartialEq for Latent {
+    fn eq(&self, other: &Self) -> bool { self.color == other.color && self.parts == other.parts && self.layers == other.layers }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "replay-effects", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Layer { pub(crate) share: f32, pub(crate) lat: Latent, pub(crate) hide: Prop }
 
-impl Default for Latent { fn default() -> Self { Self::from_color([0.0; LAT]) } }
+impl Default for Latent { fn default() -> Self { Self { color: [0.0; LAT], parts: Vec::new(), layers: Vec::new(), mask: 0 } } }
 
 #[cfg(feature = "replay-effects")]
 mod latent_array {
@@ -65,12 +74,72 @@ impl std::fmt::Debug for Latent {
 }
 
 impl std::ops::Deref for Latent { type Target = [f32; LAT]; fn deref(&self) -> &Self::Target { &self.color } }
-impl std::ops::DerefMut for Latent { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.color } }
 
 impl Latent {
-    pub fn from_color(color: [f32; LAT]) -> Self { Self { color, parts: Vec::new(), layers: Vec::new() } }
+    #[inline(always)]
+    pub(crate) fn compute_mask(color: &[f32; LAT]) -> u64 {
+        let mut m = 0u64;
+        for (k, &v) in color.iter().enumerate() {
+            if v != 0.0 { m |= 1u64 << k; }
+        }
+        m
+    }
 
+    #[inline]
+    pub fn from_color(color: [f32; LAT]) -> Self {
+        Self { mask: Self::compute_mask(&color), color, parts: Vec::new(), layers: Vec::new() }
+    }
+
+    #[inline(always)]
+    pub(crate) fn blend_color(&mut self, other: &Self, a: f32, lat_len: usize) {
+        let len_mask = (1u64 << lat_len) - 1;
+        let mut m = (self.mask | other.mask) & len_mask;
+        self.mask = (self.mask & !len_mask) | m;
+        while m != 0 {
+            let k = m.trailing_zeros() as usize;
+            m &= m - 1;
+            self.color[k] += (other.color[k] - self.color[k]) * a;
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn add_scaled(&mut self, other: &Self, w: f32, lat_len: usize) {
+        let mut m = other.mask & ((1u64 << lat_len) - 1);
+        self.mask |= m;
+        while m != 0 {
+            let k = m.trailing_zeros() as usize;
+            m &= m - 1;
+            self.color[k] += other.color[k] * w;
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn scale_color(&mut self, factor: f32, lat_len: usize) {
+        let mut m = self.mask & ((1u64 << lat_len) - 1);
+        while m != 0 {
+            let k = m.trailing_zeros() as usize;
+            m &= m - 1;
+            self.color[k] *= factor;
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn copy_prefix_from(&mut self, other: &Self, lat_len: usize) {
+        let len_mask = (1u64 << lat_len) - 1;
+        let mut m = (self.mask | other.mask) & len_mask;
+        self.mask = (self.mask & !len_mask) | (other.mask & len_mask);
+        while m != 0 {
+            let k = m.trailing_zeros() as usize;
+            m &= m - 1;
+            self.color[k] = other.color[k];
+        }
+    }
+
+    #[inline]
     pub(crate) fn mix_layers(layers: &[Layer]) -> (f32, Self, Prop) {
+        if layers.len() == 1 && layers[0].share > 0.0 {
+            return (layers[0].share, layers[0].lat.clone(), layers[0].hide);
+        }
         let (mut volume, mut lat, mut hide) = (0.0, Self::default(), [0.0; 10]);
         for layer in layers {
             if layer.share > 0.0 { mix_into(&mut volume, &mut lat, &mut hide, layer.share, &layer.lat, layer.hide); }
@@ -78,11 +147,25 @@ impl Latent {
         (volume, lat, hide)
     }
 
+    #[inline]
+    pub(crate) fn mix_layers_take(layers: &mut Vec<Layer>) -> (f32, Self, Prop) {
+        if layers.len() == 1 && layers[0].share > 0.0 {
+            let l = layers.pop().unwrap();
+            return (l.share, l.lat, l.hide);
+        }
+        Self::mix_layers(layers)
+    }
+
     pub(crate) fn finish_layers(layers: &mut Vec<Layer>) -> (f32, Self, Prop) {
         layers.retain(|l| l.share > 0.0);
+        if layers.len() == 1 {
+            let l = layers.pop().unwrap();
+            return (l.share, l.lat, l.hide);
+        }
         let (volume, mut lat, hide) = Self::mix_layers(layers);
         if layers.len() > 1 {
-            for layer in layers.iter_mut() { layer.share /= volume; }
+            let inv = 1.0 / volume;
+            for layer in layers.iter_mut() { layer.share *= inv; }
             std::mem::swap(&mut lat.layers, layers);
         } else {
             layers.clear();
@@ -132,23 +215,38 @@ impl Latent {
     }
 
     pub(crate) fn concentrate(&mut self, factor: f32) {
-        for c in &mut self.color { *c *= factor; }
+        self.scale_color(factor, LAT);
         self.scale_parts(factor);
         for layer in &mut self.layers { layer.lat.concentrate(factor); layer.hide[0] *= factor; }
     }
 
+    #[inline(always)]
     pub(crate) fn add_parts(&mut self, other: &Self, weight: f32) {
+        if other.parts.is_empty() { return; }
+        self.add_parts_slow(other, weight);
+    }
+    #[cold]
+    fn add_parts_slow(&mut self, other: &Self, weight: f32) {
         for &(i, f) in &other.parts {
             if let Some(p) = self.parts.iter_mut().find(|p| p.0 == i) { p.1 += f * weight; }
             else { self.parts.push((i, f * weight)); }
         }
     }
-    pub(crate) fn scale_parts(&mut self, weight: f32) { for p in &mut self.parts { p.1 *= weight; } }
+    #[inline(always)]
+    pub(crate) fn scale_parts(&mut self, weight: f32) {
+        if self.parts.is_empty() { return; }
+        for p in &mut self.parts { p.1 *= weight; }
+    }
+    #[inline(always)]
     pub(crate) fn blend_parts(&mut self, other: &Self, weight: f32) {
-        if !self.layers.is_empty() { self.layers = Vec::new(); }
+        if !self.layers.is_empty() { self.layers.clear(); }
         if self.parts.is_empty() && other.parts.is_empty() { return; }
+        self.blend_parts_slow(other, weight);
+    }
+    #[cold]
+    fn blend_parts_slow(&mut self, other: &Self, weight: f32) {
         self.scale_parts(1.0 - weight);
-        self.add_parts(other, weight);
+        self.add_parts_slow(other, weight);
         self.parts.retain(|p| p.1 > 0.0);
     }
 }
@@ -188,7 +286,9 @@ impl Paint {
     pub fn scatter(&self) -> f32 { self.scatter }
     pub fn pigment(&self) -> Pigment { Pigment::masstone(self.color, self.scatter) }
     pub fn latent(&self) -> Latent {
-        Latent { color: self.pigment_latent.unwrap_or_else(|| if self.volume_latent { crate::mixer::encode9(&self.color) } else { crate::mixer::encode(&self.color) }), parts: self.parts.clone(), layers: Vec::new() }
+        let mut lat = Latent::from_color(self.pigment_latent.unwrap_or_else(|| if self.volume_latent { crate::mixer::encode9(&self.color) } else { crate::mixer::encode(&self.color) }));
+        lat.parts = self.parts.clone();
+        lat
     }
     pub fn over(&self, under: Rgb, coats: f32) -> Rgb {
         if self.spectral_films {
@@ -246,12 +346,12 @@ pub fn mix_into(rv: &mut f32, rl: &mut Latent, rh: &mut Prop, v: f32, lat: &Late
     mix_into_n(rv, rl, rh, v, lat, hide, LAT);
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn mix_into_n(rv: &mut f32, rl: &mut Latent, rh: &mut Prop, v: f32, lat: &Latent, hide: Prop, lat_len: usize) {
     if v <= 0.0 { return; }
     let t = *rv + v;
     let a = v / t;
-    for k in 0..lat_len { rl[k] += (lat[k] - rl[k]) * a; }
+    rl.blend_color(lat, a, lat_len);
     rl.blend_parts(lat, a);
     for k in 0..rh.len() { rh[k] += (hide[k] - rh[k]) * a; }
     *rv = t;

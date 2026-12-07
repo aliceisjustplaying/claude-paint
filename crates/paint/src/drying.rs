@@ -355,7 +355,7 @@ impl Canvas {
                 let cure = self.wet.clock.px[i].cure;
                 self.wet.clock.px[j].cure += (cure - self.wet.clock.px[j].cure) * weight;
             }
-            for k in 0..crate::wet::LAT { self.wet.lat[j][k] += (source[k] - self.wet.lat[j][k]) * weight; }
+            self.wet.lat[j].blend_color(&source, weight, crate::wet::LAT);
             self.wet.lat[j].blend_parts(&source, weight);
             for k in 0..self.wet.hide[j].len() { self.wet.hide[j][k] += (prop[k] - self.wet.hide[j][k]) * weight; }
             volumes[from] -= amount; volumes[to] = volume;

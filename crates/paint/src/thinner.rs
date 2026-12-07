@@ -261,7 +261,7 @@ impl Canvas {
                 }
                 let init_lat = |cell: &mut FlowNext| {
                     if !cell.lat_dirty {
-                        cell.lat.color[..lat_len].copy_from_slice(&wet.lat[i].color[..lat_len]);
+                        cell.lat.copy_prefix_from(&wet.lat[i], lat_len);
                         cell.lat.parts.clone_from(&wet.lat[i].parts);
                         if !cell.lat.layers.is_empty() { cell.lat.layers.clear(); }
                         cell.lat_dirty = true;
@@ -333,7 +333,7 @@ impl Canvas {
                 self.wet.solv[i] = cell.ps * COAT_UM;
                 if cell.lat_dirty {
                     let dst = &mut self.wet.lat[i];
-                    dst.color[..lat_len].copy_from_slice(&cell.lat.color[..lat_len]);
+                    dst.copy_prefix_from(&cell.lat, lat_len);
                     dst.parts.clone_from(&cell.lat.parts);
                 }
                 if !self.wet.lat[i].layers.is_empty() {

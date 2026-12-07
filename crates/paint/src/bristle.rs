@@ -64,7 +64,17 @@ pub(crate) fn running_median(s: &[f32], r: usize, out: &mut [f32]) {
 fn transpose(src: &[f32], w: usize, h: usize) -> Vec<f32> {
     use rayon::prelude::*;
     let mut dst = vec![0.0; w * h];
-    dst.par_chunks_mut(h).enumerate().for_each(|(x, col)| { for (y, c) in col.iter_mut().enumerate() { *c = src[y * w + x]; } });
+    const B: usize = 32;
+    dst.par_chunks_mut(h * B).enumerate().for_each(|(bx, slab)| {
+        let (x0, nx) = (bx * B, (w - bx * B).min(B));
+        for y0 in (0..h).step_by(B) {
+            let ny = (h - y0).min(B);
+            for y in y0..y0 + ny {
+                let srow = &src[y * w + x0..y * w + x0 + nx];
+                for dx in 0..nx { slab[dx * h + y] = srow[dx]; }
+            }
+        }
+    });
     dst
 }
 
@@ -321,7 +331,7 @@ unsafe impl Send for Surf {}
 unsafe impl Sync for Surf {}
 
 impl Surf {
-    #[inline]
+    #[inline(always)]
     pub(crate) unsafe fn add(&self, i: usize, v: f32, lat: &Latent, hide: Prop, cure: f32) {
         if v <= 0.0 { return; }
         let (v, hide) = if self.lean && hide[3] > 0.0 { let mut h = hide; h[3] = 0.0; (v * (1.0 - hide[3].clamp(0.0, 0.95)), h) } else { (v, hide) };
@@ -335,7 +345,7 @@ impl Surf {
             let (vol, l, hd) = (&mut *self.vol.add(i), &mut *self.lat.add(i), &mut *self.hide.add(i));
             let (t, lat_len) = (*vol + v, if self.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE });
             let a = v / t;
-            for k in 0..lat_len { l[k] += (lat[k] - l[k]) * a; }
+            l.blend_color(lat, a, lat_len);
             l.blend_parts(lat, a);
             for k in 0..hd.len() { hd[k] += (hide[k] - hd[k]) * a; }
             if self.cure_now && !self.dry.is_null() { let p = &mut *self.dry.add(i); p.cure = if t < 1e-5 { 0.0 } else { p.cure + (cure - p.cure) * a }; }
@@ -378,7 +388,7 @@ impl Surf {
         SCRATCH.with(|cell| unsafe {
             let (below, top) = &mut *cell.borrow_mut();
             (*self.lat.add(i)).split_top_into(*self.vol.add(i), *self.hide.add(i), skim, self.drain, below, top);
-            let (volume, pigment, properties) = Latent::mix_layers(top);
+            let (volume, pigment, properties) = Latent::mix_layers_take(top);
             (*self.vol.add(i), *self.lat.add(i), *self.hide.add(i)) = (volume, pigment, properties);
             self.add(i, v, lat, hide, cure);
             let mut pigment = std::mem::take(&mut *self.lat.add(i));
@@ -389,41 +399,55 @@ impl Surf {
         });
     }
 
+    #[inline(always)]
     pub(crate) unsafe fn pickup_lat(&self, i: usize, v: f32) -> Option<Latent> {
         unsafe {
             if !self.layers || (*self.lat.add(i)).layers.is_empty() { return None; }
-            let (_, top) = (*self.lat.add(i)).split_top(*self.vol.add(i), *self.hide.add(i), v, self.drain);
-            Some(Latent::mix_layers(&top).1)
+            self.pickup_lat_slow(i, v)
+        }
+    }
+
+    #[cold]
+    unsafe fn pickup_lat_slow(&self, i: usize, v: f32) -> Option<Latent> {
+        unsafe {
+            let (_, mut top) = (*self.lat.add(i)).split_top(*self.vol.add(i), *self.hide.add(i), v, self.drain);
+            Some(Latent::mix_layers_take(&mut top).1)
         }
     }
 
     #[inline(always)] pub(crate) unsafe fn takes(&self, i: usize) -> f32 { if self.receptive.is_null() { 1.0 } else { unsafe { *self.receptive.add(i) } } }
-    #[inline] pub(crate) unsafe fn take(&self, i: usize, v: f32) -> Prop { unsafe { self.take_with_lat(i, v).0 } }
+    #[inline(always)] pub(crate) unsafe fn take(&self, i: usize, v: f32) -> Prop { unsafe { self.take_with_lat(i, v).0 } }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) unsafe fn take_with_lat(&self, i: usize, v: f32) -> (Prop, Option<Latent>) {
         unsafe {
             self.film_give(i, v);
             let vol = &mut *self.vol.add(i);
             if self.layers && !(*self.lat.add(i)).layers.is_empty() {
-                thread_local! {
-                    static SCRATCH: std::cell::RefCell<(Vec<crate::wet::Layer>, Vec<crate::wet::Layer>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
-                }
-                return SCRATCH.with(|cell| {
-                    let (below, top) = &mut *cell.borrow_mut();
-                    (*self.lat.add(i)).split_top_into(*vol, *self.hide.add(i), v, self.drain, below, top);
-                    let (_, picked, got) = Latent::mix_layers(top);
-                    let (left, lat, hide) = Latent::finish_layers(below);
-                    (*vol, *self.lat.add(i), *self.hide.add(i)) = (left, lat, hide);
-                    if self.cure_now && *vol < 1e-5 && !self.dry.is_null() { (*self.dry.add(i)).cure = 0.0; }
-                    (if self.drain { fluid_of(got) } else { got }, Some(picked))
-                });
+                return self.take_with_lat_layers(i, v);
             }
             let got = if self.drain { take_from(&mut *self.hide.add(i), *vol, v) } else { *self.hide.add(i) };
             *vol -= v;
             if self.cure_now && *vol < 1e-5 && !self.dry.is_null() { (*self.dry.add(i)).cure = 0.0; }
             (got, None)
         }
+    }
+
+    #[cold]
+    unsafe fn take_with_lat_layers(&self, i: usize, v: f32) -> (Prop, Option<Latent>) {
+        thread_local! {
+            static SCRATCH: std::cell::RefCell<(Vec<crate::wet::Layer>, Vec<crate::wet::Layer>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+        }
+        SCRATCH.with(|cell| unsafe {
+            let vol = &mut *self.vol.add(i);
+            let (below, top) = &mut *cell.borrow_mut();
+            (*self.lat.add(i)).split_top_into(*vol, *self.hide.add(i), v, self.drain, below, top);
+            let (_, picked, got) = Latent::mix_layers_take(top);
+            let (left, lat, hide) = Latent::finish_layers(below);
+            (*vol, *self.lat.add(i), *self.hide.add(i)) = (left, lat, hide);
+            if self.cure_now && *vol < 1e-5 && !self.dry.is_null() { (*self.dry.add(i)).cure = 0.0; }
+            (if self.drain { fluid_of(got) } else { got }, Some(picked))
+        })
     }
 
     #[inline]
@@ -549,12 +573,13 @@ pub(crate) fn feed(bristles: &mut [Bristle], k: f32) {
     let (mut tv, mut lat, mut hide, mut cure, mut ts) = (0.0f32, Latent::default(), [0.0f32; 10], 0.0f32, 0.0f32);
     for b in bristles.iter() {
         tv += b.vol; lat.add_parts(&b.lat, b.vol); ts += b.solvent; cure += b.cure * b.vol;
-        for (l, bl) in lat.iter_mut().zip(b.lat.iter()) { *l += bl * b.vol; }
+        lat.add_scaled(&b.lat, b.vol, LAT);
         for (h, bh) in hide.iter_mut().zip(&b.hide) { *h += bh * b.vol; }
     }
     if tv <= 1e-12 { return; }
-    for l in lat.iter_mut() { *l /= tv; }
-    lat.scale_parts(1.0 / tv);
+    let inv = 1.0 / tv;
+    lat.scale_color(inv, LAT);
+    lat.scale_parts(inv);
     hide = hide.map(|h| h / tv);
     cure /= tv;
     let (share, share_s) = (k * tv / bristles.len() as f32, k * ts / bristles.len() as f32);
@@ -616,7 +641,9 @@ fn sweep_step(tool: &Tool, g: &Gesture, path: &[(f32, f32)], arc: &[f32], scale:
     if sampled_peak < 0.5 * peak_p { base } else { step }
 }
 
-pub(crate) unsafe fn drag_on(mut sf: Surf, held: &mut Held, g: &Gesture, clip: Option<Clip<'_>>, id: u32, scratch: &mut Vec<f32>) -> Bounds {
+pub(crate) type HitScratch = Vec<(usize, usize, usize, f32)>;
+
+pub(crate) unsafe fn drag_on(mut sf: Surf, held: &mut Held, g: &Gesture, clip: Option<Clip<'_>>, id: u32, scratch: &mut HitScratch) -> Bounds {
     g.assert_valid();
     let mut bounds: Bounds = None;
     if g.pts.is_empty() { return bounds; }
@@ -774,10 +801,9 @@ fn pickup_fraction(rate: f32, passes: f32) -> f32 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn exchange(
     sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f32, f32), rb: f32, reach: f32,
-    full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, wts: &mut Vec<f32>,
+    full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, hits: &mut HitScratch,
     bounds: &mut Bounds, lim: Rect,
 ) {
-    let _ = wts;
     unsafe {
         let ((w, h), (ox, oy, bw_buf), s) = ((sf.fw, sf.fh), (sf.ox, sf.oy, sf.w), sf.scale);
         let px_area = 1.0 / (s * s);
@@ -806,33 +832,58 @@ pub(crate) unsafe fn exchange(
         let cap = pass_film.map_or(f32::INFINITY, |f| f.0).min(if thinned { crate::thinner::stroke_limit_um(phi) / COAT_UM } else { f32::INFINITY });
         let wick = (if tool.point > 0.0 { tool.point * smoothstep(0.02, 0.25, liquid / full) } else { 0.0 }).max(WET_REACH * smoothstep(0.1, 0.8, liquid / full));
         let (th, r_out, give) = (1.0 - reach.max(wick) * 1.6, rb + 0.5, 0.15 + 0.45 * (1.0 - tool.stiffness).clamp(0.0, 1.0));
-        let r_out2 = r_out * r_out;
+        let (r_out2, r_in2, inv_seg2) = (r_out * r_out, if dep.is_some() { 0.0 } else { (rb * 0.5) * (rb * 0.5) }, if seg2 > 1e-8 { 1.0 / seg2 } else { 0.0 });
+        let ((cov_e0, cov_inv), (s_e0, s_inv)) = (if dep.is_some() { (0.0, 1.0 / rb) } else { (rb * 0.5, 1.0 / (r_out - rb * 0.5)) }, (th - give, 1.0 / (0.2 + give)));
+        #[inline(always)] fn ramp(e0: f32, inv: f32, x: f32) -> f32 { let t = ((x - e0) * inv).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
-        thread_local! { static HITS: std::cell::RefCell<Vec<(usize, usize, usize, f32)>> = const { std::cell::RefCell::new(Vec::new()) }; }
-        HITS.with(|cell| {
-            let mut hits = cell.borrow_mut();
-            hits.clear();
-            let (mut sum_w, mut sum_cov, mut sum_tack, mut sum_k, mut sum_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        hits.clear();
+        let (mut sum_w, mut sum_cov, mut sum_tack, mut sum_k, mut sum_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let dt_x = dx * inv_seg2;
+        if clip.is_none() && !fine && !has_dry && !has_rec {
             for y in y0..y1 {
                 let (py, row) = (y as f32 + 0.5, (y - oy) * bw_buf);
+                let (dy_a, mut t_raw) = ((py - a.1) * dy, ((x0 as f32 + 0.5 - a.0) * dx + (py - a.1) * dy) * inv_seg2);
+                let _ = dy_a;
+                for x in x0..x1 {
+                    let t = t_raw.clamp(0.0, 1.0);
+                    t_raw += dt_x;
+                    let (qx, qy) = (a.0 + dx * t - (x as f32 + 0.5), a.1 + dy * t - py);
+                    let d2 = qx * qx + qy * qy;
+                    if d2 > r_out2 { continue; }
+                    let cov = if d2 <= r_in2 { 1.0 } else { 1.0 - ramp(cov_e0, cov_inv, d2.sqrt()) };
+                    if cov <= 0.0 { continue; }
+                    sum_cov += cov;
+                    let i = row + x - ox;
+                    let surf = (*sf.base.add(i) + 0.35 * *sf.vol.add(i)).min(1.5);
+                    let wt = cov * ramp(s_e0, s_inv, surf);
+                    if wt <= 0.0 { continue; }
+                    hits.push((i, x, y, wt));
+                    sum_w += wt;
+                }
+            }
+            sum_r = sum_w;
+        } else {
+            for y in y0..y1 {
+                let (py, row) = (y as f32 + 0.5, (y - oy) * bw_buf);
+                let mut t_raw = ((x0 as f32 + 0.5 - a.0) * dx + (py - a.1) * dy) * inv_seg2;
                 for x in x0..x1 {
                     let px = x as f32 + 0.5;
                     let cov = if fine { fine_cover(a, b, rb, px, py) } else {
-                        let t = if seg2 > 1e-8 { (((px - a.0) * dx + (py - a.1) * dy) / seg2).clamp(0.0, 1.0) } else { 0.0 };
+                        let t = t_raw.clamp(0.0, 1.0);
+                        t_raw += dt_x;
                         let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
                         let d2 = qx * qx + qy * qy;
                         if d2 > r_out2 { continue; }
-                        let dist = d2.sqrt();
-                        if dep.is_some() { 1.0 - smoothstep(0.0, rb, dist) } else { 1.0 - smoothstep(rb * 0.5, r_out, dist) }
+                        if d2 <= r_in2 { 1.0 } else { 1.0 - ramp(cov_e0, cov_inv, d2.sqrt()) }
                     };
                     if cov <= 0.0 { continue; }
                     sum_cov += cov;
                     let i = row + x - ox;
                     let surf = (*sf.base.add(i) + 0.35 * *sf.vol.add(i)).min(1.5);
                     let wt = match clip {
-                        None => cov * smoothstep(th - give, th + 0.2, surf),
-                        Some(Clip::Mask(m)) => cov * smoothstep(th - give, th + 0.2, surf) * m.data[y * w + x],
-                        Some(c @ Clip::Fence { .. }) => { let (k, lift) = c.at(y * w + x); let wt = cov * smoothstep(th + lift - give, th + lift + 0.2, surf) * k; sum_k += wt * k * k; wt }
+                        None => cov * ramp(s_e0, s_inv, surf),
+                        Some(Clip::Mask(m)) => cov * ramp(s_e0, s_inv, surf) * m.data[y * w + x],
+                        Some(c @ Clip::Fence { .. }) => { let (k, lift) = c.at(y * w + x); let wt = cov * ramp(s_e0 + lift, s_inv, surf) * k; sum_k += wt * k * k; wt }
                     };
                     if wt <= 0.0 { continue; }
                     hits.push((i, x, y, wt));
@@ -841,146 +892,189 @@ pub(crate) unsafe fn exchange(
                     if has_dry { let p = *sf.dry.add(i); sum_tack += wt * crate::drying::feel(*sf.vol.add(i), p.cure, p.sub).1; }
                 }
             }
-            if sum_w <= 1e-6 { return; }
-            let (tack, travel, touch) = (sum_tack / sum_w, (seg / s).max(rb / s * 0.5), (sum_w / sum_cov.max(1e-6)).min(1.0));
-            let mut dep_total = match dep { None => liquid * (1.0 - (-travel / tool.run).exp()) * touch, Some(v) => v.min(liquid * 0.5) * touch };
-            if matches!(clip, Some(Clip::Fence { .. })) { dep_total *= (sum_k / sum_w).min(1.0); }
-            if tack > 0.0 {
-                let g = crate::drying::grab(tack) * crate::drying::stick(b.0, b.1, rb, br.seed, tack);
-                dep_total = match dep { None => liquid * (1.0 - (-travel * g / tool.run).exp()) * touch, Some(_) => dep_total * g }.min(liquid * 0.9);
+        }
+        if sum_w <= 1e-6 { return; }
+        let (tack, travel, touch) = (sum_tack / sum_w, (seg / s).max(rb / s * 0.5), (sum_w / sum_cov.max(1e-6)).min(1.0));
+        let mut dep_total = match dep { None => liquid * (1.0 - (-travel / tool.run).exp()) * touch, Some(v) => v.min(liquid * 0.5) * touch };
+        if matches!(clip, Some(Clip::Fence { .. })) { dep_total *= (sum_k / sum_w).min(1.0); }
+        if tack > 0.0 {
+            let g = crate::drying::grab(tack) * crate::drying::stick(b.0, b.1, rb, br.seed, tack);
+            dep_total = match dep { None => liquid * (1.0 - (-travel * g / tool.run).exp()) * touch, Some(_) => dep_total * g }.min(liquid * 0.9);
+        }
+        let stiffen = (((br.hide[1] * (1.0 - br.hide[3]).powi(2)).clamp(0.0, 1.0) - 0.4) / 0.6).clamp(0.0, 1.0);
+        if sf.clump && dep.is_none() && !fine && stiffen > 0.0 {
+            let bands = (tool.width / (2.0 * tool.hair_radius() * (1.0 + 4.0 * stiffen * stiffen))).clamp(2.0, 48.0);
+            let u = (br.rx.clamp(-1.0, 1.0) + 1.0) * 0.5 * bands;
+            let (b0, f) = (u.floor(), u - u.floor());
+            let h0 = crate::rng::hash2(b0 as i64, id as i64, 0x51C0);
+            let band = h0 + (crate::rng::hash2(b0 as i64 + 1, id as i64, 0x51C0) - h0) * smoothstep(0.0, 1.0, f);
+            dep_total = (dep_total * (1.0 + 0.6 * stiffen * (2.0 * band - 1.0))).min(liquid * 0.95);
+        }
+        let share = if windowed { sum_cov / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
+        let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
+        let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
+        let hair = if fine || dep.is_some() { rb } else { (tool.hair_radius() * s).min(rb) };
+        let push_k = tool.push * (seg / (2.0 * hair)).clamp(0.0, 1.0) * (hair / rb);
+        let off = if dep.is_some() { rb + 1.0 }
+            else if sf.clump && stiffen > 0.0 && !fine && br.rx.abs() > 0.7 { (2.0 * tool.hair_radius() * s * (1.0 + 4.0 * stiffen * stiffen)).max(2.0 * hair).min(3.0) }
+            else { 2.0 * hair };
+        let (spread, mut got_v, mut got_c, mut got_s, mut laid_liq) = (dep.is_none(), 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let (mut got_mask, mut got_color, mut got_parts, mut got_h) = (0u64, std::mem::MaybeUninit::<[f32; LAT]>::uninit(), Vec::new(), [0.0f32; 10]);
+        let (keep, bhide) = if sf.lean && br.hide[3] > 0.0 {
+            let mut h = br.hide; h[3] = 0.0;
+            (1.0 - br.hide[3].clamp(0.0, 0.95), if sf.drain { fluid_of(h) } else { h })
+        } else { (1.0, if sf.drain { fluid_of(br.hide) } else { br.hide }) };
+        let (bcure, do_pickup, len_mask) = (br.cure, tool.pickup > 0.0, (1u64 << lat_len) - 1);
+        let mut throw = [[(0isize, 0isize, 0.0f32); 4]; 2];
+        let n_to = if spread { 4 } else { 1 };
+        if push_k > 0.0 {
+            for (t, sgn) in throw.iter_mut().zip([1.0f32, -1.0]) {
+                let (ddx, ddy) = ((nx * sgn * 0.75 + mx * 0.45) * off, (ny * sgn * 0.75 + my * 0.45) * off);
+                if spread {
+                    let (fgx, fgy) = (ddx.floor(), ddy.floor());
+                    let ((fx, fy), (bx, by)) = ((ddx - fgx, ddy - fgy), (fgx as isize, fgy as isize));
+                    *t = [(bx, by, (1.0 - fx) * (1.0 - fy)), (bx + 1, by, fx * (1.0 - fy)), (bx, by + 1, (1.0 - fx) * fy), (bx + 1, by + 1, fx * fy)];
+                } else { t[0] = ((0.5 + ddx).floor() as isize, (0.5 + ddy).floor() as isize, 1.0); }
             }
-            let stiffen = (((br.hide[1] * (1.0 - br.hide[3]).powi(2)).clamp(0.0, 1.0) - 0.4) / 0.6).clamp(0.0, 1.0);
-            if sf.clump && dep.is_none() && !fine && stiffen > 0.0 {
-                let bands = (tool.width / (2.0 * tool.hair_radius() * (1.0 + 4.0 * stiffen * stiffen))).clamp(2.0, 48.0);
-                let u = (br.rx.clamp(-1.0, 1.0) + 1.0) * 0.5 * bands;
-                let (b0, f) = (u.floor(), u - u.floor());
-                let h0 = crate::rng::hash2(b0 as i64, id as i64, 0x51C0);
-                let band = h0 + (crate::rng::hash2(b0 as i64 + 1, id as i64, 0x51C0) - h0) * smoothstep(0.0, 1.0, f);
-                dep_total = (dep_total * (1.0 + 0.6 * stiffen * (2.0 * band - 1.0))).min(liquid * 0.95);
-            }
-            let share = if windowed { sum_cov / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
-            let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
-            let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
-            let hair = if fine || dep.is_some() { rb } else { (tool.hair_radius() * s).min(rb) };
-            let push_k = tool.push * (seg / (2.0 * hair)).clamp(0.0, 1.0) * (hair / rb);
-            let off = if dep.is_some() { rb + 1.0 }
-                else if sf.clump && stiffen > 0.0 && !fine && br.rx.abs() > 0.7 { (2.0 * tool.hair_radius() * s * (1.0 + 4.0 * stiffen * stiffen)).max(2.0 * hair).min(3.0) }
-                else { 2.0 * hair };
-            let (spread, mut got_v, mut got_c, mut got_s, mut laid_liq) = (dep.is_none(), 0.0f32, 0.0f32, 0.0f32, 0.0f32);
-            let (mut got_l, mut got_h) = (Latent::default(), [0.0f32; 10]);
-            let (keep, bhide) = if sf.lean && br.hide[3] > 0.0 {
-                let mut h = br.hide; h[3] = 0.0;
-                (1.0 - br.hide[3].clamp(0.0, 0.95), if sf.drain { fluid_of(h) } else { h })
-            } else { (1.0, if sf.drain { fluid_of(br.hide) } else { br.hide }) };
-            let (bcure, do_pickup) = (br.cure, tool.pickup > 0.0);
-            for &(i, x, y, wt) in hits.iter() {
-                let (v, fl) = (*sf.vol.add(i), if has_dry { crate::drying::fluid((*sf.dry.add(i)).cure) } else { 1.0 });
-                if *sf.touched.add(i) != id { *sf.touched.add(i) = id; *sf.floor.add(i) = v * (1.0 - tool.pickup * fl); }
-                if do_pickup && v > 1e-6 {
-                    let own = if *sf.stroke.add(i) == id { 0.15 } else { 1.0 };
-                    let take = (v * if pickup_passes > 1.0 { pickup_fraction(tool.pickup * wt * hunger * own * fl, pickup_passes) } else { tool.pickup * wt * hunger * own * fl }).min((v - *sf.floor.add(i)).max(0.0));
-                    if take > 0.0 {
-                        let tv = take * px_area;
-                        got_v += tv;
-                        let picked = sf.pickup_lat(i, take);
-                        let l = picked.as_ref().unwrap_or(&*sf.lat.add(i));
-                        if !l.parts.is_empty() { got_l.add_parts(l, tv); }
-                        for k in 0..lat_len { got_l[k] += l[k] * tv; }
-                        if has_dry { got_c += (*sf.dry.add(i)).cure * tv; }
-                        if has_solv {
-                            let sv = &mut *sf.solv.add(i);
-                            if *sv > 0.0 { let ts = (*sv * take / v).min(*sv); *sv -= ts; sf.film_give(i, ts / COAT_UM); got_s += ts / COAT_UM * px_area; }
+        }
+        let (lx, ly, hx, hy) = (ox.max(lim.0) as isize, oy.max(lim.1) as isize, w.min(ox + sf.w).min(lim.2) as isize, h.min(oy + sf.h).min(lim.3) as isize);
+        let fast_push = !sf.layers && !has_solv && !capped && !fine && !sf.drain && !sf.lean && !has_dry && sf.absorb.is_null() && clip.is_none() && !has_rec;
+        let got_ptr = got_color.as_mut_ptr() as *mut f32;
+        for &(i, x, y, wt) in hits.iter() {
+            let (v, fl) = (*sf.vol.add(i), if has_dry { crate::drying::fluid((*sf.dry.add(i)).cure) } else { 1.0 });
+            if *sf.touched.add(i) != id { *sf.touched.add(i) = id; *sf.floor.add(i) = v * (1.0 - tool.pickup * fl); }
+            if do_pickup && v > 1e-6 {
+                let own = if *sf.stroke.add(i) == id { 0.15 } else { 1.0 };
+                let take = (v * if pickup_passes > 1.0 { pickup_fraction(tool.pickup * wt * hunger * own * fl, pickup_passes) } else { tool.pickup * wt * hunger * own * fl }).min((v - *sf.floor.add(i)).max(0.0));
+                if take > 0.0 {
+                    let tv = take * px_area;
+                    got_v += tv;
+                    let picked = sf.pickup_lat(i, take);
+                    let l = picked.as_ref().unwrap_or(&*sf.lat.add(i));
+                    if !l.parts.is_empty() {
+                        for &(pi, pf) in &l.parts {
+                            if let Some(p) = got_parts.iter_mut().find(|p: &&mut (usize, f32)| p.0 == pi) { p.1 += pf * tv; } else { got_parts.push((pi, pf * tv)); }
                         }
-                        let hp = sf.take(i, take);
-                        for k in 0..hp.len() { got_h[k] += hp[k] * tv; }
                     }
+                    let mut m = l.mask & len_mask;
+                    let new_bits = m & !got_mask;
+                    got_mask |= m;
+                    while m != 0 {
+                        let k = m.trailing_zeros() as usize;
+                        let bit = 1u64 << k;
+                        m &= m - 1;
+                        if new_bits & bit != 0 { *got_ptr.add(k) = l.color[k] * tv; } else { *got_ptr.add(k) += l.color[k] * tv; }
+                    }
+                    if has_dry { got_c += (*sf.dry.add(i)).cure * tv; }
+                    if has_solv {
+                        let sv = &mut *sf.solv.add(i);
+                        if *sv > 0.0 { let ts = (*sv * take / v).min(*sv); *sv -= ts; sf.film_give(i, ts / COAT_UM); got_s += ts / COAT_UM * px_area; }
+                    }
+                    let hp = sf.take(i, take);
+                    for k in 0..hp.len() { got_h[k] += hp[k] * tv; }
                 }
-                let takes = if has_rec { *sf.receptive.add(i) } else { 1.0 };
-                if dep_per_w > 0.0 && !capped && phi <= 0.0 {
+            }
+            let takes = if has_rec { *sf.receptive.add(i) } else { 1.0 };
+            if dep_per_w > 0.0 && !capped && phi <= 0.0 {
+                let cv = &mut *sf.cover.add(i);
+                *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
+                sf.lay_prepared(i, dep_per_w * wt * takes, keep, &br.lat, bhide, bcure, sf.skim);
+                *sf.stroke.add(i) = id;
+            } else if dep_per_w > 0.0 {
+                let mut d = dep_per_w * wt * takes;
+                if let Some((_, from)) = pass_film { d *= film_lay(&sf, i, from, cap * clip.map_or(1.0, |c| c.at(y * w + x).0), id, d); }
+                else if capped {
+                    let used = if *sf.laid_id.add(i) == id { *sf.laid.add(i) } else { 0.0 };
+                    d = d.min((cap - used).max(0.0));
+                    (*sf.laid_id.add(i), *sf.laid.add(i)) = (id, used + d);
+                }
+                if d > 0.0 {
                     let cv = &mut *sf.cover.add(i);
                     *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
-                    sf.lay_prepared(i, dep_per_w * wt * takes, keep, &br.lat, bhide, bcure, sf.skim);
+                    sf.lay_prepared(i, d * (1.0 - phi), keep, &br.lat, bhide, bcure, sf.skim);
+                    if has_solv { *sf.solv.add(i) += d * phi * COAT_UM; }
                     *sf.stroke.add(i) = id;
-                } else if dep_per_w > 0.0 {
-                    let mut d = dep_per_w * wt * takes;
-                    if let Some((_, from)) = pass_film { d *= film_lay(&sf, i, from, cap * clip.map_or(1.0, |c| c.at(y * w + x).0), id, d); }
-                    else if capped {
-                        let used = if *sf.laid_id.add(i) == id { *sf.laid.add(i) } else { 0.0 };
-                        d = d.min((cap - used).max(0.0));
-                        (*sf.laid_id.add(i), *sf.laid.add(i)) = (id, used + d);
-                    }
-                    if d > 0.0 {
-                        let cv = &mut *sf.cover.add(i);
-                        *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
-                        sf.lay_prepared(i, d * (1.0 - phi), keep, &br.lat, bhide, bcure, sf.skim);
-                        if has_solv { *sf.solv.add(i) += d * phi * COAT_UM; }
-                        *sf.stroke.add(i) = id;
-                        laid_liq += d * px_area;
-                    }
+                    laid_liq += d * px_area;
                 }
-                if push_k > 0.0 {
-                    let v = *sf.vol.add(i);
-                    let m = v * push_k * wt * fl;
-                    if m > 1e-6 {
-                        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                        let side = if (px - a.0) * nx + (py - a.1) * ny >= 0.0 { 1.0 } else { -1.0 };
-                        let (tx, ty) = (px + (nx * side * 0.75 + mx * 0.45) * off, py + (ny * side * 0.75 + my * 0.45) * off);
-                        let mut to = [(0.0f32, 0.0f32, 0.0f32); 4];
-                        let n_to = if spread {
-                            let (gx, gy) = (tx - 0.5, ty - 0.5);
-                            let ((fx, fy), (bx, by)) = ((gx - gx.floor(), gy - gy.floor()), (gx.floor() + 0.5, gy.floor() + 0.5));
-                            to = [(bx, by, (1.0 - fx) * (1.0 - fy)), (bx + 1.0, by, fx * (1.0 - fy)), (bx, by + 1.0, (1.0 - fx) * fy), (bx + 1.0, by + 1.0, fx * fy)];
-                            4
-                        } else { to[0] = (tx, ty, 1.0); 1 };
-                        for &(tx, ty, share) in &to[..n_to] {
-                            if share <= 0.0 { continue; }
-                            let inside = tx >= ox as f32 && ty >= oy as f32 && (tx as usize) < w.min(ox + sf.w) && (ty as usize) < h.min(oy + sf.h);
-                            if inside && tx >= lim.0 as f32 && ty >= lim.1 as f32 && (tx as usize) < lim.2 && (ty as usize) < lim.3 {
-                                let (tx, ty) = (tx as usize, ty as usize);
-                                let j = (ty - oy) * bw_buf + tx - ox;
-                                let m = m * share * clip.map_or(1.0, |c| c.at(ty * w + tx).0) * sf.takes(j);
-                                let (sol, vi) = (if has_solv { *sf.solv.add(i) / COAT_UM } else { 0.0 }, *sf.vol.add(i));
-                                let ms = if sol > 0.0 && vi > 0.0 { (sol * m / vi).min(sol) } else { 0.0 };
-                                let (m, ms) = if let Some((_, from)) = pass_film.filter(|_| j != i && m > 0.0) {
-                                    let f = film_lay(&sf, j, from, cap * clip.map_or(1.0, |c| c.at(ty * w + tx).0), id, m + ms);
-                                    (m * f, ms * f)
-                                } else if capped && j != i && m > 0.0 {
-                                    let used = if *sf.laid_id.add(j) == id { *sf.laid.add(j) } else { 0.0 };
-                                    let room = (cap - used).max(0.0);
-                                    let f = if m + ms > room { room / (m + ms) } else { 1.0 };
-                                    (*sf.laid_id.add(j), *sf.laid.add(j)) = (id, used + (m + ms) * f);
-                                    (m * f, ms * f)
-                                } else { (m, ms) };
-                                if j != i && m > 0.0 {
-                                    if ms > 0.0 { let si = &mut *sf.solv.add(i); let mu = (ms * COAT_UM).min(*si); *si -= mu; sf.film_give(i, mu / COAT_UM); *sf.solv.add(j) += mu; }
-                                    let cure = if has_dry { (*sf.dry.add(i)).cure } else { 0.0 };
-                                    let cj = &mut *sf.cover.add(j);
-                                    *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + (m / v.max(1e-9)).min(1.0) * *sf.cover.add(i)).min(1.0) } else { 1.0 };
-                                    let (hd, picked) = sf.take_with_lat(i, m);
-                                    sf.add(j, m, picked.as_ref().unwrap_or(&*sf.lat.add(i)), hd, cure);
-                                }
+            }
+            if push_k > 0.0 {
+                let v = *sf.vol.add(i);
+                let m = v * push_k * wt * fl;
+                if m > 1e-6 {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let to = &throw[((px - a.0) * nx + (py - a.1) * ny < 0.0) as usize][..n_to];
+                    if fast_push {
+                        let src_lat = &*sf.lat.add(i);
+                        let src_hd = *sf.hide.add(i);
+                        for &(ddx, ddy, share) in to {
+                            if share <= 0.0 || (ddx == 0 && ddy == 0) { continue; }
+                            let (tx, ty) = (x as isize + ddx, y as isize + ddy);
+                            if tx < lx || ty < ly || tx >= hx || ty >= hy { continue; }
+                            let j = (ty as usize - oy) * bw_buf + (tx as usize - ox);
+                            let mj = m * share;
+                            *sf.cover.add(j) = 1.0;
+                            *sf.vol.add(i) -= mj;
+                            let (vj, lj, hdj) = (&mut *sf.vol.add(j), &mut *sf.lat.add(j), &mut *sf.hide.add(j));
+                            let t = *vj + mj;
+                            let frac = mj / t;
+                            lj.blend_color(src_lat, frac, lat_len);
+                            lj.blend_parts(src_lat, frac);
+                            for k in 0..10 { hdj[k] += (src_hd[k] - hdj[k]) * frac; }
+                            *vj = t;
+                        }
+                    } else {
+                        for &(ddx, ddy, share) in to {
+                            if share <= 0.0 || (ddx == 0 && ddy == 0) { continue; }
+                            let (tx, ty) = (x as isize + ddx, y as isize + ddy);
+                            if tx < lx || ty < ly || tx >= hx || ty >= hy { continue; }
+                            let (tx, ty) = (tx as usize, ty as usize);
+                            let j = (ty - oy) * bw_buf + tx - ox;
+                            let m = m * share * clip.map_or(1.0, |c| c.at(ty * w + tx).0) * sf.takes(j);
+                            let (sol, vi) = (if has_solv { *sf.solv.add(i) / COAT_UM } else { 0.0 }, *sf.vol.add(i));
+                            let ms = if sol > 0.0 && vi > 0.0 { (sol * m / vi).min(sol) } else { 0.0 };
+                            let (m, ms) = if let Some((_, from)) = pass_film.filter(|_| m > 0.0) {
+                                let f = film_lay(&sf, j, from, cap * clip.map_or(1.0, |c| c.at(ty * w + tx).0), id, m + ms);
+                                (m * f, ms * f)
+                            } else if capped && m > 0.0 {
+                                let used = if *sf.laid_id.add(j) == id { *sf.laid.add(j) } else { 0.0 };
+                                let room = (cap - used).max(0.0);
+                                let f = if m + ms > room { room / (m + ms) } else { 1.0 };
+                                (*sf.laid_id.add(j), *sf.laid.add(j)) = (id, used + (m + ms) * f);
+                                (m * f, ms * f)
+                            } else { (m, ms) };
+                            if m > 0.0 {
+                                if ms > 0.0 { let si = &mut *sf.solv.add(i); let mu = (ms * COAT_UM).min(*si); *si -= mu; sf.film_give(i, mu / COAT_UM); *sf.solv.add(j) += mu; }
+                                let cure = if has_dry { (*sf.dry.add(i)).cure } else { 0.0 };
+                                let cj = &mut *sf.cover.add(j);
+                                *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + (m / v.max(1e-9)).min(1.0) * *sf.cover.add(i)).min(1.0) } else { 1.0 };
+                                let (hd, picked) = sf.take_with_lat(i, m);
+                                sf.add(j, m, picked.as_ref().unwrap_or(&*sf.lat.add(i)), hd, cure);
                             }
                         }
                     }
                 }
             }
-            if phi > 0.0 || pass_film.is_some() {
-                let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
-                br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
-                br.solvent = (br.solvent - gone * phi).max(0.0);
-            } else if !has_rec { br.vol = (br.vol - dep_total).max(0.0); }
-            else { br.vol = (br.vol - dep_total * (sum_r / sum_w).min(1.0)).max(0.0); }
-            br.solvent += got_s;
-            if got_v > 0.0 {
-                for k in 0..lat_len { got_l[k] /= got_v; }
-                got_l.scale_parts(1.0 / got_v);
-                for g in &mut got_h { *g /= got_v; }
-                br.cure = mix_cure(br.cure, br.vol, got_c / got_v, got_v);
-                crate::wet::mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
-            }
-            let pad = (off + 2.0) as usize;
-            grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
-        });
+        }
+        if phi > 0.0 || pass_film.is_some() {
+            let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
+            br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
+            br.solvent = (br.solvent - gone * phi).max(0.0);
+        } else if !has_rec { br.vol = (br.vol - dep_total).max(0.0); }
+        else { br.vol = (br.vol - dep_total * (sum_r / sum_w).min(1.0)).max(0.0); }
+        br.solvent += got_s;
+        if got_v > 0.0 {
+            let inv = 1.0 / got_v;
+            let mut got_l = Latent::default();
+            got_l.mask = got_mask;
+            let mut m = got_mask;
+            while m != 0 { let k = m.trailing_zeros() as usize; m &= m - 1; got_l.color[k] = *got_ptr.add(k) * inv; }
+            if !got_parts.is_empty() { got_l.parts = got_parts; got_l.scale_parts(inv); }
+            for g in &mut got_h { *g *= inv; }
+            br.cure = mix_cure(br.cure, br.vol, got_c * inv, got_v);
+            crate::wet::mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
+        }
+        let pad = (off + 2.0) as usize;
+        grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
     }
 }
 
@@ -1025,7 +1119,7 @@ pub(crate) fn touch_footprint_checked(tool: &Tool, t: &Touch, s: f32, w: usize, 
     Some((r.2 > r.0 && r.3 > r.1).then_some(r))
 }
 
-pub(crate) unsafe fn touch_on(sf: Surf, held: &mut Held, t: &Touch, clip: Option<Clip<'_>>, id: u32, scratch: &mut Vec<f32>) -> Bounds {
+pub(crate) unsafe fn touch_on(sf: Surf, held: &mut Held, t: &Touch, clip: Option<Clip<'_>>, id: u32, scratch: &mut HitScratch) -> Bounds {
     t.assert_valid();
     let (mut bounds, s, tool, full, p) = (None, sf.scale, held.tool.clone(), held.full(), t.pressure.clamp(0.0, 1.0));
     let ((cx, cy), (dx, dy)) = ((t.at.0 * s, t.at.1 * s), (t.drag.0 * s, t.drag.1 * s));
@@ -1214,6 +1308,7 @@ pub(crate) fn ground_drain(cap: &mut f32, t: f32, hd: &mut Prop) -> f32 {
     t - take
 }
 
+#[inline(always)]
 pub(crate) fn take_from(hd: &mut Prop, vol: f32, v: f32) -> Prop {
     let mut got = fluid_of(*hd);
     let packed = hd[7].clamp(0.0, 1.0);

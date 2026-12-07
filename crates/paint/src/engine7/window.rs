@@ -26,6 +26,7 @@ pub(crate) struct Acc {
     pub parts: Vec<(usize, f32)>,
     pub j: usize,
     pub k: f32,
+    pub mask: u64,
     pub a: [f32; PACK],
 }
 
@@ -51,7 +52,7 @@ impl Window {
         self.used.clear();
         let n = interior.2.saturating_sub(interior.0) * interior.3.saturating_sub(interior.1);
         if self.cells.len() < n {
-            self.cells.resize(n, Acc { parts: Vec::new(), j: 0, k: 0.0, a: [0.0; PACK] });
+            self.cells.resize(n, Acc { parts: Vec::new(), j: 0, k: 0.0, mask: 0, a: [0.0; PACK] });
             self.stamp.resize(n, 0);
         }
     }
@@ -67,12 +68,15 @@ impl Window {
             cell.parts.clear();
             cell.j = j;
             cell.k = k();
-            cell.a.fill(0.0);
+            cell.mask = 0;
+            cell.a[VOL] = 0.0;
+            cell.a[HIDE0..PACK].fill(0.0);
             self.used.push(c as u32);
         }
         &mut self.cells[c]
     }
 
+    pub(crate) fn is_empty(&self) -> bool { self.used.is_empty() }
     pub(crate) fn hit_cells(&self) -> impl Iterator<Item = &Acc> + '_ {
         self.used.iter().map(|&c| &self.cells[c as usize])
     }

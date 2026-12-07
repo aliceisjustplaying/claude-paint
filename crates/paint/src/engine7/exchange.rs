@@ -3,7 +3,7 @@
 use super::Rect;
 use super::add::{Film, Paint7};
 use super::window::{self, COVER, CURE, HIDE0, Hit, LAT0, PACK, SOLV, VOL, Window};
-use crate::bristle::{Bounds, Bristle, Clip, Surf, Tool, WET_REACH, capsule_cover, fine_cover, ghost_step, grow, mix_cure};
+use crate::bristle::{Bounds, Bristle, Clip, HitScratch, Surf, Tool, WET_REACH, capsule_cover, fine_cover, ghost_step, grow, mix_cure};
 use crate::smoothstep;
 use crate::surface::COAT_UM;
 use crate::wet::{LAT, Latent, Prop, mix_into_n};
@@ -19,28 +19,30 @@ fn add_parts_vec(dst: &mut Vec<(usize, f32)>, src: &[(usize, f32)], weight: f32)
 }
 
 #[inline(always)]
-unsafe fn packed(sf: &Surf, i: usize, hd: &Prop, cure: f32, picked: Option<&Latent>, lat_len: usize) -> [f32; PACK] {
-    unsafe {
-        let l = picked.unwrap_or(&*sf.lat.add(i));
-        let mut p = [0.0f32; PACK];
-        p[VOL] = 1.0;
-        p[LAT0..LAT0 + lat_len].copy_from_slice(&l.color[..lat_len]);
-        p[HIDE0..HIDE0 + hd.len()].copy_from_slice(hd);
-        p[CURE] = cure;
-        p
+fn accumulate_into(acc: &mut [f32; PACK], acc_mask: &mut u64, lat: &Latent, hd: &Prop, cure: f32, cover: f32, solv: f32, v: f32, lat_len: usize) {
+    acc[VOL] += v;
+    let mut m = lat.mask & ((1u64 << lat_len) - 1);
+    let new_bits = m & !*acc_mask;
+    *acc_mask |= m;
+    while m != 0 {
+        let k = m.trailing_zeros() as usize;
+        let bit = 1u64 << k;
+        m &= m - 1;
+        if new_bits & bit != 0 {
+            acc[LAT0 + k] = lat.color[k] * v;
+        } else {
+            acc[LAT0 + k] += lat.color[k] * v;
+        }
     }
-}
-
-#[inline(always)]
-fn accumulate(acc: &mut [f32; PACK], p: &[f32; PACK], v: f32, lat_len: usize) {
-    acc[VOL] += p[VOL] * v;
-    for k in LAT0..LAT0 + lat_len { acc[k] += p[k] * v; }
-    for k in HIDE0..PACK { acc[k] += p[k] * v; }
+    for k in 0..10 { acc[HIDE0 + k] += hd[k] * v; }
+    acc[CURE] += cure * v;
+    acc[COVER] += cover * v;
+    acc[SOLV] += solv * v;
 }
 
 #[allow(clippy::too_many_arguments)]
 #[inline]
-pub(crate) unsafe fn exchange_with(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f32, f32), rb: f32, reach: f32, full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, wts: &mut Vec<f32>, bounds: &mut Bounds, lim: Rect, win: &mut Window) {
+pub(crate) unsafe fn exchange_with(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f32, f32), rb: f32, reach: f32, full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, wts: &mut HitScratch, bounds: &mut Bounds, lim: Rect, win: &mut Window) {
     if ((b.0 - a.0).abs() + 2.0 * rb + 4.0) * ((b.1 - a.1).abs() + 2.0 * rb + 4.0) > window::CAPACITY as f32
         || unsafe { contact(sf, br, tool, a, b, rb, reach, full, dep, excl, clip, id, bounds, lim, win) }.is_none()
     {
@@ -97,32 +99,57 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
             } else { t[0] = (floor(0.5 + ddx) as isize, floor(0.5 + ddy) as isize, 1.0); }
         }
         let (n_to, r_out, give) = (if spread { 4 } else { 1 }, rb + 0.5, 0.15 + 0.45 * (1.0 - tool.stiffness).clamp(0.0, 1.0));
-        let (r_out2, (cov_e0, cov_inv), (s_e0, s_inv), inv_seg2, dry) = (r_out * r_out, if dep.is_some() { (0.0, 1.0 / rb) } else { (rb * 0.5, 1.0 / (r_out - rb * 0.5)) }, (th - give, 1.0 / (0.2 + give)), if seg2 > 1e-8 { 1.0 / seg2 } else { 0.0 }, !sf.dry.is_null());
-        let (mut sum_cov, mut sum_w, mut sum_tack, mut sum_fence, mut sum_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        for y in y0..y1 {
-            let (py, row) = (y as f32 + 0.5, (y - oy) * bw_buf);
-            for x in x0..x1 {
-                let px = x as f32 + 0.5;
-                let cov = if fine { fine_cover(a, b, rb, px, py) } else {
-                    let t = (((px - a.0) * dx + (py - a.1) * dy) * inv_seg2).max(0.0).min(1.0);
-                    let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
+        let (r_out2, r_in2, (cov_e0, cov_inv), (s_e0, s_inv), inv_seg2, dry, has_rec) = (r_out * r_out, if dep.is_some() { 0.0 } else { (rb * 0.5) * (rb * 0.5) }, if dep.is_some() { (0.0, 1.0 / rb) } else { (rb * 0.5, 1.0 / (r_out - rb * 0.5)) }, (th - give, 1.0 / (0.2 + give)), if seg2 > 1e-8 { 1.0 / seg2 } else { 0.0 }, !sf.dry.is_null(), !sf.receptive.is_null());
+        let (mut sum_cov, mut sum_w, mut sum_tack, mut sum_fence, mut sum_r, dt_x) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, dx * inv_seg2);
+        if clip.is_none() && !fine && !dry && !has_rec {
+            for y in y0..y1 {
+                let (py, row) = (y as f32 + 0.5, (y - oy) * bw_buf);
+                let mut t_raw = ((x0 as f32 + 0.5 - a.0) * dx + (py - a.1) * dy) * inv_seg2;
+                for x in x0..x1 {
+                    let t = t_raw.clamp(0.0, 1.0);
+                    t_raw += dt_x;
+                    let (qx, qy) = (a.0 + dx * t - (x as f32 + 0.5), a.1 + dy * t - py);
                     let d2 = qx * qx + qy * qy;
                     if d2 > r_out2 { continue; }
-                    1.0 - ramp(cov_e0, cov_inv, d2.sqrt())
-                };
-                if cov <= 0.0 { continue; }
-                sum_cov += cov;
-                let i = row + x - ox;
-                let v = *sf.vol.add(i);
-                let surf = (*sf.base.add(i) + 0.35 * v).min(1.5);
-                let wt = match clip {
-                    None => cov * ramp(s_e0, s_inv, surf),
-                    Some(Clip::Mask(m)) => cov * ramp(s_e0, s_inv, surf) * m.data[y * w + x],
-                    Some(c @ Clip::Fence { .. }) => { let (k, lift) = c.at(y * w + x); let wt = cov * ramp(s_e0 + lift, s_inv, surf) * k; sum_fence += wt * k * k; wt }
-                };
-                sum_w += wt;
-                let fl = if dry { let p = *sf.dry.add(i); let (f, tack) = crate::drying::feel(v, p.cure, p.sub); sum_tack += wt * tack; f } else { 1.0 };
-                if wt > 0.0 { win.hits.push(Hit { i, x: x as u32, y: y as u32, fl }); win.weights.push(wt); sum_r += wt * sf.takes(i); }
+                    let cov = if d2 <= r_in2 { 1.0 } else { 1.0 - ramp(cov_e0, cov_inv, d2.sqrt()) };
+                    if cov <= 0.0 { continue; }
+                    sum_cov += cov;
+                    let i = row + x - ox;
+                    let surf = (*sf.base.add(i) + 0.35 * *sf.vol.add(i)).min(1.5);
+                    let wt = cov * ramp(s_e0, s_inv, surf);
+                    sum_w += wt;
+                    if wt > 0.0 { win.hits.push(Hit { i, x: x as u32, y: y as u32, fl: 1.0 }); win.weights.push(wt); }
+                }
+            }
+            sum_r = sum_w;
+        } else {
+            for y in y0..y1 {
+                let (py, row) = (y as f32 + 0.5, (y - oy) * bw_buf);
+                let mut t_raw = ((x0 as f32 + 0.5 - a.0) * dx + (py - a.1) * dy) * inv_seg2;
+                for x in x0..x1 {
+                    let px = x as f32 + 0.5;
+                    let cov = if fine { fine_cover(a, b, rb, px, py) } else {
+                        let t = t_raw.clamp(0.0, 1.0);
+                        t_raw += dt_x;
+                        let (qx, qy) = (a.0 + dx * t - px, a.1 + dy * t - py);
+                        let d2 = qx * qx + qy * qy;
+                        if d2 > r_out2 { continue; }
+                        if d2 <= r_in2 { 1.0 } else { 1.0 - ramp(cov_e0, cov_inv, d2.sqrt()) }
+                    };
+                    if cov <= 0.0 { continue; }
+                    sum_cov += cov;
+                    let i = row + x - ox;
+                    let v = *sf.vol.add(i);
+                    let surf = (*sf.base.add(i) + 0.35 * v).min(1.5);
+                    let wt = match clip {
+                        None => cov * ramp(s_e0, s_inv, surf),
+                        Some(Clip::Mask(m)) => cov * ramp(s_e0, s_inv, surf) * m.data[y * w + x],
+                        Some(c @ Clip::Fence { .. }) => { let (k, lift) = c.at(y * w + x); let wt = cov * ramp(s_e0 + lift, s_inv, surf) * k; sum_fence += wt * k * k; wt }
+                    };
+                    sum_w += wt;
+                    let fl = if dry { let p = *sf.dry.add(i); let (f, tack) = crate::drying::feel(v, p.cure, p.sub); sum_tack += wt * tack; f } else { 1.0 };
+                    if wt > 0.0 { win.hits.push(Hit { i, x: x as u32, y: y as u32, fl }); win.weights.push(wt); sum_r += wt * sf.takes(i); }
+                }
             }
         }
         if sum_w <= 1e-6 { return Some(()); }
@@ -146,7 +173,7 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
         let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
         let spent = (1.0 - liquid / full).clamp(0.0, 1.0);
         let (pickup, film, laying) = (tool.pickup * (0.35 + 0.65 * spent * spent.sqrt()), Film::of(sf), Paint7::new(sf.lean, sf.drain, &br.lat, br.hide, br.cure));
-        let (mut got, mut got_parts, mut got_s, mut laid_liq) = ([0.0f32; PACK], Vec::new(), 0.0f32, 0.0f32);
+        let (mut got, mut got_mask, mut got_parts, mut got_s, mut laid_liq) = ([0.0f32; PACK], 0u64, Vec::new(), 0.0f32, 0.0f32);
         let (hits, weights) = (std::mem::take(&mut win.hits), std::mem::take(&mut win.weights));
         for (&Hit { i, x, y, fl }, &wt) in hits.iter().zip(&weights) {
             let (takes, v) = (sf.takes(i), *sf.vol.add(i));
@@ -157,9 +184,9 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
                     let cure = if dry { (*sf.dry.add(i)).cure } else { 0.0 };
                     if !sf.solv.is_null() { let sv = &mut *sf.solv.add(i); if *sv > 0.0 { let ts = (*sv * tk / v).min(*sv); *sv -= ts; sf.film_give(i, ts / COAT_UM); got_s += ts / COAT_UM * px_area; } }
                     let (hp, picked) = sf.take_with_lat(i, tk);
-                    accumulate(&mut got, &packed(sf, i, &hp, cure, picked.as_ref(), lat_len), tk * px_area, lat_len);
-                    let src_parts = &picked.as_ref().unwrap_or(&*sf.lat.add(i)).parts;
-                    if !src_parts.is_empty() { add_parts_vec(&mut got_parts, src_parts, tk * px_area); }
+                    let src_lat = picked.as_ref().unwrap_or(&*sf.lat.add(i));
+                    accumulate_into(&mut got, &mut got_mask, src_lat, &hp, cure, 0.0, 0.0, tk * px_area, lat_len);
+                    if !src_lat.parts.is_empty() { add_parts_vec(&mut got_parts, &src_lat.parts, tk * px_area); }
                 }
             }
             if dep_per_w > 0.0 && !capped && phi <= 0.0 {
@@ -214,31 +241,35 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
             if out_m > 0.0 {
                 if sol_um > 0.0 { let left = (sol_um - src_solv * out_m).max(0.0); *sf.solv.add(i) = left; sf.film_give(i, (sol_um - left) / COAT_UM); }
                 let (hp, picked) = sf.take_with_lat(i, out_m);
-                let mut src = packed(sf, i, &hp, cure, picked.as_ref(), lat_len);
-                (src[COVER], src[SOLV]) = (src_cover, src_solv);
-                let src_parts = &picked.as_ref().unwrap_or(&*sf.lat.add(i)).parts;
+                let src_lat = picked.as_ref().unwrap_or(&*sf.lat.add(i));
                 for &(tx, ty, j, mm) in &moves[..n_moves] {
                     let cell = win.cell(tx, ty, j, || unreachable!());
-                    accumulate(&mut cell.a, &src, mm, lat_len);
-                    if !src_parts.is_empty() { add_parts_vec(&mut cell.parts, src_parts, mm); }
+                    accumulate_into(&mut cell.a, &mut cell.mask, src_lat, &hp, cure, src_cover, src_solv, mm, lat_len);
+                    if !src_lat.parts.is_empty() { add_parts_vec(&mut cell.parts, &src_lat.parts, mm); }
                 }
             }
         }
         (win.hits, win.weights) = (hits, weights);
 
-        let mut lat = Latent::default();
-        for c in win.hit_cells() {
-            let m = c.a[VOL];
-            if m <= 0.0 { continue; }
-            let (j, inv) = (c.j, 1.0 / m);
-            if !inv.is_finite() { continue; }
-            if !c.parts.is_empty() || !lat.parts.is_empty() { lat.parts.clone_from(&c.parts); lat.scale_parts(inv); }
-            for k in 0..lat_len { lat[k] = c.a[LAT0 + k] * inv; }
-            let hide: Prop = std::array::from_fn(|k| c.a[HIDE0 + k] * inv);
-            if c.a[SOLV] > 0.0 { *sf.solv.add(j) += c.a[SOLV]; }
-            let cj = &mut *sf.cover.add(j);
-            *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + c.a[COVER]).min(1.0) } else { 1.0 };
-            film.add(j, m, &Paint7::new(sf.lean, sf.drain, &lat, hide, c.a[CURE] * inv));
+        if !win.is_empty() {
+            let mut lat = Latent::default();
+            for c in win.hit_cells() {
+                let m = c.a[VOL];
+                if m <= 0.0 { continue; }
+                let (j, inv) = (c.j, 1.0 / m);
+                if !inv.is_finite() { continue; }
+                if !c.parts.is_empty() || !lat.parts.is_empty() { lat.parts.clone_from(&c.parts); lat.scale_parts(inv); }
+                let mut stale = lat.mask & !c.mask;
+                while stale != 0 { let k = stale.trailing_zeros() as usize; stale &= stale - 1; lat.color[k] = 0.0; }
+                lat.mask = c.mask;
+                let mut bits = c.mask;
+                while bits != 0 { let k = bits.trailing_zeros() as usize; bits &= bits - 1; lat.color[k] = c.a[LAT0 + k] * inv; }
+                let hide: Prop = std::array::from_fn(|k| c.a[HIDE0 + k] * inv);
+                if c.a[SOLV] > 0.0 { *sf.solv.add(j) += c.a[SOLV]; }
+                let cj = &mut *sf.cover.add(j);
+                *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + c.a[COVER]).min(1.0) } else { 1.0 };
+                film.add(j, m, &Paint7::new(sf.lean, sf.drain, &lat, hide, c.a[CURE] * inv));
+            }
         }
         if phi > 0.0 || pass_film.is_some() {
             let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
@@ -248,11 +279,14 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
         br.solvent += got_s;
         let got_v = got[VOL];
         if got_v > 0.0 {
+            let inv = 1.0 / got_v;
             let mut got_l = Latent::default();
-            if !got_parts.is_empty() { got_l.parts = got_parts; got_l.scale_parts(1.0 / got_v); }
-            for k in 0..lat_len { got_l[k] = got[LAT0 + k] / got_v; }
-            let got_h: Prop = std::array::from_fn(|k| got[HIDE0 + k] / got_v);
-            br.cure = mix_cure(br.cure, br.vol, got[CURE] / got_v, got_v);
+            if !got_parts.is_empty() { got_l.parts = got_parts; got_l.scale_parts(inv); }
+            got_l.mask = got_mask;
+            let mut bits = got_mask;
+            while bits != 0 { let k = bits.trailing_zeros() as usize; bits &= bits - 1; got_l.color[k] = got[LAT0 + k] * inv; }
+            let got_h: Prop = std::array::from_fn(|k| got[HIDE0 + k] * inv);
+            br.cure = mix_cure(br.cure, br.vol, got[CURE] * inv, got_v);
             mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
         }
         let pad = (off + 2.0) as usize;

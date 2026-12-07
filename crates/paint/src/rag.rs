@@ -369,7 +369,7 @@ impl Canvas {
                 if pooled {
                     let l = layers.as_ref().map_or(&self.wet.lat[i], |(_, (_, lat, _))| lat);
                     if !l.parts.is_empty() { got.lat.add_parts(l, take); }
-                    for q in 0..lat_len { got.lat[q] += l[q] * take; }
+                    got.lat.add_scaled(l, take, lat_len);
                     for q in 0..if self.drain { h.len() } else { 5 } { got.hide[q] += h[q] * take; }
                     if timed { got.cure += self.wet.clock.px[i].cure * take; }
                     got.vol += take;
@@ -435,7 +435,9 @@ impl Canvas {
             pl.lat.scale_parts(v0);
             pl.lat.add_parts(&got.lat, 1.0);
             pl.lat.scale_parts(1.0 / t);
-            for q in 0..lat_len { pl.lat[q] = (pl.lat[q] * v0 + got.lat[q]) / t; }
+            pl.lat.scale_color(v0, lat_len);
+            pl.lat.add_scaled(&got.lat, 1.0, lat_len);
+            pl.lat.scale_color(1.0 / t, lat_len);
             for q in 0..pl.hide.len() { pl.hide[q] = (pl.hide[q] * v0 + got.hide[q]) / t; }
             pl.cure = (pl.cure * v0 + got.cure) / t;
         }
@@ -449,7 +451,7 @@ impl Canvas {
         let a = v / t;
         let lat_len = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
         let l = &mut self.wet.lat[i];
-        for k in 0..lat_len { l[k] += (pl.lat[k] - l[k]) * a; }
+        l.blend_color(&pl.lat, a, lat_len);
         l.blend_parts(&pl.lat, a);
         let hd = &mut self.wet.hide[i];
         let ph = if self.drain { crate::bristle::fluid_of(pl.hide) } else { pl.hide };

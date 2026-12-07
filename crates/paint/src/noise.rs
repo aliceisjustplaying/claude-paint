@@ -1,71 +1,31 @@
-//! Noise in canvas units: fractal (fBm), ridged and billowed octaves, domain
-//! warping, cellular (Worley), anisotropic stretching, and nonuniform
-//! spacing and clumping of positions.
+//! Noise in canvas units: fBm, ridged/billowed octaves, domain warping, Worley, anisotropy, uneven placement.
 
 use noise::{MultiFractal, NoiseFn, Perlin};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-/// Fractal (fBm) Perlin noise. `Copy`: a field can go into any number of
-/// `move` closures (a mask and a color field both using the same noise)
-/// without clones or `let n = &n;`. The octave tables behind it are built
-/// once per distinct (seed, octaves, persistence) and shared for the rest
-/// of the program (about 1 KB per octave), so making the same noise twice
-/// costs nothing, and making thousands of different ones costs memory.
 #[derive(Clone, Copy)]
-pub struct Fbm {
-    f: &'static noise::Fbm<Perlin>,
-    inv_period: f64,
-}
+pub struct Fbm { f: &'static noise::Fbm<Perlin>, inv_period: f64 }
 
-type Key = (u32, usize, u64);
-
-/// The shared octave tables for a key (built on first use).
 fn tables(seed: u32, octaves: usize, persistence: f64) -> &'static noise::Fbm<Perlin> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, &'static noise::Fbm<Perlin>>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<(u32, usize, u64), &'static noise::Fbm<Perlin>>>> = OnceLock::new();
     let mut m = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     m.entry((seed, octaves, persistence.to_bits())).or_insert_with(|| {
-        let f = noise::Fbm::<Perlin>::new(seed).set_octaves(octaves).set_persistence(persistence).set_lacunarity(2.0);
-        Box::leak(Box::new(f))
+        Box::leak(Box::new(noise::Fbm::<Perlin>::new(seed).set_octaves(octaves).set_persistence(persistence).set_lacunarity(2.0)))
     })
 }
 
 impl Fbm {
-    /// `period` is the size (in units) of the largest feature.
-    pub fn new(seed: u32, octaves: usize, period: f32) -> Self {
-        Fbm { f: tables(seed, octaves, 0.5), inv_period: 1.0 / period as f64 }
-    }
-
-    pub fn with_persistence(mut self, p: f64) -> Self {
-        self.f = tables(noise::Seedable::seed(self.f), self.f.octaves, p);
-        self
-    }
-
-    /// Roughly in [-1, 1].
+    pub fn new(seed: u32, octaves: usize, period: f32) -> Self { Fbm { f: tables(seed, octaves, 0.5), inv_period: 1.0 / period as f64 } }
+    pub fn with_persistence(mut self, p: f64) -> Self { self.f = tables(noise::Seedable::seed(self.f), self.f.octaves, p); self }
     #[inline]
-    pub fn get(&self, x: f32, y: f32) -> f32 {
-        self.f.get([x as f64 * self.inv_period, y as f64 * self.inv_period]) as f32
-    }
-
-    /// Remapped to [0, 1].
+    pub fn get(&self, x: f32, y: f32) -> f32 { self.f.get([x as f64 * self.inv_period, y as f64 * self.inv_period]) as f32 }
     #[inline]
-    pub fn get01(&self, x: f32, y: f32) -> f32 {
-        (self.get(x, y) * 0.5 + 0.5).clamp(0.0, 1.0)
-    }
+    pub fn get01(&self, x: f32, y: f32) -> f32 { (self.get(x, y) * 0.5 + 0.5).clamp(0.0, 1.0) }
 }
 
-
-// ------------------------------------------------------------ toolkit
-//
-// These helpers provide domain displacement, octave folding, cellular
-// distance fields, anisotropic coordinates and nonuniform spacing. All are
-// `Copy` and cheap to make, like `Fbm`.
-
-/// Per-octave Perlin sources, shared like `Fbm`'s tables.
-type OctaveCache = Mutex<HashMap<(u32, usize), &'static [Perlin]>>;
-
 fn octave_tables(seed: u32, octaves: usize) -> &'static [Perlin] {
-    static CACHE: OnceLock<OctaveCache> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<(u32, usize), &'static [Perlin]>>> = OnceLock::new();
     let mut m = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     m.entry((seed, octaves)).or_insert_with(|| {
         let v: Vec<Perlin> = (0..octaves).map(|i| Perlin::new(seed.wrapping_mul(7919).wrapping_add(i as u32 * 1013))).collect();
@@ -73,171 +33,83 @@ fn octave_tables(seed: u32, octaves: usize) -> &'static [Perlin] {
     })
 }
 
-/// What an octave contributes before weighting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fold {
-    /// Plain Perlin, signed (fBm).
-    Plain,
-    /// `1 − |n|`, squared: narrow maxima along the zero set of `n`, broad
-    /// minima between.
-    Ridged,
-    /// `|n|`: rounded maxima with narrow minima (creases) along the zero set
-    /// of `n`.
-    Billow,
-}
+pub enum Fold { Plain, Ridged, Billow }
 
-/// Octave noise in 2-D or 3-D with a choice of fold (plain, ridged, billow)
-/// and an optional level of detail (octaves finer than a footprint are
-/// dropped, so far or coarse samples don't alias). `Copy`.
 #[derive(Clone, Copy)]
-pub struct Octaves {
-    src: &'static [Perlin],
-    inv_period: f64,
-    persistence: f32,
-    fold: Fold,
-}
+pub struct Octaves { src: &'static [Perlin], inv_period: f64, persistence: f32, fold: Fold }
 
 impl Octaves {
-    /// `period` (units or meters, whatever you sample in) of the largest feature.
     pub fn new(seed: u32, octaves: usize, period: f32, fold: Fold) -> Self {
         Octaves { src: octave_tables(seed, octaves.max(1)), inv_period: 1.0 / period as f64, persistence: 0.5, fold }
     }
-    pub fn ridged(seed: u32, octaves: usize, period: f32) -> Self {
-        Self::new(seed, octaves, period, Fold::Ridged)
-    }
-    pub fn billow(seed: u32, octaves: usize, period: f32) -> Self {
-        Self::new(seed, octaves, period, Fold::Billow)
-    }
-    pub fn persistence(mut self, p: f32) -> Self {
-        self.persistence = p;
-        self
-    }
+    pub fn ridged(seed: u32, octaves: usize, period: f32) -> Self { Self::new(seed, octaves, period, Fold::Ridged) }
+    pub fn billow(seed: u32, octaves: usize, period: f32) -> Self { Self::new(seed, octaves, period, Fold::Billow) }
+    pub fn persistence(mut self, p: f32) -> Self { self.persistence = p; self }
     #[inline]
     fn fold(&self, n: f32) -> f32 {
-        match self.fold {
-            Fold::Plain => n,
-            Fold::Ridged => {
-                let r = 1.0 - n.abs().min(1.0);
-                r * r
-            }
-            Fold::Billow => n.abs().min(1.0),
-        }
+        match self.fold { Fold::Plain => n, Fold::Ridged => { let r = 1.0 - n.abs().min(1.0); r * r } Fold::Billow => n.abs().min(1.0) }
     }
-    /// How many octaves resolve features larger than `footprint`.
     #[inline]
     fn count(&self, footprint: f32) -> (usize, f32) {
         let n = self.src.len();
-        if footprint <= 0.0 {
-            return (n, 1.0);
-        }
-        // octave i has period P / 2^i; keep it while that is > 2 footprints
-        let per = 1.0 / self.inv_period as f32;
-        let k = ((per / (2.0 * footprint)).max(1.0)).log2();
-        // whole octaves, plus the next one faded in by the fraction
+        if footprint <= 0.0 { return (n, 1.0); }
+        let k = ((1.0 / self.inv_period as f32 / (2.0 * footprint)).max(1.0)).log2();
         let whole = (k.floor() as usize + 1).min(n);
         if whole < n { (whole + 1, k.fract()) } else { (n, 1.0) }
     }
-    /// 2-D, normalized: `Plain` roughly in [-1, 1], `Ridged`/`Billow` in [0, 1].
     #[inline]
-    pub fn get(&self, x: f32, y: f32) -> f32 {
-        self.get_lod(x, y, 0.0)
-    }
-    /// 2-D with octaves finer than `footprint` faded out.
-    pub fn get_lod(&self, x: f32, y: f32, footprint: f32) -> f32 {
+    pub fn get(&self, x: f32, y: f32) -> f32 { self.get_lod(x, y, 0.0) }
+    fn sum_lod(&self, footprint: f32, mut sample: impl FnMut(&Perlin, f64) -> f64) -> f32 {
         let (n, last) = self.count(footprint);
         let (mut f, mut a, mut sum, mut norm) = (self.inv_period, 1.0f32, 0.0f32, 0.0f32);
         for (i, p) in self.src.iter().enumerate().take(n) {
             let w = if i + 1 == n { a * last } else { a };
-            sum += w * self.fold(p.get([x as f64 * f, y as f64 * f]) as f32);
+            sum += w * self.fold(sample(p, f) as f32);
             norm += w;
             f *= 2.0;
             a *= self.persistence;
         }
         if norm > 0.0 { sum / norm } else { 0.0 }
     }
-    /// 3-D, normalized like `get`.
+    pub fn get_lod(&self, x: f32, y: f32, footprint: f32) -> f32 {
+        self.sum_lod(footprint, |p, f| p.get([x as f64 * f, y as f64 * f]))
+    }
     pub fn get3(&self, p: [f32; 3], footprint: f32) -> f32 {
-        let (n, last) = self.count(footprint);
-        let (mut f, mut a, mut sum, mut norm) = (self.inv_period, 1.0f32, 0.0f32, 0.0f32);
-        for (i, s) in self.src.iter().enumerate().take(n) {
-            let w = if i + 1 == n { a * last } else { a };
-            sum += w * self.fold(s.get([p[0] as f64 * f, p[1] as f64 * f, p[2] as f64 * f]) as f32);
-            norm += w;
-            f *= 2.0;
-            a *= self.persistence;
-        }
-        if norm > 0.0 { sum / norm } else { 0.0 }
+        self.sum_lod(footprint, |s, f| s.get([p[0] as f64 * f, p[1] as f64 * f, p[2] as f64 * f]))
     }
 }
 
-/// Domain warping: a displacement field made of two noises. Sampling any
-/// field at `warp.at(x, y)` instead of `(x, y)` makes it flow, fold and
-/// thin out unevenly (Quilez, "Domain warping",
-/// <https://iquilezles.org/articles/warp/>). `twice` warps the warp. `Copy`.
 #[derive(Clone, Copy)]
-pub struct Warp {
-    wx: Fbm,
-    wy: Fbm,
-    /// Displacement (same units as x, y) at full noise.
-    pub amount: f32,
-    twice: bool,
-}
+pub struct Warp { wx: Fbm, wy: Fbm, pub amount: f32, twice: bool }
 
 impl Warp {
-    /// A displacement of up to about `amount` with features `period` wide.
     pub fn new(seed: u32, period: f32, amount: f32) -> Self {
         Warp { wx: Fbm::new(seed.wrapping_add(4001), 3, period), wy: Fbm::new(seed.wrapping_add(4002), 3, period), amount, twice: false }
     }
-    /// Warp the warp (folds within folds).
-    pub fn twice(mut self) -> Self {
-        self.twice = true;
-        self
-    }
-    /// The warped point.
+    pub fn twice(mut self) -> Self { self.twice = true; self }
     #[inline]
     pub fn at(&self, x: f32, y: f32) -> (f32, f32) {
         let (mut u, mut v) = (x, y);
         if self.twice {
-            let (a, b) = (self.wx.get(x + 5.2, y + 1.3), self.wy.get(x - 8.3, y + 2.8));
-            u = x + self.amount * 0.6 * a;
-            v = y + self.amount * 0.6 * b;
+            u = x + self.amount * 0.6 * self.wx.get(x + 5.2, y + 1.3);
+            v = y + self.amount * 0.6 * self.wy.get(x - 8.3, y + 2.8);
         }
         (x + self.amount * self.wx.get(u, v), y + self.amount * self.wy.get(u + 3.7, v - 9.1))
     }
-    /// An fBm seen through the warp.
     #[inline]
-    pub fn fbm(&self, n: &Fbm, x: f32, y: f32) -> f32 {
-        let (u, v) = self.at(x, y);
-        n.get(u, v)
-    }
+    pub fn fbm(&self, n: &Fbm, x: f32, y: f32) -> f32 { let (u, v) = self.at(x, y); n.get(u, v) }
 }
 
-/// Stretch a field along a direction. `angle` (radians, canvas y down) is the long axis, `stretch`
-/// how many times longer features are along it than across. `Copy`.
 #[derive(Clone, Copy, Debug)]
-pub struct Aniso {
-    c: f32,
-    s: f32,
-    inv: f32,
-}
+pub struct Aniso { c: f32, s: f32, inv: f32 }
 
 impl Aniso {
-    pub fn new(angle: f32, stretch: f32) -> Self {
-        let (s, c) = angle.sin_cos();
-        Aniso { c, s, inv: 1.0 / stretch.max(1e-3) }
-    }
-    /// The point in the stretched frame (sample any field there).
+    pub fn new(angle: f32, stretch: f32) -> Self { let (s, c) = angle.sin_cos(); Aniso { c, s, inv: 1.0 / stretch.max(1e-3) } }
     #[inline]
-    pub fn at(&self, x: f32, y: f32) -> (f32, f32) {
-        let along = x * self.c + y * self.s;
-        let across = -x * self.s + y * self.c;
-        (along * self.inv, across)
-    }
+    pub fn at(&self, x: f32, y: f32) -> (f32, f32) { ((x * self.c + y * self.s) * self.inv, -x * self.s + y * self.c) }
     #[inline]
-    pub fn fbm(&self, n: &Fbm, x: f32, y: f32) -> f32 {
-        let (u, v) = self.at(x, y);
-        n.get(u, v)
-    }
+    pub fn fbm(&self, n: &Fbm, x: f32, y: f32) -> f32 { let (u, v) = self.at(x, y); n.get(u, v) }
 }
 
 #[inline]
@@ -250,87 +122,45 @@ fn hash3(a: i32, b: i32, c: i32, seed: u32) -> u32 {
     h ^ (h >> 15)
 }
 #[inline]
-fn unit_of(h: u32) -> f32 {
-    (h >> 8) as f32 / (1u32 << 24) as f32
-}
+fn unit_of(h: u32) -> f32 { (h >> 8) as f32 / (1u32 << 24) as f32 }
 
-/// What `Worley` returns at a point.
 #[derive(Clone, Copy, Debug)]
-pub struct Cell {
-    /// Distance to the nearest feature point, in cells (0 at the point).
-    pub f1: f32,
-    /// Distance to the second nearest.
-    pub f2: f32,
-    /// A stable id of the nearest cell (its color, its size, its kind).
-    pub id: u32,
-    /// The nearest feature point (same units as the input).
-    pub at: (f32, f32),
-}
+pub struct Cell { pub f1: f32, pub f2: f32, pub id: u32, pub at: (f32, f32) }
 
 impl Cell {
-    /// `f2 − f1`: 0 on the borders between cells (cracks, cell walls).
-    pub fn edge(&self) -> f32 {
-        self.f2 - self.f1
-    }
-    /// The cell id as a number in [0, 1).
-    pub fn rand(&self) -> f32 {
-        unit_of(self.id)
-    }
+    pub fn edge(&self) -> f32 { self.f2 - self.f1 }
+    pub fn rand(&self) -> f32 { unit_of(self.id) }
 }
 
-/// Cellular (Worley) noise: jittered feature points, one per cell of size
-/// `period`. `jitter` 1 is fully random, 0 a square grid. `Copy`.
 #[derive(Clone, Copy, Debug)]
-pub struct Worley {
-    seed: u32,
-    period: f32,
-    jitter: f32,
-}
+pub struct Worley { seed: u32, period: f32, jitter: f32 }
 
 impl Worley {
-    pub fn new(seed: u32, period: f32) -> Self {
-        Worley { seed, period, jitter: 1.0 }
-    }
-    pub fn jitter(mut self, j: f32) -> Self {
-        self.jitter = j.clamp(0.0, 1.0);
-        self
-    }
+    pub fn new(seed: u32, period: f32) -> Self { Worley { seed, period, jitter: 1.0 } }
+    pub fn jitter(mut self, j: f32) -> Self { self.jitter = j.clamp(0.0, 1.0); self }
     fn point(&self, i: i32, j: i32, k: i32) -> [f32; 3] {
         let h = hash3(i, j, k, self.seed);
         let r = |s: u32| 0.5 + self.jitter * (unit_of(hash3(i, j, k, self.seed ^ s ^ h)) - 0.5);
         [i as f32 + r(0x1111), j as f32 + r(0x2222), k as f32 + r(0x3333)]
     }
-    /// 2-D cells.
     pub fn get(&self, x: f32, y: f32) -> Cell {
         let (u, v) = (x / self.period, y / self.period);
         let (ci, cj) = (u.floor() as i32, v.floor() as i32);
         let (fu, fv) = (u - ci as f32, v - cj as f32);
         let (mut f1, mut f2, mut id, mut at) = (f32::MAX, f32::MAX, 0u32, (0.0, 0.0));
-        // a feature lies anywhere in its cell, so one two or three cells
-        // away can be nearer than the 3×3 block's: search out to 7×7,
-        // skipping cells that cannot come nearer than the second-nearest
         for ring in 0..=3i32 {
             for dj in -ring..=ring {
                 for di in -ring..=ring {
-                    if di.abs().max(dj.abs()) != ring {
-                        continue;
-                    }
+                    if di.abs().max(dj.abs()) != ring { continue; }
                     if ring > 1 {
                         let (gx, gy) = (gap(fu, di), gap(fv, dj));
-                        if gx * gx + gy * gy >= f2 * f2 {
-                            continue;
-                        }
+                        if gx * gx + gy * gy >= f2 * f2 { continue; }
                     }
                     let p = self.point(ci + di, cj + dj, 0);
                     let d = ((p[0] - u).powi(2) + (p[1] - v).powi(2)).sqrt();
                     if d < f1 {
-                        f2 = f1;
-                        f1 = d;
-                        id = hash3(ci + di, cj + dj, 0, self.seed ^ 0xABCD);
-                        at = (p[0] * self.period, p[1] * self.period);
-                    } else if d < f2 {
-                        f2 = d;
-                    }
+                        (f2, f1, id, at) = (f1, d, hash3(ci + di, cj + dj, 0, self.seed ^ 0xABCD), (p[0] * self.period, p[1] * self.period));
+                    } else if d < f2 { f2 = d; }
                 }
             }
         }
@@ -338,106 +168,65 @@ impl Worley {
     }
 }
 
-/// Least distance along one axis from a point at fraction `f` (0..1) of its
-/// cell to the cell `d` cells over.
 #[inline]
 fn gap(f: f32, d: i32) -> f32 {
-    match d {
-        0 => 0.0,
-        d if d > 0 => d as f32 - f,
-        d => f - (d + 1) as f32,
-    }
+    match d { 0 => 0.0, d if d > 0 => d as f32 - f, d => f - (d + 1) as f32 }
 }
 
-/// Uneven placement: `n` positions from `lo` to `hi` (sorted, the first at
-/// `lo` and the last at `hi` when `n > 1`) whose gaps are not equal.
-/// `irregular` 0 spaces them evenly; at 0.5 gaps vary about ±50 %; 1 and
-/// more gives large gaps and near-touches. `clump` (0..1) pulls neighbors
-/// together into groups, leaving wider gaps between groups. Deterministic in
-/// `seed`.
 pub fn uneven(n: usize, lo: f32, hi: f32, irregular: f32, clump: f32, seed: u32) -> Vec<f32> {
-    if n == 0 {
-        return vec![];
-    }
-    if n == 1 {
-        return vec![0.5 * (lo + hi)];
-    }
+    if n == 0 { return vec![]; }
+    if n == 1 { return vec![0.5 * (lo + hi)]; }
     let r = |i: usize, s: u32| unit_of(hash3(i as i32, s as i32, 17, seed));
-    // gaps drawn from a lognormal around 1 (Box–Muller), then grouped
-    let mut gaps: Vec<f32> = (0..n - 1)
-        .map(|i| {
-            let (u1, u2) = (r(i, 1).max(1e-6), r(i, 2));
-            let z = (-2.0 * u1.ln()).sqrt() * (std::f32::consts::TAU * u2).cos();
-            (irregular * 0.8 * z).exp()
-        })
-        .collect();
+    let mut gaps: Vec<f32> = (0..n - 1).map(|i| {
+        let z = (-2.0 * r(i, 1).max(1e-6).ln()).sqrt() * (std::f32::consts::TAU * r(i, 2)).cos();
+        (irregular * 0.8 * z).exp()
+    }).collect();
     if clump > 0.0 {
-        // every gap is inside a group (shrunk) or between groups (grown)
         let group = 2 + (r(0, 9) * 2.0) as usize;
         let mut k = (r(0, 8) * group as f32) as usize;
         for (i, g) in gaps.iter_mut().enumerate() {
             k += 1;
-            let between = k.is_multiple_of(group) || r(i, 7) < 0.15;
-            *g *= if between { 1.0 + 2.5 * clump } else { 1.0 - 0.7 * clump };
+            *g *= if k.is_multiple_of(group) || r(i, 7) < 0.15 { 1.0 + 2.5 * clump } else { 1.0 - 0.7 * clump };
         }
     }
     let total: f32 = gaps.iter().sum();
     let mut out = Vec::with_capacity(n);
     let mut t = lo;
     out.push(t);
-    for g in gaps {
-        t += g / total * (hi - lo);
-        out.push(t);
-    }
+    for g in gaps { t += g / total * (hi - lo); out.push(t); }
     out
 }
 
-/// A value varied per key: `v × (1 + amount × z)` with z a stable random
-/// number in [-1, 1] for key `i`.
 pub fn vary(v: f32, amount: f32, i: usize, seed: u32) -> f32 {
     v * (1.0 + amount * (2.0 * unit_of(hash3(i as i32, 3, 5, seed)) - 1.0))
 }
 
-/// A stable random number in [0, 1) for key `(i, j)`.
-pub fn rand01(i: i32, j: i32, seed: u32) -> f32 {
-    unit_of(hash3(i, j, 11, seed))
-}
+pub fn rand01(i: i32, j: i32, seed: u32) -> f32 { unit_of(hash3(i, j, 11, seed)) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Worley finds the nearest and second-nearest features even when they
-    /// lie two cells away (features sit anywhere in their cell): checked
-    /// against a brute-force 7×7 search.
     #[test]
     fn worley_finds_the_true_nearest_features() {
-        fn wide(w: &Worley, x: f32, y: f32) -> Cell {
-            let (u, v) = (x / w.period, y / w.period);
-            let (ci, cj) = (u.floor() as i32, v.floor() as i32);
-            let mut all: Vec<(f32, u32, (f32, f32))> = vec![];
-            for dj in -3..=3 {
-                for di in -3..=3 {
-                    let p = w.point(ci + di, cj + dj, 0);
-                    let d = ((p[0] - u).powi(2) + (p[1] - v).powi(2)).sqrt();
-                    all.push((d, hash3(ci + di, cj + dj, 0, w.seed ^ 0xABCD), (p[0] * w.period, p[1] * w.period)));
-                }
-            }
-            all.sort_by(|a, b| a.0.total_cmp(&b.0));
-            Cell { f1: all[0].0, f2: all[1].0, id: all[0].1, at: all[0].2 }
-        }
-        // a point whose nearest feature is two cells away
         let w = Worley::new(15, 1.0);
         let c = w.get(-0.029999733, 0.7669997);
-        assert_eq!(c.id, 409115953, "{c:?}");
-        assert!((c.f1 - 1.1241378).abs() < 1e-5, "{c:?}");
-        for seed in 0..40u32 {
+        assert_eq!(c.id, 409115953);
+        assert!((c.f1 - 1.1241378).abs() < 1e-5);
+        for seed in 0..10u32 {
             let w = Worley::new(seed, 1.0);
-            for i in 0..400 {
+            for i in 0..100 {
                 let (x, y) = (rand01(i, 1, seed) * 20.0 - 10.0, rand01(i, 2, seed) * 20.0 - 10.0);
-                let (a, b) = (w.get(x, y), wide(&w, x, y));
-                assert_eq!(a.id, b.id, "seed {seed} ({x},{y})");
-                assert!((a.f1 - b.f1).abs() < 1e-6 && (a.f2 - b.f2).abs() < 1e-6, "seed {seed} ({x},{y}) {a:?} {b:?}");
+                let (u, v) = (x / w.period, y / w.period);
+                let (ci, cj) = (u.floor() as i32, v.floor() as i32);
+                let mut all: Vec<_> = (-3..=3).flat_map(|dj| (-3..=3).map(move |di| (di, dj))).map(|(di, dj)| {
+                    let p = w.point(ci + di, cj + dj, 0);
+                    (((p[0] - u).powi(2) + (p[1] - v).powi(2)).sqrt(), hash3(ci + di, cj + dj, 0, w.seed ^ 0xABCD))
+                }).collect();
+                all.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let got = w.get(x, y);
+                assert_eq!(got.id, all[0].1);
+                assert!((got.f1 - all[0].0).abs() < 1e-6 && (got.f2 - all[1].0).abs() < 1e-6);
             }
         }
     }

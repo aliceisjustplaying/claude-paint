@@ -1,307 +1,127 @@
-//! Spectral paint mixing and layering: Kubelka–Munk per wavelength.
+//! Spectral paint mixing and layering: Kubelka–Munk per wavelength (380–750 nm).
 //!
-//! A port of spectral.js 3.0 (https://github.com/rvanwijnen/spectral.js,
-//! commit bb2b05c9d1e65ae824d47e3b1cc17ea32c8ee68f, 2026-01-01), "a paint
-//! like color mixing library utilizing the Kubelka-Munk theory", extended
-//! to the engine's two-constant paint model and to layering (a film over a
-//! substrate, per wavelength).
-//!
-//! What comes from spectral.js (the data tables and three conversions):
-//! - `from_rgb`: a reflectance spectrum for a linear RGB color, 38 samples
-//!   from 380 to 750 nm in 10 nm steps, built from seven basis spectra
-//!   (white, cyan, magenta, yellow, red, green, blue);
-//! - `to_xyz`/`to_rgb`: back through the CIE 1931 2° color matching
-//!   functions weighted by D65;
-//! - `ks`/`km`: K/S of a reflectance and the reflectance of a K/S;
-//! - `mix_js`: spectral.js's `mix` (K/S averaged per wavelength, weighted
-//!   by factor² × tinting strength² × luminance).
-//!
-//! What is new here: `SpectralPigment`, the engine's paint (a masstone and
-//! KM scattering per coat, `Pigment::masstone`) with absorption per
-//! wavelength, mixed as two-constant KM (K and S add by concentration) and
-//! laid over a substrate with the same layer formulas the engine uses per
-//! RGB channel (`pigment::layer1`), one wavelength at a time.
-//!
-//! ---------------------------------------------------------------------
-//! spectral.js is used under the MIT License:
-//!
-//! MIT License
-//!
-//! Copyright (c) 2025 Ronald van Wijnen
-//!
-//! Permission is hereby granted, free of charge, to any person obtaining a
-//! copy of this software and associated documentation files (the
-//! "Software"), to deal in the Software without restriction, including
-//! without limitation the rights to use, copy, modify, merge, publish,
-//! distribute, sublicense, and/or sell copies of the Software, and to
-//! permit persons to whom the Software is furnished to do so, subject to
-//! the following conditions:
-//!
-//! The above copyright notice and this permission notice shall be included
-//! in all copies or substantial portions of the Software.
-//!
-//! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
-//! OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-//! MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-//! IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-//! CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-//! TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-//! SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-//! ---------------------------------------------------------------------
+//! Port of spectral.js 3.0 (MIT License, Copyright (c) 2025 Ronald van Wijnen,
+//! https://github.com/rvanwijnen/spectral.js, commit bb2b05c9d1e65ae824d47e3b1cc17ea32c8ee68f):
+//! Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+//! and associated documentation files (the "Software"), to deal in the Software without
+//! restriction, including without limitation the rights to use, copy, modify, merge, publish,
+//! distribute, sublicense, and/or sell copies of the Software, subject to the MIT License terms
+//! (provided "AS IS", without warranty of any kind).
 
 use crate::color::Rgb;
 use crate::pigment::{ks_from_appearance, layer1};
 
-/// Number of spectral samples: 380–750 nm in 10 nm steps.
 pub const N: usize = 38;
-/// Reflectance (or transmittance, or K, or S) per wavelength sample.
 pub type Spectrum = [f32; N];
-
-/// Wavelength of sample `i`, nm.
-pub fn wavelength(i: usize) -> f32 {
-    380.0 + 10.0 * i as f32
-}
-
-/// Smallest reflectance a spectrum holds (spectral.js clamps at
-/// `Number.EPSILON`; in f32 we keep K/S finite and well conditioned).
 const R_MIN: f32 = 1e-6;
 
-/// A reflectance spectrum for a linear RGB color (spectral.js `lRGB_to_R`):
-/// the white part, then the secondary (cyan, magenta, yellow) and primary
-/// parts, each a smooth basis spectrum. `to_rgb(&from_rgb(c))` returns `c`
-/// for colors in 0..1 (to ~1e-6).
+pub fn wavelength(i: usize) -> f32 { 380.0 + 10.0 * i as f32 }
+
 pub fn from_rgb(c: Rgb) -> Spectrum {
     let w = c[0].min(c[1]).min(c[2]);
     let l = [c[0] - w, c[1] - w, c[2] - w];
-    let cy = l[1].min(l[2]);
-    let ma = l[0].min(l[2]);
-    let ye = l[0].min(l[1]);
-    let r = (l[0] - l[2]).min(l[0] - l[1]).max(0.0);
-    let g = (l[1] - l[2]).min(l[1] - l[0]).max(0.0);
-    let b = (l[2] - l[1]).min(l[2] - l[0]).max(0.0);
-    let wts = [w, cy, ma, ye, r, g, b].map(|v| v as f64);
-    std::array::from_fn(|i| {
-        let mut v = 0.0f64;
-        for (k, &wk) in wts.iter().enumerate() {
-            v += wk * BASE[k][i];
-        }
-        (v as f32).max(R_MIN)
-    })
+    let wts = [
+        w, l[1].min(l[2]), l[0].min(l[2]), l[0].min(l[1]),
+        (l[0] - l[2]).min(l[0] - l[1]).max(0.0),
+        (l[1] - l[2]).min(l[1] - l[0]).max(0.0),
+        (l[2] - l[1]).min(l[2] - l[0]).max(0.0),
+    ].map(|v| v as f64);
+    std::array::from_fn(|i| (wts.iter().enumerate().map(|(k, &wk)| wk * BASE[k][i]).sum::<f64>() as f32).max(R_MIN))
 }
 
-/// CIE XYZ (D65, Y = 1 for the perfect reflector) of a reflectance spectrum.
 pub fn to_xyz(r: &Spectrum) -> [f32; 3] {
-    std::array::from_fn(|k| {
-        let mut v = 0.0f64;
-        for i in 0..N {
-            v += CMF[k][i] * r[i] as f64;
-        }
-        v as f32
-    })
+    std::array::from_fn(|k| (0..N).map(|i| CMF[k][i] * r[i] as f64).sum::<f64>() as f32)
 }
 
-/// Linear sRGB of a reflectance spectrum (clamped at 0).
 #[inline]
 pub fn to_rgb(r: &Spectrum) -> Rgb {
     static MAT: std::sync::OnceLock<[[f32; N]; 3]> = std::sync::OnceLock::new();
-    let m = MAT.get_or_init(|| {
-        std::array::from_fn(|k| {
-            std::array::from_fn(|i| (XYZ_RGB[k][0] * CMF[0][i] + XYZ_RGB[k][1] * CMF[1][i] + XYZ_RGB[k][2] * CMF[2][i]) as f32)
-        })
-    });
+    let m = MAT.get_or_init(|| std::array::from_fn(|k| std::array::from_fn(|i| {
+        (XYZ_RGB[k][0] * CMF[0][i] + XYZ_RGB[k][1] * CMF[1][i] + XYZ_RGB[k][2] * CMF[2][i]) as f32
+    })));
     let (mut c0, mut c1, mut c2) = (0.0f32, 0.0f32, 0.0f32);
-    for i in 0..N {
-        let ri = r[i];
-        c0 += m[0][i] * ri;
-        c1 += m[1][i] * ri;
-        c2 += m[2][i] * ri;
-    }
+    for i in 0..N { let ri = r[i]; c0 += m[0][i] * ri; c1 += m[1][i] * ri; c2 += m[2][i] * ri; }
     [c0.max(0.0), c1.max(0.0), c2.max(0.0)]
 }
 
-/// Luminance Y of a linear RGB color (spectral.js uses the XYZ Y of the
-/// color's spectrum, which equals this for colors made by `from_rgb`).
 fn luminance_y(c: Rgb) -> f32 {
     (RGB_XYZ[1][0] * c[0] as f64 + RGB_XYZ[1][1] * c[1] as f64 + RGB_XYZ[1][2] * c[2] as f64) as f32
 }
 
-/// K/S of a masstone reflectance: (1 − R)² / 2R.
 #[inline]
-pub fn ks(r: f32) -> f32 {
-    let r = r.clamp(R_MIN, 1.0);
-    (1.0 - r) * (1.0 - r) / (2.0 * r)
-}
+pub fn ks(r: f32) -> f32 { let r = r.clamp(R_MIN, 1.0); (1.0 - r) * (1.0 - r) / (2.0 * r) }
 
-/// The masstone reflectance R∞ of a paint with this K/S: 1 + K/S −
-/// √((K/S)² + 2 K/S), written as its reciprocal form
-/// 1 / (1 + K/S + √(K/S (K/S + 2))), which is stable in f32 for deep
-/// absorbers.
 #[inline]
-pub fn km(ks: f32) -> f32 {
-    let q = ks.max(0.0);
-    1.0 / (1.0 + q + (q * (q + 2.0)).sqrt())
-}
+pub fn km(ks: f32) -> f32 { let q = ks.max(0.0); 1.0 / (1.0 + q + (q * (q + 2.0)).sqrt()) }
 
-/// spectral.js `mix`: colors (linear RGB) with a mixing factor and tinting
-/// strength each. Per wavelength, K/S is averaged with weights
-/// factor² × strength² × luminance, then turned back into a reflectance.
-/// (The luminance and square weights are spectral.js's heuristics for how
-/// much a color "counts" in a mix.)
 pub fn mix_js(colors: &[(Rgb, f32, f32)]) -> Rgb {
-    let parts: Vec<(Spectrum, f32)> = colors.iter().map(|&(c, f, ts)| (from_rgb(c), f * f * ts * ts * luminance_y(c).max(f32::EPSILON))).collect();
-    let tot: f32 = parts.iter().map(|p| p.1).sum();
-    let r: Spectrum = std::array::from_fn(|i| {
-        let q: f32 = parts.iter().map(|(s, w)| ks(s[i]) * w).sum();
-        km(q / tot.max(1e-12))
-    });
-    to_rgb(&r)
+    let parts: Vec<_> = colors.iter().map(|&(c, f, ts)| (from_rgb(c), f * f * ts * ts * luminance_y(c).max(f32::EPSILON))).collect();
+    let tot = parts.iter().map(|p| p.1).sum::<f32>().max(1e-12);
+    to_rgb(&std::array::from_fn(|i| km(parts.iter().map(|(s, w)| ks(s[i]) * w).sum::<f32>() / tot)))
 }
 
-/// Single-constant spectral KM mixing with plain weights: K/S averaged per
-/// wavelength with weight `w` (e.g. volume × tinting strength, the weights
-/// the palette uses). Returns the mixture's masstone.
 pub fn mix_ks(colors: &[(Rgb, f32)]) -> Rgb {
-    let tot: f32 = colors.iter().map(|p| p.1).sum();
-    let sp: Vec<(Spectrum, f32)> = colors.iter().map(|&(c, w)| (from_rgb(c), w)).collect();
-    let r: Spectrum = std::array::from_fn(|i| km(sp.iter().map(|(s, w)| ks(s[i]) * w).sum::<f32>() / tot.max(1e-12)));
-    to_rgb(&r)
+    let tot = colors.iter().map(|p| p.1).sum::<f32>().max(1e-12);
+    let sp: Vec<_> = colors.iter().map(|&(c, w)| (from_rgb(c), w)).collect();
+    to_rgb(&std::array::from_fn(|i| km(sp.iter().map(|(s, w)| ks(s[i]) * w).sum::<f32>() / tot)))
 }
 
-/// A spectrum through control points (nm, value), linear between them and
-/// flat beyond the ends. For writing down a pigment's known spectral shape.
 pub fn curve(points: &[(f32, f32)]) -> Spectrum {
     std::array::from_fn(|i| {
         let l = wavelength(i);
-        if l <= points[0].0 {
-            return points[0].1;
-        }
+        if l <= points[0].0 { return points[0].1; }
         for w in points.windows(2) {
-            if l <= w[1].0 {
-                let t = (l - w[0].0) / (w[1].0 - w[0].0).max(1e-6);
-                return w[0].1 + (w[1].1 - w[0].1) * t;
-            }
+            if l <= w[1].0 { return w[0].1 + (w[1].1 - w[0].1) * (l - w[0].0) / (w[1].0 - w[0].0).max(1e-6); }
         }
         points[points.len() - 1].1
     })
 }
 
-/// A paint layer with absorption and scattering per wavelength, per coat:
-/// the engine's `Pigment` with a spectrum in place of three channels.
 #[derive(Clone, Copy, Debug)]
-pub struct SpectralPigment {
-    pub k: Spectrum,
-    pub s: Spectrum,
-}
+pub struct SpectralPigment { pub k: Spectrum, pub s: Spectrum }
 
 impl SpectralPigment {
-    /// A paint whose masstone (laid thick) has reflectance spectrum `r`
-    /// and which scatters `s` per coat at every wavelength
-    /// (`Pigment::masstone`, per wavelength).
     pub fn from_masstone_spectrum(r: &Spectrum, s: f32) -> Self {
         let s = s.max(1e-6);
         SpectralPigment { k: std::array::from_fn(|i| s * ks(r[i])), s: [s; N] }
     }
-
-    /// A paint of masstone `r` (linear RGB, its spectrum by `from_rgb`)
-    /// that scatters `s` per coat.
-    pub fn masstone(r: Rgb, s: f32) -> Self {
-        Self::from_masstone_spectrum(&from_rgb(r), s)
-    }
-
-    /// A film named by its look over white and over black, per wavelength
-    /// (`Pigment::from_appearance`): glazes and varnish.
-    pub fn from_appearance(on_white: Rgb, on_black: Rgb) -> Self {
-        let (w, b) = (from_rgb(on_white), from_rgb(on_black));
-        let mut p = SpectralPigment { k: [0.0; N], s: [0.0; N] };
-        for i in 0..N {
-            (p.k[i], p.s[i]) = ks_from_appearance(w[i], b[i]);
-        }
-        p
-    }
-
-    /// A film named by its look over white and over black, given as spectra.
+    pub fn masstone(r: Rgb, s: f32) -> Self { Self::from_masstone_spectrum(&from_rgb(r), s) }
+    pub fn from_appearance(on_white: Rgb, on_black: Rgb) -> Self { Self::from_appearance_spectra(&from_rgb(on_white), &from_rgb(on_black)) }
     pub fn from_appearance_spectra(on_white: &Spectrum, on_black: &Spectrum) -> Self {
         let mut p = SpectralPigment { k: [0.0; N], s: [0.0; N] };
-        for i in 0..N {
-            (p.k[i], p.s[i]) = ks_from_appearance(on_white[i], on_black[i]);
-        }
+        for i in 0..N { (p.k[i], p.s[i]) = ks_from_appearance(on_white[i], on_black[i]); }
         p
     }
-
-    /// `Pigment::with_hiding` per wavelength: one coat over white looks
-    /// `color`, over black `color × hiding`.
-    pub fn with_hiding(color: Rgb, hiding: f32) -> Self {
-        Self::from_appearance(color, color.map(|v| v * hiding))
-    }
-
-    /// `Pigment::varnish` per wavelength: a clear, yellowing film.
-    pub fn varnish(color: Rgb) -> Self {
-        Self::with_hiding(color, 0.004)
-    }
-
-    /// Two-constant KM mixing: K and S of the parts add, weighted by
-    /// concentration (`w`, e.g. volume fraction).
+    pub fn with_hiding(color: Rgb, hiding: f32) -> Self { Self::from_appearance(color, color.map(|v| v * hiding)) }
+    pub fn varnish(color: Rgb) -> Self { Self::with_hiding(color, 0.004) }
     pub fn mix(parts: &[(SpectralPigment, f32)]) -> Self {
-        let tot: f32 = parts.iter().map(|p| p.1).sum::<f32>().max(1e-12);
+        let tot = parts.iter().map(|p| p.1).sum::<f32>().max(1e-12);
         let mut m = SpectralPigment { k: [0.0; N], s: [0.0; N] };
         for (p, w) in parts {
             let a = w / tot;
-            for i in 0..N {
-                m.k[i] += a * p.k[i];
-                m.s[i] += a * p.s[i];
-            }
+            for i in 0..N { m.k[i] += a * p.k[i]; m.s[i] += a * p.s[i]; }
         }
         m
     }
-
-    /// K and S scaled by `a` (medium dilutes the pigment: `1 − medium`).
-    pub fn scaled(&self, a: f32) -> Self {
-        SpectralPigment { k: self.k.map(|v| v * a), s: self.s.map(|v| v * a) }
-    }
-
-    /// Masstone spectrum R∞.
-    pub fn masstone_spectrum(&self) -> Spectrum {
-        std::array::from_fn(|i| if self.s[i] < 1e-9 { R_MIN } else { km(self.k[i] / self.s[i]) })
-    }
-
-    /// Masstone, linear RGB.
-    pub fn masstone_color(&self) -> Rgb {
-        to_rgb(&self.masstone_spectrum())
-    }
-
-    /// A film `x` coats thick over an opaque substrate of spectrum `sub`.
+    pub fn scaled(&self, a: f32) -> Self { SpectralPigment { k: self.k.map(|v| v * a), s: self.s.map(|v| v * a) } }
+    pub fn masstone_spectrum(&self) -> Spectrum { std::array::from_fn(|i| if self.s[i] < 1e-9 { R_MIN } else { km(self.k[i] / self.s[i]) }) }
+    pub fn masstone_color(&self) -> Rgb { to_rgb(&self.masstone_spectrum()) }
     pub fn over_spectrum(&self, sub: &Spectrum, x: f32) -> Spectrum {
-        if x <= 0.0 {
-            return *sub;
-        }
-        std::array::from_fn(|i| {
-            let (r, t) = layer1(self.k[i], self.s[i], x);
-            r + t * t * sub[i] / (1.0 - r * sub[i]).max(1e-6)
-        })
+        if x <= 0.0 { return *sub; }
+        std::array::from_fn(|i| { let (r, t) = layer1(self.k[i], self.s[i], x); r + t * t * sub[i] / (1.0 - r * sub[i]).max(1e-6) })
     }
-
-    /// A film `x` coats thick over a substrate of linear RGB `sub`.
-    pub fn over(&self, sub: Rgb, x: f32) -> Rgb {
-        to_rgb(&self.over_spectrum(&from_rgb(sub), x))
-    }
+    pub fn over(&self, sub: Rgb, x: f32) -> Rgb { to_rgb(&self.over_spectrum(&from_rgb(sub), x)) }
 }
 
 // ---- data (spectral.js 3.0: BASE_SPECTRA, CIE.CMF, CONVERSION)
 
 pub(crate) const BASE: [[f64; N]; 7] = [
-    // W
     [1.00116072718764, 1.00116065159728, 1.00116031922747, 1.00115867270789, 1.00115259844552, 1.00113252528998, 1.00108500663327, 1.00099687889453, 1.00086525152274, 1.0006962900094, 1.00050496114888, 1.00030808187992, 1.00011966602013, 0.999952765968407, 0.999821836899297, 0.999738609557593, 0.999709551639612, 0.999731930210627, 0.999799436346195, 0.999900330316671, 1.00002040652611, 1.00014478793658, 1.00025997903412, 1.00035579697089, 1.00042753780269, 1.00047623344888, 1.00050720967508, 1.00052519156373, 1.00053509606896, 1.00054022097482, 1.00054272816784, 1.00054389569087, 1.00054448212151, 1.00054476959992, 1.00054489887762, 1.00054496254689, 1.00054498927058, 1.000544996993],
-    // C
     [0.970585001322962, 0.970592498143425, 0.970625348729891, 0.970786806119017, 0.971368673228248, 0.973163230621252, 0.976740223158765, 0.981587605491377, 0.986280265652949, 0.989949147689134, 0.99249270153842, 0.994145680405256, 0.995183975033212, 0.995756750110818, 0.99591281828671, 0.995606157834528, 0.994597600961854, 0.99221571549237, 0.986236452783249, 0.967943337264541, 0.891285004244943, 0.536202477862053, 0.154108119001878, 0.0574575093228929, 0.0315349873107007, 0.0222633920086335, 0.0182022841492439, 0.016299055973264, 0.0153656239334613, 0.0149111568733976, 0.0146954339898235, 0.0145964146717719, 0.0145470156699655, 0.0145228771899495, 0.0145120341118965, 0.0145066940939832, 0.0145044507314479, 0.0145038009464639],
-    // M
     [0.990673557319988, 0.990671524961979, 0.990662582353421, 0.990618107644795, 0.99045148087871, 0.989871081400204, 0.98828660875964, 0.984290692797504, 0.973934905625306, 0.941817838460145, 0.817390326195156, 0.432472805065729, 0.13845397825887, 0.0537347216940033, 0.0292174996673231, 0.021313651750859, 0.0201349530181136, 0.0241323096280662, 0.0372236145223627, 0.0760506552706601, 0.205375471942399, 0.541268903460439, 0.815841685086486, 0.912817704123976, 0.946339830166962, 0.959927696331991, 0.966260595230312, 0.969325970058424, 0.970854536721399, 0.971605066528128, 0.971962769757392, 0.972127272274509, 0.972209417745812, 0.972249577678424, 0.972267621998742, 0.97227650946215, 0.972280243306874, 0.97228132482656],
-    // Y
     [0.0210523371789306, 0.0210564627517414, 0.0210746178695038, 0.0211649058448753, 0.0215027957272504, 0.0226738799041561, 0.0258235649693629, 0.0334879385639851, 0.0519069663740307, 0.100749014833473, 0.239129899706847, 0.534804312272748, 0.79780757864303, 0.911449894067384, 0.953797963004507, 0.971241615465429, 0.979303123807588, 0.983380119507575, 0.985461246567755, 0.986435046976605, 0.986738250670141, 0.986617882445032, 0.986277776758643, 0.985860592444056, 0.98547492767621, 0.985176934765558, 0.984971574014181, 0.984846303415712, 0.984775351811199, 0.984738066625265, 0.984719648311765, 0.984711023391939, 0.984706683300676, 0.984704554393091, 0.98470359630937, 0.984703124077552, 0.98470292561509, 0.984702868122795],
-    // R
     [0.0315605737777207, 0.0315520718330149, 0.0315148215513658, 0.0313318044982702, 0.0306729857725527, 0.0286480476989607, 0.0246450407045709, 0.0192960753663651, 0.0142066612220556, 0.0102942608878609, 0.0076191460521811, 0.005898041083542, 0.0048233247781713, 0.0042298748350633, 0.0040599171299341, 0.0043533695594676, 0.0053434425970201, 0.0076917201010463, 0.0135969795736536, 0.0316975442661115, 0.107861196355249, 0.463812603168704, 0.847055405272011, 0.943185409393918, 0.968862150696558, 0.978030667473603, 0.982043643854306, 0.983923623718707, 0.984845484154382, 0.985294275814596, 0.985507295219825, 0.985605071539837, 0.985653849933578, 0.985677685033883, 0.985688391806122, 0.985693664690031, 0.985695879848205, 0.985696521463762],
-    // G
     [0.0095560747554212, 0.0095581580120851, 0.0095673245444588, 0.0096129126297349, 0.0097837090401843, 0.010378622705871, 0.0120026452378567, 0.0160977721473922, 0.026706190223168, 0.0595555440185881, 0.186039826532826, 0.570579820116159, 0.861467768400292, 0.945879089767658, 0.970465486474305, 0.97841363028445, 0.979589031411224, 0.975533536908632, 0.962288755397813, 0.92312157451312, 0.793434018943111, 0.459270135902429, 0.185574103666303, 0.0881774959955372, 0.05436302287667, 0.0406288447060719, 0.034221520431697, 0.0311185790956966, 0.0295708898336134, 0.0288108739348928, 0.0284486271324597, 0.0282820301724731, 0.0281988376490237, 0.0281581655342037, 0.0281398910216386, 0.0281308901665811, 0.0281271086805816, 0.0281260133612096],
-    // B
     [0.979404752502014, 0.97940070684313, 0.979382903470261, 0.979294364945594, 0.97896301460857, 0.977814466694043, 0.974724321133836, 0.967198482343973, 0.949079657530575, 0.900850128940977, 0.76315044546224, 0.465922171649319, 0.201263280451005, 0.0877524413419623, 0.0457176793291679, 0.0284706050521843, 0.020527176756985, 0.0165302792310211, 0.0145135107212858, 0.0136003508637687, 0.0133604258769571, 0.013548894314568, 0.0139594356366992, 0.014443425575357, 0.0148854440621406, 0.0152254296999746, 0.0154592848180209, 0.0156018026485961, 0.0156824871281936, 0.0157248764360615, 0.0157458108784121, 0.0157556123350225, 0.0157605443964911, 0.0157629637515278, 0.0157640525629106, 0.015764589232951, 0.0157648147772649, 0.0157648801149616],
 ];
 

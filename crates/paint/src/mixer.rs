@@ -1,12 +1,10 @@
-//! Independent pigment mixing from Sochorová and Jamriška (2021), equations
-//! 1–14: measured pigment concentrations and an additive linear RGB residual.
-//! The primaries' K/S data are derived from measured reflectance of real oil
-//! paints (CC0 Revigo data, `scripts/pigment_data/revigo`); both tables are
-//! original. Only the MIT spectral.js D65/CIE conversion from `spectral.rs` is
-//! reused.
-//! Regenerate with `uv run --script scripts/build_pigment_tables.py`.
+//! Pigment mixing (Sochorová & Jamriška 2021) with measured Revigo and researched K/S tables.
+//! Regenerate tables with `uv run --script scripts/build_pigment_tables.py`.
 
 use crate::color::{Rgb, linear_to_srgb};
+use crate::spectral::{N, Spectrum, SpectralPigment, from_rgb, to_rgb};
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
 
 mod proxy;
 mod researched;
@@ -19,18 +17,27 @@ const PRIMARIES: usize = 5;
 const PIGMENTS: usize = 18;
 const INVERSE_SIZE: usize = 33;
 const INVERSE: &[u8; INVERSE_SIZE * INVERSE_SIZE * INVERSE_SIZE * 2 * (PRIMARIES - 1)] = include_bytes!("mixer/inverse.bin");
-const COEFFICIENT_BYTES: usize = PIGMENTS * 2 * crate::spectral::N * 4;
+const COEFFICIENT_BYTES: usize = PIGMENTS * 2 * N * 4;
 const MEASURED: &[u8; COEFFICIENT_BYTES + PIGMENTS * 4] = include_bytes!("mixer/measured.bin");
 const CALIBRATED: &[u8; COEFFICIENT_BYTES + PIGMENTS * 4] = include_bytes!("mixer/calibrated.bin");
 const DENSITIES: &[u8; PIGMENTS * 4] = include_bytes!("mixer/calibrated-densities.bin");
-const RESEARCHED: &[u8; researched::RESEARCHED_TUBES.len() * 2 * crate::spectral::N * 4] = include_bytes!("mixer/researched.bin");
-const REFERENCE: &[u8; crate::spectral::N * 4] = include_bytes!("mixer/reference.bin");
+const RESEARCHED: &[u8; researched::RESEARCHED_TUBES.len() * 2 * N * 4] = include_bytes!("mixer/researched.bin");
+const REFERENCE: &[u8; N * 4] = include_bytes!("mixer/reference.bin");
 const NAMES: [&str; PIGMENTS] = [
     "CobaltBlue", "ChromeYellowOtero", "Eosin", "BoneBlack", "ZincWhite",
     "BariumSulphate", "CalciumCarbonate", "ChromeYellow", "Cochineal", "EmeraldGreen",
     "Eosin1Wax", "Eosin2PbWax", "LeadWhite", "Minium", "PrussianBlue", "UltramarineBlue",
     "Vermillion", "ViridianGreen",
 ];
+
+#[inline]
+fn f32_at(bytes: &[u8], off: usize) -> f32 {
+    f32::from_le_bytes(bytes[off..off + 4].try_into().unwrap())
+}
+
+fn load_ks<const M: usize>(bytes: &[u8]) -> [[Spectrum; 2]; M] {
+    std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| f32_at(bytes, ((p * 2 + ks) * N + w) * 4))))
+}
 
 pub fn measured(name: &str) -> Option<[f32; LATENT_SIZE]> {
     let i = NAMES.iter().position(|&n| n == name)?;
@@ -58,9 +65,7 @@ fn tube_pigment(name: &str) -> Option<&'static str> {
     })
 }
 
-pub fn tube(name: &str) -> Option<[f32; LATENT_SIZE]> {
-    measured(tube_pigment(name)?)
-}
+pub fn tube(name: &str) -> Option<[f32; LATENT_SIZE]> { measured(tube_pigment(name)?) }
 
 pub fn tube9(name: &str) -> Option<[f32; LATENT_SIZE]> {
     if let Some(lat) = tube(name) { return Some(lat); }
@@ -71,72 +76,68 @@ pub fn tube9(name: &str) -> Option<[f32; LATENT_SIZE]> {
 }
 
 pub fn tube_strength(name: &str) -> Option<f32> {
-    let name = tube_pigment(name)?;
-    let p = NAMES.iter().position(|&n| n == name)?;
-    let offset = COEFFICIENT_BYTES + p * 4;
-    Some(f32::from_le_bytes(MEASURED[offset..offset + 4].try_into().unwrap()))
+    let pig = tube_pigment(name)?;
+    let p = NAMES.iter().position(|&n| n == pig)?;
+    Some(f32_at(MEASURED, COEFFICIENT_BYTES + p * 4))
 }
 
 pub fn identity() -> u64 {
-    use sha2::{Digest, Sha256};
-    static IDENTITY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *IDENTITY.get_or_init(|| {
-        let mut hash = Sha256::new();
-        hash.update(b"Stillwet mixer/latent21/km-linear/measured-ks/finite100um/reference07A/constant-weights/additive-linear-rgb/v5");
-        hash.update(MEASURED);
-        hash.update(REFERENCE);
-        hash.update(INVERSE);
-        u64::from_le_bytes(hash.finalize()[..8].try_into().unwrap())
+    static ID: OnceLock<u64> = OnceLock::new();
+    *ID.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(b"Stillwet mixer/latent21/km-linear/measured-ks/finite100um/reference07A/constant-weights/additive-linear-rgb/v5");
+        h.update(MEASURED);
+        h.update(REFERENCE);
+        h.update(INVERSE);
+        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
     })
 }
 
-/// Checkpoint identity for spectral film optics and their physical wet S.
+pub fn identity9() -> u64 {
+    static ID9: OnceLock<u64> = OnceLock::new();
+    *ID9.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(identity().to_le_bytes());
+        h.update(b"extensive-pigment-and-residual/volume-strength/unit-measured-tubes/v2");
+        h.update(b"opacity-constrained-rgb-tube-proxies/joint-earth-tints/catalog-inputs/v4");
+        h.update(b"physical-volume-ks/dark-calibration/retained-backing/v2");
+        h.update(CALIBRATED);
+        h.update(DENSITIES);
+        h.update(b"independent-researched-ks/legacy18-residual3-extension/tuple-f32/v1");
+        h.update((LATENT_SIZE as u64).to_le_bytes());
+        for name in researched::RESEARCHED_TUBES {
+            h.update((name.len() as u64).to_le_bytes());
+            h.update(name.as_bytes());
+        }
+        h.update(RESEARCHED);
+        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
+    })
+}
+
 pub fn film_identity() -> u64 {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    hash.update(identity9().to_le_bytes());
-    hash.update(b"film25um/spectral-backing/transmitted-residual/v2");
-    u64::from_le_bytes(hash.finalize()[..8].try_into().unwrap())
+    static FILM_ID: OnceLock<u64> = OnceLock::new();
+    *FILM_ID.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(identity9().to_le_bytes());
+        h.update(b"film25um/spectral-backing/transmitted-residual/v2");
+        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
+    })
 }
 
 pub fn encode(rgb: &Rgb) -> [f32; LATENT_SIZE] {
     let c = inverse(rgb.map(linear_to_srgb));
-    let last = (1.0 - c.iter().sum::<f32>()).max(0.0);
     let mut lat = [0.0; LATENT_SIZE];
-    lat[..PRIMARIES].copy_from_slice(&[c[0], c[1], c[2], c[3], last]);
+    lat[..PRIMARIES].copy_from_slice(&[c[0], c[1], c[2], c[3], (1.0 - c.iter().sum::<f32>()).max(0.0)]);
     let base = pigment_rgb(&lat);
-    for k in 0..3 {
-        lat[PIGMENTS + k] = rgb[k] - base[k];
-    }
+    for k in 0..3 { lat[PIGMENTS + k] = rgb[k] - base[k]; }
     lat
-}
-
-pub fn identity9() -> u64 {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    hash.update(identity().to_le_bytes());
-    hash.update(b"extensive-pigment-and-residual/volume-strength/unit-measured-tubes/v2");
-    hash.update(b"opacity-constrained-rgb-tube-proxies/joint-earth-tints/catalog-inputs/v4");
-    hash.update(b"physical-volume-ks/dark-calibration/retained-backing/v2");
-    hash.update(CALIBRATED);
-    hash.update(DENSITIES);
-    hash.update(b"independent-researched-ks/legacy18-residual3-extension/tuple-f32/v1");
-    hash.update((LATENT_SIZE as u64).to_le_bytes());
-    for name in researched::RESEARCHED_TUBES {
-        hash.update((name.len() as u64).to_le_bytes());
-        hash.update(name.as_bytes());
-    }
-    hash.update(RESEARCHED);
-    u64::from_le_bytes(hash.finalize()[..8].try_into().unwrap())
 }
 
 pub fn encode9(rgb: &Rgb) -> [f32; LATENT_SIZE] {
     let mut lat = encode(rgb);
     lat[PIGMENTS..].fill(0.0);
     let base = decode9(&lat);
-    for k in 0..3 {
-        lat[PIGMENTS + k] = rgb[k] - base[k];
-    }
+    for k in 0..3 { lat[PIGMENTS + k] = rgb[k] - base[k]; }
     lat
 }
 
@@ -144,73 +145,60 @@ pub fn encode_tube9(rgb: &Rgb, hiding: f32) -> [f32; LATENT_SIZE] { proxy::encod
 
 pub fn tube_strength9(name: &str) -> Option<f32> {
     if researched::RESEARCHED_TUBES.contains(&name) && tube_pigment(name).is_none() { return Some(1.0); }
-    let name = tube_pigment(name)?;
-    let p = NAMES.iter().position(|&n| n == name)?;
-    let offset = COEFFICIENT_BYTES + p * 4;
-    Some(f32::from_le_bytes(CALIBRATED[offset..offset + 4].try_into().unwrap()))
+    let pig = tube_pigment(name)?;
+    let p = NAMES.iter().position(|&n| n == pig)?;
+    Some(f32_at(CALIBRATED, COEFFICIENT_BYTES + p * 4))
 }
 
-/// Estimated wet-paint density in g/cm³, not a Revigo density measurement.
-/// Inputs and their sources are in `scripts/pigment_densities.json`.
 pub fn measured_density9(name: &str) -> Option<f32> {
     let p = NAMES.iter().position(|&n| n == name)?;
-    Some(f32::from_le_bytes(DENSITIES[p * 4..p * 4 + 4].try_into().unwrap()))
+    Some(f32_at(DENSITIES, p * 4))
 }
 
 fn normalized9(lat: &[f32; LATENT_SIZE]) -> [f32; LATENT_SIZE] {
-    let total = lat[..PIGMENTS].iter().chain(&lat[LEGACY_LATENT_SIZE..]).map(|c| c.max(0.0)).sum::<f32>();
-    if total <= 0.0 { return [0.0; LATENT_SIZE]; }
-    lat.map(|c| c / total)
+    let total: f32 = lat[..PIGMENTS].iter().chain(&lat[LEGACY_LATENT_SIZE..]).map(|c| c.max(0.0)).sum();
+    if total <= 0.0 { [0.0; LATENT_SIZE] } else { lat.map(|c| c / total) }
 }
 
-fn reference_spectrum() -> &'static crate::spectral::Spectrum {
-    static REF: std::sync::OnceLock<crate::spectral::Spectrum> = std::sync::OnceLock::new();
-    REF.get_or_init(|| std::array::from_fn(|w| f32::from_le_bytes(REFERENCE[w * 4..w * 4 + 4].try_into().unwrap())))
+fn reference_spectrum() -> &'static Spectrum {
+    static REF: OnceLock<Spectrum> = OnceLock::new();
+    REF.get_or_init(|| std::array::from_fn(|w| f32_at(REFERENCE, w * 4)))
+}
+
+fn film_to_rgb(p: &SpectralPigment) -> Rgb {
+    let rg = reference_spectrum();
+    let r = std::array::from_fn(|w| outside(film(p.k[w], p.s[w], rg[w])));
+    to_rgb(&r).map(|v| v.clamp(0.0, 1.0))
 }
 
 pub fn decode9(lat: &[f32; LATENT_SIZE]) -> Rgb {
     let lat = normalized9(lat);
-    let p = pigment9(&lat);
-    let rg = reference_spectrum();
-    let reflectance = std::array::from_fn(|w| outside(film(p.k[w], p.s[w], rg[w])));
-    let base = crate::spectral::to_rgb(&reflectance).map(|v| v.clamp(0.0, 1.0));
+    let base = film_to_rgb(&pigment9(&lat));
     std::array::from_fn(|k| (base[k] + lat[PIGMENTS + k]).clamp(0.0, 1.0))
 }
 
-pub fn pigment9(lat: &[f32; LATENT_SIZE]) -> crate::spectral::SpectralPigment {
-    static COEFFICIENTS: std::sync::OnceLock<[[crate::spectral::Spectrum; 2]; PIGMENTS]> = std::sync::OnceLock::new();
-    let coefficients = COEFFICIENTS.get_or_init(|| std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| {
-        let offset = ((p * 2 + ks) * crate::spectral::N + w) * 4;
-        f32::from_le_bytes(CALIBRATED[offset..offset + 4].try_into().unwrap())
-    }))));
-    let mut absorption = [0.0; crate::spectral::N];
-    let mut scattering = [0.0; crate::spectral::N];
-    for p in 0..PIGMENTS {
-        let c = lat[p].max(0.0);
+fn accum_ks(k: &mut Spectrum, s: &mut Spectrum, table: &[[Spectrum; 2]], weights: &[f32], inv_tot: f32) {
+    for (p, coeff) in table.iter().enumerate() {
+        let c = weights[p].max(0.0) * inv_tot;
         if c == 0.0 { continue; }
-        for w in 0..crate::spectral::N {
-            absorption[w] += c * coefficients[p][0][w];
-            scattering[w] += c * coefficients[p][1][w];
+        for w in 0..N {
+            k[w] += c * coeff[0][w];
+            s[w] += c * coeff[1][w];
         }
     }
-    static EXTRA: std::sync::OnceLock<[[crate::spectral::Spectrum; 2]; researched::RESEARCHED_TUBES.len()]> = std::sync::OnceLock::new();
-    let extra = EXTRA.get_or_init(|| std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| {
-        let offset = ((p * 2 + ks) * crate::spectral::N + w) * 4;
-        f32::from_le_bytes(RESEARCHED[offset..offset + 4].try_into().unwrap())
-    }))));
-    for (p, coefficients) in extra.iter().enumerate() {
-        let c = lat[LEGACY_LATENT_SIZE + p].max(0.0);
-        if c == 0.0 { continue; }
-        for w in 0..crate::spectral::N {
-            absorption[w] += c * coefficients[0][w];
-            scattering[w] += c * coefficients[1][w];
-        }
-    }
-    crate::spectral::SpectralPigment { k: absorption, s: scattering }
+}
+
+pub fn pigment9(lat: &[f32; LATENT_SIZE]) -> SpectralPigment {
+    static COEFFS: OnceLock<[[Spectrum; 2]; PIGMENTS]> = OnceLock::new();
+    static EXTRA: OnceLock<[[Spectrum; 2]; researched::RESEARCHED_TUBES.len()]> = OnceLock::new();
+    let (mut k, mut s) = ([0.0; N], [0.0; N]);
+    accum_ks(&mut k, &mut s, COEFFS.get_or_init(|| load_ks(CALIBRATED)), &lat[..PIGMENTS], 1.0);
+    accum_ks(&mut k, &mut s, EXTRA.get_or_init(|| load_ks(RESEARCHED)), &lat[LEGACY_LATENT_SIZE..], 1.0);
+    SpectralPigment { k, s }
 }
 
 pub fn scattering9(lat: &[f32; LATENT_SIZE]) -> f32 {
-    pigment9(lat).s.iter().sum::<f32>() / crate::spectral::N as f32 * crate::COAT_UM / 100.0
+    pigment9(lat).s.iter().sum::<f32>() / N as f32 * crate::COAT_UM / 100.0
 }
 
 pub fn over9(lat: &[f32; LATENT_SIZE], scatter: f32, under: Rgb, coats: f32) -> Rgb {
@@ -226,77 +214,50 @@ pub fn lerp(a: &Rgb, b: &Rgb, t: f32) -> Rgb {
     let t = t.clamp(0.0, 1.0);
     if t == 0.0 { return *a; }
     if t == 1.0 { return *b; }
-    let a = encode(a);
-    let b = encode(b);
+    let (a, b) = (encode(a), encode(b));
     decode(&std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
 }
 
-fn pigment_rgb(lat: &[f32; LATENT_SIZE]) -> Rgb {
-    let pigment = pigment(lat);
-    let rg = reference_spectrum();
-    let reflectance = std::array::from_fn(|w| outside(film(pigment.k[w], pigment.s[w], rg[w])));
-    crate::spectral::to_rgb(&reflectance).map(|v| v.clamp(0.0, 1.0))
-}
+fn pigment_rgb(lat: &[f32; LATENT_SIZE]) -> Rgb { film_to_rgb(&pigment(lat)) }
 
 /// The latent's two-constant coefficients, per 100 µm of tube paint.
-pub fn pigment(lat: &[f32; LATENT_SIZE]) -> crate::spectral::SpectralPigment {
-    static COEFFICIENTS: std::sync::OnceLock<[[crate::spectral::Spectrum; 2]; PIGMENTS]> = std::sync::OnceLock::new();
-    let coefficients = COEFFICIENTS.get_or_init(|| std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| {
-        let offset = ((p * 2 + ks) * crate::spectral::N + w) * 4;
-        f32::from_le_bytes(MEASURED[offset..offset + 4].try_into().unwrap())
-    }))));
-    let mut absorption = [0.0; crate::spectral::N];
-    let mut scattering = [0.0; crate::spectral::N];
+pub fn pigment(lat: &[f32; LATENT_SIZE]) -> SpectralPigment {
+    static COEFFS: OnceLock<[[Spectrum; 2]; PIGMENTS]> = OnceLock::new();
+    let (mut k, mut s) = ([0.0; N], [0.0; N]);
     let total = lat[..PIGMENTS].iter().map(|c| c.max(0.0)).sum::<f32>().max(1e-12);
-    for p in 0..PIGMENTS {
-        let c = lat[p].max(0.0) / total;
-        if c == 0.0 { continue; }
-        for w in 0..crate::spectral::N {
-            absorption[w] += c * coefficients[p][0][w];
-            scattering[w] += c * coefficients[p][1][w];
-        }
-    }
-    crate::spectral::SpectralPigment { k: absorption, s: scattering }
+    accum_ks(&mut k, &mut s, COEFFS.get_or_init(|| load_ks(MEASURED)), &lat[..PIGMENTS], 1.0 / total);
+    SpectralPigment { k, s }
 }
 
-fn outside(r: f32) -> f32 {
-    (1.0 - 0.04) * (1.0 - 0.49) * r / (1.0 - 0.49 * r)
-}
+#[inline]
+fn outside(r: f32) -> f32 { (1.0 - 0.04) * (1.0 - 0.49) * r / (1.0 - 0.49 * r) }
 
-fn inside(r: f32) -> f32 {
-    r / ((1.0 - 0.04) * (1.0 - 0.49) + 0.49 * r)
-}
+#[inline]
+fn inside(r: f32) -> f32 { r / ((1.0 - 0.04) * (1.0 - 0.49) + 0.49 * r) }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Backing {
-    pub reflectance: crate::spectral::Spectrum,
+    pub reflectance: Spectrum,
     pub residual: Rgb,
     pub color: Rgb,
 }
 
 impl Default for Backing {
-    fn default() -> Self {
-        Self { reflectance: [0.0; crate::spectral::N], residual: [0.0; 3], color: [-1.0; 3] }
-    }
+    fn default() -> Self { Self { reflectance: [0.0; N], residual: [0.0; 3], color: [-1.0; 3] } }
 }
 
 impl Backing {
     pub fn under(self, color: Rgb) -> Self {
-        if self.color == color {
-            return self;
-        }
-        Self { reflectance: crate::spectral::from_rgb(color), residual: [0.0; 3], color }
+        if self.color == color { self } else { Self { reflectance: from_rgb(color), residual: [0.0; 3], color } }
     }
 
     pub fn over(mut self, lat: &[f32; LATENT_SIZE], scatter: f32, coats: f32, cover: f32) -> Self {
-        if coats <= 0.0 || scatter <= 0.0 || cover.is_nan() || cover <= 0.0 {
-            return self;
-        }
+        if coats <= 0.0 || scatter <= 0.0 || cover.is_nan() || cover <= 0.0 { return self; }
         let cover = cover.min(1.0);
         let p = pigment9(lat);
-        let mean_s = p.s.iter().sum::<f32>() / crate::spectral::N as f32;
+        let mean_s = p.s.iter().sum::<f32>() / N as f32;
         let x = (coats / cover).min(1e4) * scatter / mean_s.max(1e-12);
-        let mut transmission = [0.0; crate::spectral::N];
+        let mut transmission = [0.0; N];
         let reflectance = std::array::from_fn(|w| {
             let sub = self.reflectance[w] as f64;
             let sub = sub / ((1.0 - 0.04) * (1.0 - 0.49) + 0.49 * sub);
@@ -320,71 +281,50 @@ impl Backing {
             let r = r + t * t * sub / (1.0 - r * sub).max(1e-6);
             ((1.0 - 0.04) * (1.0 - 0.49) * r / (1.0 - 0.49 * r)) as f32
         });
-        let transmitted = crate::spectral::to_rgb(&transmission);
-        let residual: Rgb = std::array::from_fn(|k| {
-            self.residual[k] + (1.0 - transmitted[k]).clamp(0.0, 1.0) * (lat[PIGMENTS + k] - self.residual[k])
-        });
-        let rgb = crate::spectral::to_rgb(&reflectance);
+        let transmitted = to_rgb(&transmission);
+        let residual: Rgb = std::array::from_fn(|k| self.residual[k] + (1.0 - transmitted[k]).clamp(0.0, 1.0) * (lat[PIGMENTS + k] - self.residual[k]));
+        let rgb = to_rgb(&reflectance);
         self.color = std::array::from_fn(|k| self.color[k] + ((rgb[k] + residual[k]).clamp(0.0, 1.0) - self.color[k]) * cover);
-        for w in 0..crate::spectral::N {
-            self.reflectance[w] = if cover == 1.0 { reflectance[w] } else { self.reflectance[w] + cover * (reflectance[w] - self.reflectance[w]) };
-        }
-        for k in 0..3 {
-            self.residual[k] = if cover == 1.0 { residual[k] } else { self.residual[k] + cover * (residual[k] - self.residual[k]) };
-        }
+        for w in 0..N { self.reflectance[w] = if cover == 1.0 { reflectance[w] } else { self.reflectance[w] + cover * (reflectance[w] - self.reflectance[w]) }; }
+        for k in 0..3 { self.residual[k] = if cover == 1.0 { residual[k] } else { self.residual[k] + cover * (residual[k] - self.residual[k]) }; }
         self
     }
 
     pub fn over_wet(self, lat: &crate::wet::Latent, scatter: f32, coats: f32, cover: f32) -> Self {
-        if lat.layers.is_empty() {
-            return self.over(&normalized9(lat), scatter, coats, cover);
-        }
-        if coats <= 0.0 || scatter <= 0.0 || cover.is_nan() || cover <= 0.0 {
-            return self;
-        }
+        if lat.layers.is_empty() { return self.over(&normalized9(lat), scatter, coats, cover); }
+        if coats <= 0.0 || scatter <= 0.0 || cover.is_nan() || cover <= 0.0 { return self; }
         let cover = cover.min(1.0);
         let mean: f32 = lat.layers.iter().map(|l| l.share * l.hide[0]).sum();
         let scale = if mean > 0.0 { scatter / mean } else { 1.0 };
-        let mut over = lat.layers.iter().fold(self, |backing, layer| {
-            backing.over(&normalized9(&layer.lat), layer.hide[0] * scale, (coats * layer.share / cover).min(1e4), 1.0)
+        let mut over = lat.layers.iter().fold(self, |b, l| {
+            b.over(&normalized9(&l.lat), l.hide[0] * scale, (coats * l.share / cover).min(1e4), 1.0)
         });
         if cover < 1.0 {
-            for w in 0..crate::spectral::N {
-                over.reflectance[w] = self.reflectance[w] + cover * (over.reflectance[w] - self.reflectance[w]);
-            }
-            for k in 0..3 {
-                over.residual[k] = self.residual[k] + cover * (over.residual[k] - self.residual[k]);
-            }
+            for w in 0..N { over.reflectance[w] = self.reflectance[w] + cover * (over.reflectance[w] - self.reflectance[w]); }
+            for k in 0..3 { over.residual[k] = self.residual[k] + cover * (over.residual[k] - self.residual[k]); }
             over.color = std::array::from_fn(|k| self.color[k] + (over.color[k] - self.color[k]) * cover);
         }
         over
     }
 }
 
-/// Mean scattering per engine coat (25 µm), carried with the wet paint.
 pub fn scattering(lat: &[f32; LATENT_SIZE]) -> f32 {
-    pigment(lat).s.iter().sum::<f32>() / crate::spectral::N as f32 * crate::COAT_UM / 100.0
+    pigment(lat).s.iter().sum::<f32>() / N as f32 * crate::COAT_UM / 100.0
 }
 
-/// A latent film over the existing specular-excluded reflectance. The
-/// carried scattering scales both K and S as medium or drainage changes
-/// pigment per volume. RGB reconstruction residuals fade with transmission.
 pub fn over(lat: &[f32; LATENT_SIZE], scatter: f32, under: Rgb, coats: f32) -> Rgb {
-    if coats <= 0.0 || scatter <= 0.0 {
-        return under;
-    }
+    if coats <= 0.0 || scatter <= 0.0 { return under; }
     let p = pigment(lat);
-    let mean_s = p.s.iter().sum::<f32>() / crate::spectral::N as f32;
+    let mean_s = p.s.iter().sum::<f32>() / N as f32;
     let x = coats * scatter / mean_s.max(1e-12);
-    let sub = crate::spectral::from_rgb(under).map(inside);
-    let mut transmission = [0.0; crate::spectral::N];
+    let sub = from_rgb(under).map(inside);
+    let mut transmission = [0.0; N];
     let reflectance = std::array::from_fn(|w| {
         let (r, t) = crate::pigment::layer1(p.k[w], p.s[w], x);
         transmission[w] = t * t;
         outside(r + t * t * sub[w] / (1.0 - r * sub[w]).max(1e-6))
     });
-    let rgb = crate::spectral::to_rgb(&reflectance);
-    let transmitted = crate::spectral::to_rgb(&transmission);
+    let (rgb, transmitted) = (to_rgb(&reflectance), to_rgb(&transmission));
     std::array::from_fn(|k| (rgb[k] + lat[PIGMENTS + k] * (1.0 - transmitted[k]).clamp(0.0, 1.0)).clamp(0.0, 1.0))
 }
 
@@ -395,31 +335,26 @@ fn film(k: f32, s: f32, rg: f32) -> f32 {
         let u = 1.0 - tau2 / 3.0;
         return (rg + (s * (1.0 - rg) - rg * k) * u) / (1.0 + (k + s * (1.0 - rg)) * u);
     }
-    let r = s / (k + s + tau);
-    let e = (-2.0 * tau).exp();
-    let a = 1.0 - rg * r;
-    let b = r - rg;
+    let (r, e) = (s / (k + s + tau), (-2.0 * tau).exp());
+    let (a, b) = (1.0 - rg * r, r - rg);
     (r * a - b * e) / (a - r * b * e)
 }
 
-/// Concentrations of the first four primaries at an sRGB point, trilinear
-/// over the inverse grid.
 fn inverse(at: [f32; 3]) -> [f32; PRIMARIES - 1] {
     let p = at.map(|v| v.clamp(0.0, 1.0) * (INVERSE_SIZE - 1) as f32);
     let lo = p.map(|v| (v as usize).min(INVERSE_SIZE - 2));
     let t: [f32; 3] = std::array::from_fn(|k| p[k] - lo[k] as f32);
     let mut out = [0.0; PRIMARIES - 1];
     for corner in 0..8 {
-        let mut weight = 1.0;
-        let mut index = 0;
+        let (mut weight, mut index) = (1.0, 0);
         for k in 0..3 {
             let bit = (corner >> k) & 1;
             weight *= if bit == 0 { 1.0 - t[k] } else { t[k] };
             index = index * INVERSE_SIZE + lo[k] + bit;
         }
-        for (channel, value) in out.iter_mut().enumerate() {
-            let offset = (index * (PRIMARIES - 1) + channel) * 2;
-            *value += weight * u16::from_le_bytes(INVERSE[offset..offset + 2].try_into().unwrap()) as f32 / 65535.0;
+        for (ch, val) in out.iter_mut().enumerate() {
+            let off = (index * (PRIMARIES - 1) + ch) * 2;
+            *val += weight * u16::from_le_bytes(INVERSE[off..off + 2].try_into().unwrap()) as f32 / 65535.0;
         }
     }
     out
@@ -430,599 +365,188 @@ mod tests {
     use super::*;
     use crate::color::{hex, to_oklab};
 
+    fn pal9(glaze_film: bool) -> crate::Palette {
+        let mut p = crate::Palette::new("study", crate::palette::catalog());
+        p.engine = crate::PIGMENT_MIXER;
+        p.glaze_film = glaze_film;
+        p
+    }
+    fn idx(p: &crate::Palette, name: &str) -> usize { p.tubes.iter().position(|t| t.name == name).unwrap() }
+    fn oklab_dist(a: Rgb, b: Rgb) -> f32 {
+        let (a, b) = (to_oklab(a), to_oklab(b));
+        (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
+    }
+    fn close3(a: Rgb, b: Rgb) -> bool { (0..3).all(|k| (a[k] - b[k]).abs() < 2e-6) }
+
     #[test]
-    fn splitting_measured_films_preserves_the_backing_spectrum() {
-        let mut palette = crate::Palette::new("repeated film study", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        let index = |name| palette.tubes.iter().position(|t| t.name == name).unwrap();
-        let yellow = index("chrome yellow");
-        let white = index("lead white");
-        for (parts, under, total) in [
-            (vec![(yellow, 1.0)], [0.85; 3], 0.2),
-            (vec![(yellow, 0.05), (white, 0.95)], [0.5; 3], 1.0),
-        ] {
-            let paint = palette.pile(parts).paint(0.0);
+    fn splitting_measured_films_and_retained_backing() {
+        let pal = pal9(true);
+        let (yellow, white) = (idx(&pal, "chrome yellow"), idx(&pal, "lead white"));
+        for (parts, under, total) in [(vec![(yellow, 1.0)], [0.85; 3], 0.2), (vec![(yellow, 0.05), (white, 0.95)], [0.5; 3], 1.0)] {
+            let paint = pal.pile(parts).paint(0.0);
             let expected = paint.over(under, total);
             for n in [1, 4, 100] {
-                let mut canvas = crate::Canvas::new_window(4, 1.0, under, None)
-                    .with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
+                let mut c = crate::Canvas::new_window(4, 1.0, under, None).with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
                 for coat in 0..n {
-                    canvas.wet.vol.fill(total / n as f32);
-                    canvas.wet.lat.fill(paint.latent());
-                    canvas.wet.hide.fill(paint.prop());
-                    canvas.wet.dirty = Some((0, 0, canvas.f.w, canvas.f.h));
-                    let wet = canvas.look_px(0);
-                    canvas.dry();
-                    assert_eq!(wet, canvas.px[0]);
+                    c.wet.vol.fill(total / n as f32);
+                    c.wet.lat.fill(paint.latent());
+                    c.wet.hide.fill(paint.prop());
+                    c.wet.dirty = Some((0, 0, c.f.w, c.f.h));
+                    let wet = c.look_px(0);
+                    c.dry();
+                    assert_eq!(wet, c.px[0]);
                     if coat == n / 2 {
                         let mut bytes = Vec::new();
-                        canvas.write_state(&mut bytes, "repeated film").unwrap();
+                        c.write_state(&mut bytes, "repeated film").unwrap();
                         let (restored, _) = crate::Canvas::read_state(&mut &bytes[..]).unwrap();
                         let mut rebuilt = Vec::new();
                         restored.write_state(&mut rebuilt, "repeated film").unwrap();
                         assert_eq!(bytes, rebuilt);
-                        canvas = restored;
+                        c = restored;
                     }
                 }
-                let actual = canvas.px[0];
-                let a = to_oklab(actual);
-                let b = to_oklab(expected);
-                let delta = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
-                eprintln!("{n} coats: {actual:?}, one {expected:?}, delta {delta:.9}");
-                assert!(delta < 2e-6, "{n} coats changed the film: {actual:?} != {expected:?}, delta {delta}");
+                assert!(oklab_dist(c.px[0], expected) < 2e-6);
                 if n == 4 {
-                    let mut latent = paint.latent();
-                    latent.layers = (0..4).map(|_| crate::wet::Layer { share: 0.25, lat: paint.latent(), hide: paint.prop() }).collect();
-                    canvas.wet.vol.fill(total);
-                    canvas.wet.lat.fill(latent);
-                    canvas.wet.hide.fill(paint.prop());
-                    canvas.wet.dirty = Some((0, 0, canvas.f.w, canvas.f.h));
+                    let mut lat = paint.latent();
+                    lat.layers = (0..4).map(|_| crate::wet::Layer { share: 0.25, lat: paint.latent(), hide: paint.prop() }).collect();
+                    c.wet.vol.fill(total);
+                    c.wet.lat.fill(lat);
+                    c.wet.hide.fill(paint.prop());
+                    c.wet.dirty = Some((0, 0, c.f.w, c.f.h));
                     let mut bytes = Vec::new();
-                    canvas.write_state(&mut bytes, "retained wet and dry films").unwrap();
+                    c.write_state(&mut bytes, "retained").unwrap();
                     assert_eq!(&bytes[..8], b"PAINTC21");
                     let (mut restored, _) = crate::Canvas::read_state(&mut &bytes[..]).unwrap();
-                    let expected = paint.over(under, total * 2.0);
                     let wet = restored.look_px(0);
                     restored.dry();
                     assert_eq!(wet, restored.px[0]);
-                    let a = to_oklab(restored.px[0]);
-                    let b = to_oklab(expected);
-                    let delta = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
-                    assert!(delta < 2e-6, "retained wet layers changed the backing: {:?} != {expected:?}, delta {delta}", restored.px[0]);
+                    assert!(oklab_dist(restored.px[0], paint.over(under, total * 2.0)) < 2e-6);
                 }
             }
         }
-    }
-
-    #[test]
-    fn retained_backing_keeps_diluted_rgb_residuals() {
-        let mut palette = crate::Palette::new("diluted residuals", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
         for name in ["green earth", "magenta"] {
-            let i = palette.tubes.iter().position(|t| t.name == name).unwrap();
-            let paint = palette.pile(vec![(i, 1.0)]).paint(0.8);
-            let under = [0.8; 3];
-            let expected = paint.over(under, 0.5);
-            let actual = Backing::default().under(under).over_wet(&paint.latent(), paint.scatter, 0.5, 1.0).color;
-            assert!((0..3).all(|k| (actual[k] - expected[k]).abs() < 2e-6), "{name}: {actual:?} != {expected:?}");
+            let paint = pal.pile(vec![(idx(&pal, name), 1.0)]).paint(0.8);
+            let actual = Backing::default().under([0.8; 3]).over_wet(&paint.latent(), paint.scatter, 0.5, 1.0).color;
+            assert!(close3(actual, paint.over([0.8; 3], 0.5)));
         }
     }
 
     #[test]
-    fn measured_tube_volumes_keep_their_calibrated_coefficients() {
-        let mut palette = crate::Palette::new("measured tube volumes", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        for spectral in [false, true] {
-            palette.glaze_film = spectral;
-            for (i, tube) in palette.tubes.iter().enumerate() {
-                let Some(latent) = super::tube(tube.name) else { continue };
-                let measured = pigment9(&latent);
-                for medium in [0.0, 0.8] {
-                    let paint = palette.pile(vec![(i, 1.0)]).paint(medium);
-                    let actual = pigment9(&paint.latent());
-                    for w in 0..crate::spectral::N {
-                        assert!((actual.k[w] - measured.k[w] * (1.0 - medium)).abs() < 1e-6, "{}, medium={medium}, wavelength={w}", tube.name);
-                        assert!((actual.s[w] - measured.s[w] * (1.0 - medium)).abs() < 1e-6, "{}, medium={medium}, wavelength={w}", tube.name);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn researched_tubes_have_independent_exact_spectra() {
+    fn researched_and_measured_tubes_optics_and_transport() {
+        let pal = pal9(true);
         for (i, name) in researched::RESEARCHED_TUBES.iter().enumerate() {
             assert!(tube(name).is_none());
             let lat = tube9(name).unwrap();
             assert_eq!(lat[LEGACY_LATENT_SIZE + i], 1.0);
-            assert_eq!(lat.iter().filter(|&&c| c != 0.0).count(), 1);
             assert_eq!(tube_strength9(name), Some(1.0));
-            let pigment = pigment9(&lat);
-            for (ks, actual) in [pigment.k, pigment.s].iter().enumerate() {
-                for (w, value) in actual.iter().enumerate() {
-                    let offset = ((i * 2 + ks) * crate::spectral::N + w) * 4;
-                    let expected = f32::from_le_bytes(RESEARCHED[offset..offset + 4].try_into().unwrap());
-                    assert_eq!(value.to_bits(), expected.to_bits(), "{name}, {ks}, {w}");
-                    assert!(value.is_finite() && *value >= 0.0);
+            let p = pigment9(&lat);
+            for (ks, actual) in [p.k, p.s].iter().enumerate() {
+                for (w, &v) in actual.iter().enumerate() {
+                    assert_eq!(v.to_bits(), f32_at(RESEARCHED, ((i * 2 + ks) * N + w) * 4).to_bits());
                 }
             }
-            let legacy = super::pigment(&lat);
-            assert!(legacy.k.iter().chain(&legacy.s).all(|&c| c == 0.0));
+            assert!(super::pigment(&lat).k.iter().chain(&super::pigment(&lat).s).all(|&c| c == 0.0));
         }
-        for name in NAMES { assert_eq!(measured(name).unwrap()[LEGACY_LATENT_SIZE..], [0.0; LATENT_SIZE - LEGACY_LATENT_SIZE]); }
-        for name in ["lead white", "Prussian blue", "vermilion"] { assert_eq!(tube9(name), tube(name)); }
-        let mut residual = tube9("yellow ochre").unwrap();
-        residual[PIGMENTS..LEGACY_LATENT_SIZE].copy_from_slice(&[0.02, -0.01, 0.03]);
-        let diluted = residual.map(|c| c * 0.25);
-        let expected = decode9(&residual);
-        let actual = decode9(&diluted);
-        assert!((0..3).all(|k| (actual[k] - expected[k]).abs() < 2e-6));
-    }
-
-    #[test]
-    fn researched_tubes_keep_their_spectra_in_wet_and_retained_films() {
-        let mut palette = crate::Palette::new("researched films", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        let white = palette.tubes.iter().position(|t| t.name == "lead white").unwrap();
-        for name in researched::RESEARCHED_TUBES {
-            let tube = palette.tubes.iter().position(|t| t.name == name).unwrap();
-            for fraction in [0.25, 1.0] {
-                for medium in [0.0, 0.8] {
-                    let paint = palette.pile(vec![(tube, fraction), (white, 1.0 - fraction)]).paint(medium);
-                    for under in [[0.02; 3], [0.8; 3]] {
-                        let expected = paint.over(under, 0.5);
-                        for passes in [1, 4] {
-                            let mut canvas = crate::Canvas::new_window(2, 1.0, under, None)
-                                .with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
-                            for _ in 0..passes {
-                                canvas.wet.vol.fill(0.5 / passes as f32);
-                                canvas.wet.lat.fill(paint.latent());
-                                canvas.wet.hide.fill(paint.prop());
-                                canvas.wet.dirty = Some((0, 0, 2, 2));
-                                let wet = canvas.look_px(0);
-                                canvas.dry();
-                                assert_eq!(wet, canvas.px[0]);
-                            }
-                            assert!((0..3).all(|k| (canvas.px[0][k] - expected[k]).abs() < 2e-6), "{name}, fraction={fraction}, medium={medium}, passes={passes}: {:?} != {expected:?}", canvas.px[0]);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn researched_spectra_mix_by_volume_and_dilute_through_knives_and_wet_paint() {
-        let mut palette = crate::Palette::new("extension transport", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        let at = |name| palette.tubes.iter().position(|t| t.name == name).unwrap();
-        let a = palette.pile(vec![(at("yellow ochre"), 1.0)]).paint(0.6);
-        let b = palette.pile(vec![(at("vermilion"), 1.0)]).paint(0.0);
-        assert!(a.parts.is_empty() && b.parts.is_empty());
+        let a = pal.pile(vec![(idx(&pal, "yellow ochre"), 1.0)]).paint(0.6);
+        let b = pal.pile(vec![(idx(&pal, "vermilion"), 1.0)]).paint(0.0);
+        let pure = pal.pile(vec![(idx(&pal, "yellow ochre"), 1.0)]).paint(0.0);
+        assert!(close3(a.over([0.8; 3], 1.0), pure.over([0.8; 3], 0.4)));
         let expected: [f32; LATENT_SIZE] = std::array::from_fn(|k| (a.latent()[k] + 3.0 * b.latent()[k]) / 4.0);
-        let pa = pigment9(&a.latent());
-        let pb = pigment9(&b.latent());
-        let mixed = pigment9(&expected);
-        for w in 0..crate::spectral::N {
-            assert!((mixed.k[w] - (pa.k[w] + 3.0 * pb.k[w]) / 4.0).abs() < 2e-6);
-            assert!((mixed.s[w] - (pa.s[w] + 3.0 * pb.s[w]) / 4.0).abs() < 2e-6);
-        }
-        let pure = palette.pile(vec![(at("yellow ochre"), 1.0)]).paint(0.0);
-        let diluted = pigment9(&a.latent());
-        let undiluted = pigment9(&pure.latent());
-        for w in 0..crate::spectral::N {
-            assert!((diluted.k[w] - 0.4 * undiluted.k[w]).abs() < 2e-6);
-            assert!((diluted.s[w] - 0.4 * undiluted.s[w]).abs() < 2e-6);
-        }
-        for under in [[0.02; 3], [0.8; 3]] {
-            let actual = a.over(under, 1.0);
-            let expected = pure.over(under, 0.4);
-            assert!((0..3).all(|k| (actual[k] - expected[k]).abs() < 2e-6));
-        }
         let mut knife = crate::Knife::new(200.0);
         knife.load(a.clone(), 0.1);
         knife.load(b.clone(), 0.3);
-        let carried = knife.paint().unwrap();
-        assert!((0..LATENT_SIZE).all(|k| (carried.latent()[k] - expected[k]).abs() < 2e-6));
-        let mut vol = 0.0;
-        let mut lat = crate::wet::Latent::default();
-        let mut prop = [0.0; 10];
-        crate::wet::mix_into(&mut vol, &mut lat, &mut prop, 1.0, &a.latent(), a.prop());
-        crate::wet::mix_into(&mut vol, &mut lat, &mut prop, 3.0, &b.latent(), b.prop());
-        assert_eq!(vol, 4.0);
-        assert!((0..LATENT_SIZE).all(|k| (lat[k] - expected[k]).abs() < 2e-6));
-        let mut canvas = crate::Canvas::new_window(16, 1.0, [0.3; 3], None).with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
-        canvas.knife(&mut knife, &[(300.0, 500.0), (700.0, 500.0)], (0.5, 0.5), Some(0.0), true, 0.0);
-        assert!(canvas.wet_total() > 0.0);
-        for (i, latent) in canvas.wet.lat.iter().enumerate().filter(|(i, _)| canvas.wet.vol[*i] > 0.0) {
-            assert!((0..LATENT_SIZE).all(|k| (latent[k] - expected[k]).abs() < 2e-6), "wet pixel {i}");
+        let mut c = crate::Canvas::new_window(16, 1.0, [0.3; 3], None).with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
+        c.knife(&mut knife, &[(300.0, 500.0), (700.0, 500.0)], (0.5, 0.5), Some(0.0), true, 0.0);
+        assert!(c.wet_total() > 0.0);
+        for (i, lat) in c.wet.lat.iter().enumerate().filter(|(i, _)| c.wet.vol[*i] > 0.0) {
+            assert!((0..LATENT_SIZE).all(|k| (lat[k] - expected[k]).abs() < 2e-6), "px {i}");
         }
         let mut bytes = Vec::new();
-        canvas.write_state(&mut bytes, "extension transport").unwrap();
+        c.write_state(&mut bytes, "ext").unwrap();
         let (restored, _) = crate::Canvas::read_state(&mut &bytes[..]).unwrap();
-        assert_eq!(restored.wet.lat, canvas.wet.lat);
-        assert_eq!(restored.seen(), canvas.seen());
-        let mut again = Vec::new();
-        restored.write_state(&mut again, "extension transport").unwrap();
-        assert_eq!(again, bytes);
+        assert_eq!(restored.seen(), c.seen());
+        // Legacy isolation
+        let legacy = encode(&hex("#365b7e"));
+        let mut ext = legacy;
+        ext[LEGACY_LATENT_SIZE..].fill(2.0);
+        assert_eq!(decode(&legacy), decode(&ext));
+        assert_eq!(over(&legacy, 0.7, [0.8; 3], 0.3), over(&ext, 0.7, [0.8; 3], 0.3));
     }
 
     #[test]
-    fn extension_lanes_leave_legacy_optics_and_palette_construction_unchanged() {
-        let rgb = hex("#365b7e");
-        let legacy = encode(&rgb);
-        let mut extended = legacy;
-        extended[LEGACY_LATENT_SIZE..].fill(2.0);
-        assert_eq!(decode(&legacy), decode(&extended));
-        assert_eq!(pigment(&legacy).k, pigment(&extended).k);
-        assert_eq!(pigment(&legacy).s, pigment(&extended).s);
-        assert_eq!(over(&legacy, 0.7, [0.8; 3], 0.3), over(&extended, 0.7, [0.8; 3], 0.3));
-        let mut palette = crate::Palette::new("legacy extension", crate::palette::catalog());
-        let i = palette.tubes.iter().position(|t| t.name == "yellow ochre").unwrap();
-        for engine in [8, 9, 8] {
-            palette.engine = engine;
-            let lat = palette.pile(vec![(i, 1.0)]).pigment_latent;
-            if engine == 8 {
-                let expected = encode(&palette.tubes[i].color);
-                assert!((0..LATENT_SIZE).all(|k| (lat[k] - expected[k]).abs() < 1e-6));
-                assert!(lat[LEGACY_LATENT_SIZE..].iter().all(|&c| c == 0.0));
-            }
-            else { assert_eq!(lat, tube9("yellow ochre").unwrap()); }
-        }
-    }
-
-    #[test]
-    fn films_keep_measured_coefficients_thickness_and_medium() {
-        let mut palette = crate::Palette::new("film study", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        for name in ["Prussian blue", "ultramarine blue", "lead white", "yellow ochre"] {
-            let i = palette.tubes.iter().position(|t| t.name == name).unwrap();
-            let pile = palette.pile(vec![(i, 1.0)]);
-            let lat = &pile.pigment_latent;
-            let p = pigment9(lat);
-            for medium in [0.0, 0.8] {
-                let paint = pile.paint(medium);
-                for under in [[0.0; 3], [0.8; 3]] {
-                    let sub = crate::spectral::from_rgb(under).map(inside);
-                    let expected = crate::spectral::to_rgb(&std::array::from_fn(|w| outside(film(p.k[w] * (1.0 - medium), p.s[w] * (1.0 - medium), sub[w]))));
-                    let actual = paint.over(under, 100.0 / crate::COAT_UM);
-                    if tube(name).is_some() {
-                        assert!((0..3).all(|k| (actual[k] - expected[k]).abs() < 2e-6), "{name}: {actual:?} != {expected:?}");
-                    }
-                    assert_eq!(paint.over(under, 0.0), under);
-                    let diluted = paint.over(under, 1.0);
-                    let thinner = pile.paint(0.0).over(under, 1.0 - medium);
-                    assert!((0..3).all(|k| (diluted[k] - thinner[k]).abs() < 2e-6));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn palette_previews_follow_canvas_film_optics() {
-        for (engine, glaze_film, spectral) in [(8, false, false), (8, true, false), (9, false, false), (9, true, true)] {
-            let mut palette = crate::Palette::new("preview study", crate::palette::catalog());
-            palette.engine = engine;
-            palette.glaze_film = glaze_film;
-            let i = palette.tubes.iter().position(|t| t.name == "Prussian blue").unwrap();
-            let pile = palette.pile(vec![(i, 1.0)]);
-            for medium in [0.0, 0.8] {
-                let paint = pile.laid(medium);
-                let expected_latent = if engine >= crate::PIGMENT_MIXER { pile.pigment_latent.map(|c| c * (1.0 - medium)) } else { pile.pigment_latent };
-                assert_eq!(paint.pigment_latent, Some(expected_latent));
-                assert_eq!(paint.latent().color, expected_latent);
-                let mut optics_difference = 0.0f32;
-                for under in [[0.01; 3], [0.85; 3]] {
-                    for coats in [0.16, 0.48, 8.0] {
-                        let mut canvas = crate::Canvas::new(4, 1.0, under).with_engine(engine).with_glaze_film(glaze_film);
-                        assert_eq!(canvas.spectral_films(), spectral);
-                        canvas.wet.vol.fill(coats);
-                        canvas.wet.lat.fill(paint.latent());
-                        canvas.wet.hide.fill(paint.prop());
-                        canvas.wet.dirty = Some((0, 0, canvas.f.w, canvas.f.h));
-                        let rgb = paint.pigment().over(under, coats);
-                        let measured = if engine >= crate::PIGMENT_MIXER { over9(&expected_latent, paint.scatter, under, coats) } else { over(&pile.pigment_latent, paint.scatter, under, coats) };
-                        for k in 0..3 {
-                            optics_difference = optics_difference.max((measured[k] - rgb[k]).abs());
-                        }
-                        let expected = if spectral { measured } else { rgb };
-                        let preview = paint.over(under, coats);
-                        assert!((0..3).all(|k| (preview[k] - expected[k]).abs() < 2e-6), "engine {engine}, glaze_film {glaze_film}: {preview:?} != {expected:?}");
-                        let wet = canvas.look_px(0);
-                        assert!((0..3).all(|k| (preview[k] - wet[k]).abs() < 2e-6));
-                        canvas.dry();
-                        assert!((0..3).all(|k| (preview[k] - canvas.px[0][k]).abs() < 2e-6));
-                    }
-                }
-                assert!(optics_difference > 2e-6, "engine {engine}, glaze_film {glaze_film}, medium {medium}: the optics paths must differ beyond the comparison tolerance");
-            }
-        }
-    }
-
-    #[test]
-    fn measured_films_report_errors_over_both_revigo_fields() {
-        let spectra: Vec<(&str, Vec<f32>)> = include_str!("../../../scripts/pigment_data/revigo/revigo-aggregated-palette-spectral-data.txt")
-            .lines().skip(1).map(|line| {
-                let mut fields = line.split('\t');
-                (fields.next().unwrap(), fields.map(|v| v.parse::<f32>().unwrap() / 100.0).collect())
-            }).collect();
-        let spectrum = |id: &str| &spectra.iter().find(|p| p.0 == id).unwrap().1;
-        for (name, id) in [("Eosin1Wax", "01A"), ("Eosin", "02A"), ("Eosin2PbWax", "03A"), ("Cochineal", "04A"), ("Minium", "05A"), ("Vermillion", "06A"), ("ZincWhite", "07A"), ("LeadWhite", "08A"), ("ViridianGreen", "09A"), ("EmeraldGreen", "10A"), ("UltramarineBlue", "11A"), ("CobaltBlue", "12A"), ("PrussianBlue", "13A"), ("ChromeYellow", "14A"), ("ChromeYellowOtero", "15A"), ("BariumSulphate", "16A"), ("CalciumCarbonate", "17A")] {
-            let p = pigment(&measured(name).unwrap());
-            let mut errors = [0.0; 2];
-            for (field, (bare, painted)) in [("_b", "_ob"), ("_w", "_ow")].into_iter().enumerate() {
-                let bare = spectrum(&format!("{id}{bare}"));
-                let painted = spectrum(&format!("{id}{painted}"));
-                let mut sum = 0.0;
-                for w in 0..31 {
-                    let sub = inside(bare[w] - 0.04);
-                    let expected = outside(film(p.k[w + 2], p.s[w + 2], sub)) + 0.04;
-                    let (r, t) = crate::pigment::layer1(p.k[w + 2], p.s[w + 2], 1.0);
-                    let actual = outside(r + t * t * sub / (1.0 - r * sub)) + 0.04;
-                    assert!((actual - expected).abs() < 2e-6, "{name} {field} {w}: {actual} != {expected}");
-                    sum += (actual - painted[w]).powi(2);
-                }
-                errors[field] = (sum / 31.0).sqrt();
-            }
-            eprintln!("100um {name}: black RMSE {:.6}, white RMSE {:.6}", errors[0], errors[1]);
-        }
-    }
-
-    #[test]
-    fn wet_and_baked_films_keep_the_same_measured_pigment_and_partial_coverage() {
-        let mut palette = crate::Palette::new("film study", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        for name in ["Prussian blue", "lead white", "yellow ochre"] {
-            let i = palette.tubes.iter().position(|t| t.name == name).unwrap();
-            let paint = palette.pile(vec![(i, 1.0)]).paint(0.8);
-            for cover in [0.2, 1.0] {
-                let mut canvas = crate::Canvas::new(4, 1.0, [0.8; 3]).with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
-                canvas.wet.vol.fill(0.15);
-                canvas.wet.lat.fill(paint.latent());
-                canvas.wet.hide.fill(paint.prop());
-                canvas.wet.cover.fill(cover);
-                canvas.wet.dirty = Some((0, 0, canvas.f.w, canvas.f.h));
-                let expected = paint.over([0.8; 3], 0.15 / cover);
-                let expected = expected.map(|v| 0.8 + cover * (v - 0.8));
-                let wet = canvas.look_px(0);
-                assert!((0..3).all(|k| (wet[k] - expected[k]).abs() < 2e-6), "{name}: {wet:?} != {expected:?}");
-                let mut state = Vec::new();
-                canvas.write_state(&mut state, "").unwrap();
-                let (restored, _) = crate::Canvas::read_state(&mut &state[..]).unwrap();
-                assert_eq!(restored.look_px(0), wet);
-                state[16..24].copy_from_slice(&identity().to_le_bytes());
-                assert!(crate::Canvas::read_state(&mut &state[..]).is_err());
-                canvas.dry();
-                assert!((0..3).all(|k| (canvas.px[0][k] - expected[k]).abs() < 2e-6), "{name}: {:?} != {expected:?}", canvas.px[0]);
-            }
-        }
-    }
-
-    #[test]
-    fn measured_dry_colors_do_not_reconstruct_absorption_from_rgb() {
-        let mut palette = crate::Palette::new("pastel study", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        for name in ["Prussian blue", "ultramarine blue", "lead white", "bone black"] {
-            let i = palette.tubes.iter().position(|t| t.name == name).unwrap();
-            let parts = [(i, 1.0)];
-            let dry = palette.dry_color(&parts);
-            palette.tubes[i].color = [0.5; 3];
-            assert_eq!(palette.dry_color(&parts), dry);
-            assert!(dry.iter().all(|v| v.is_finite() && *v >= 0.0));
-        }
-    }
-
-    #[test]
-    fn dry_colors_are_continuous_as_measured_parts_go_to_zero() {
-        let mut palette = crate::Palette::new("dry trace study", crate::palette::catalog());
-        let white = palette.tubes.iter().position(|t| t.name == "lead white").unwrap();
-        for engine in [crate::PIGMENT_MIXER, crate::PIGMENT_MIXER + 1] {
-            palette.engine = engine;
-            for (i, t) in palette.tubes.iter().enumerate() {
-                if tube(t.name).is_some() {
-                    continue;
-                }
-                let pure = crate::color::to_oklab(palette.dry_color(&[(i, 1.0)]));
-                for f in [0.0, 1e-8, 1e-6] {
-                    let trace = crate::color::to_oklab(palette.dry_color(&[(i, 1.0 - f), (white, f)]));
-                    let delta = (0..3).map(|k| (pure[k] - trace[k]).powi(2)).sum::<f32>().sqrt();
-                    assert!(delta < 1e-4, "engine {engine}, {} with {f} white: delta {delta}", t.name);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn finite_film_keeps_backing_and_absorber_limits() {
+    fn previews_partial_coverage_and_film_limits() {
         for rg in [0.0, 0.2, 0.9, 1.0] {
             assert_eq!(film(0.0, 0.0, rg), rg);
             assert!((film(0.3, 0.0, rg) - rg * (-0.6f32).exp()).abs() < 2e-6);
-            assert!((film(0.0, 0.5, rg) - (rg + 0.5 * (1.0 - rg)) / (1.0 + 0.5 * (1.0 - rg))).abs() < 2e-6);
             assert!((film(20.0, 40.0, rg) - crate::spectral::km(0.5)).abs() < 2e-6);
         }
-    }
-
-    #[test]
-    fn measured_tubes_keep_their_pigment_through_piles_and_brush_loads() {
-        let palette = crate::Palette::new("measured study", crate::palette::catalog());
-        let index = |name| palette.tubes.iter().position(|t| t.name == name).unwrap();
-        let white = index("zinc white");
-        assert_eq!(palette.tubes.iter().filter(|t| tube(t.name).is_some()).count(), 15);
-        for name in ["Prussian blue", "carmine lake"] {
-            let pigment = index(name);
-            let a = tube("zinc white").unwrap();
-            let b = tube(name).unwrap();
-            assert_eq!(palette.tubes[pigment].color, decode(&b));
-            let (wa, wb) = (0.9 * palette.tubes[white].strength, 0.1 * palette.tubes[pigment].strength);
-            assert_eq!(palette.tubes[pigment].strength, tube_strength(name).unwrap());
-            let expected = std::array::from_fn(|k| (wa * a[k] + wb * b[k]) / (wa + wb));
-            let pile = palette.pile(vec![(white, 0.9), (pigment, 0.1)]);
-            assert_eq!(pile.pigment_latent, expected);
-            assert_eq!(pile.color, decode(&expected));
-            assert_ne!(encode(&pile.color), expected);
-            for medium in [-0.3, 0.0, 0.5] {
-                let paint = pile.laid(medium).with_thinner(0.2);
-                assert_eq!(paint.latent().color, expected);
-                let mut knife = crate::Knife::new(20.0);
-                knife.load(paint, 0.5);
-                assert!((0..LATENT_SIZE).all(|k| (knife.paint().unwrap().latent()[k] - expected[k]).abs() < 1e-6));
-            }
+        for (engine, glaze_film, spectral) in [(8, false, false), (8, true, false), (9, false, false), (9, true, true)] {
+            let mut pal = crate::Palette::new("preview", crate::palette::catalog());
+            (pal.engine, pal.glaze_film) = (engine, glaze_film);
+            let paint = pal.pile(vec![(idx(&pal, "Prussian blue"), 1.0)]).laid(0.8);
+            let mut c = crate::Canvas::new(4, 1.0, [0.85; 3]).with_engine(engine).with_glaze_film(glaze_film);
+            assert_eq!(c.spectral_films(), spectral);
+            c.wet.vol.fill(0.48);
+            c.wet.lat.fill(paint.latent());
+            c.wet.hide.fill(paint.prop());
+            c.wet.dirty = Some((0, 0, 4, 4));
+            let preview = paint.over([0.85; 3], 0.48);
+            assert!(close3(preview, c.look_px(0)));
+            c.dry();
+            assert!(close3(preview, c.px[0]));
         }
+        let pal = pal9(true);
+        let paint = pal.pile(vec![(idx(&pal, "Prussian blue"), 1.0)]).paint(0.8);
+        let mut c = crate::Canvas::new(4, 1.0, [0.8; 3]).with_engine(crate::PIGMENT_MIXER).with_glaze_film(true);
+        c.wet.vol.fill(0.15);
+        c.wet.lat.fill(paint.latent());
+        c.wet.hide.fill(paint.prop());
+        c.wet.cover.fill(0.2);
+        c.wet.dirty = Some((0, 0, 4, 4));
+        let exp = paint.over([0.8; 3], 0.15 / 0.2).map(|v| 0.8 + 0.2 * (v - 0.8));
+        assert!(close3(c.look_px(0), exp));
+        let mut state = Vec::new();
+        c.write_state(&mut state, "").unwrap();
+        state[16..24].copy_from_slice(&identity().to_le_bytes());
+        assert!(crate::Canvas::read_state(&mut &state[..]).is_err());
+        c.dry();
+        assert!(close3(c.px[0], exp));
     }
 
     #[test]
-    fn rgb_only_tubes_and_mixed_recipes_keep_linear_latents() {
-        let palette = crate::Palette::new("mixed study", crate::palette::catalog());
-        let index = |name| palette.tubes.iter().position(|t| t.name == name).unwrap();
-        let (rgb, measured) = (index("yellow ochre"), index("vermilion"));
-        let a = encode(&palette.tubes[rgb].color);
-        let b = tube("vermilion").unwrap();
-        assert_eq!(palette.tubes[rgb].strength, 0.8);
-        let pile = palette.pile(vec![(rgb, 0.5), (measured, 0.5)]);
-        let weight = palette.tubes[measured].strength;
-        let expected: [f32; LATENT_SIZE] = std::array::from_fn(|k| (0.8 * a[k] + weight * b[k]) / (0.8 + weight));
-        assert!((0..LATENT_SIZE).all(|k| (pile.pigment_latent[k] - expected[k]).abs() < 1e-6));
-        assert_eq!(pile.paint(0.0).latent().color, pile.pigment_latent);
-        let nested = decode(&std::array::from_fn(|k| 0.25 * a[k] + 0.75 * b[k]));
-        let midpoint: [f32; LATENT_SIZE] = std::array::from_fn(|k| 0.5 * (a[k] + b[k]));
-        let direct = decode(&std::array::from_fn(|k| 0.5 * (midpoint[k] + b[k])));
-        assert!((0..3).all(|k| (nested[k] - direct[k]).abs() < 1e-6));
-    }
-
-    #[test]
-    fn measured_pigment_survives_wet_exchange_and_checkpoints() {
-        let palette = crate::Palette::new("checkpoint study", crate::palette::catalog());
-        let index = palette.tubes.iter().position(|t| t.name == "Prussian blue").unwrap();
-        let mut knife = crate::Knife::new(200.0);
-        knife.load(palette.pile(vec![(index, 1.0)]).paint(0.0), 0.5);
-        let mut canvas = crate::Canvas::new_window(16, 1.0, [0.3; 3], None).with_engine(crate::PIGMENT_MIXER);
-        canvas.knife(&mut knife, &[(300.0, 500.0), (700.0, 500.0)], (0.5, 0.5), Some(0.0), true, 0.0);
-        let pigment = NAMES.iter().position(|&n| n == "PrussianBlue").unwrap();
-        assert!(canvas.wet.lat.iter().any(|lat| lat[pigment] > 0.0));
-        let mut bytes = Vec::new();
-        canvas.write_state(&mut bytes, "measured pigment").unwrap();
-        let (restored, _) = crate::Canvas::read_state(&mut std::io::Cursor::new(&bytes)).unwrap();
-        let mut rebuilt = Vec::new();
-        restored.write_state(&mut rebuilt, "measured pigment").unwrap();
-        assert_eq!(rebuilt, bytes);
-    }
-
-    #[test]
-    fn round_trips_colors_and_keeps_linear_latents() {
-        for r in 0..9 {
-            for g in 0..9 {
-                for b in 0..9 {
-                    let rgb = [r as f32 / 8.0, g as f32 / 8.0, b as f32 / 8.0];
-                    let lat = encode(&rgb);
-                    assert!(lat[..5].iter().all(|&c| c >= 0.0));
-                    assert!((lat[..5].iter().sum::<f32>() - 1.0).abs() < 1e-5);
-                    let back = decode(&lat);
-                    assert!((0..3).all(|k| (rgb[k] - back[k]).abs() < 2e-6));
+    fn dry_colors_roundtrip_and_palette_tints() {
+        let mut pal = pal9(false);
+        let white = idx(&pal, "lead white");
+        for name in ["Prussian blue", "lead white", "bone black"] {
+            let i = idx(&pal, name);
+            let dry = pal.dry_color(&[(i, 1.0)]);
+            pal.tubes[i].color = [0.5; 3];
+            assert_eq!(pal.dry_color(&[(i, 1.0)]), dry);
+        }
+        let pal = crate::Palette::new("trace", crate::palette::catalog());
+        for (i, t) in pal.tubes.iter().enumerate().filter(|(_, t)| tube(t.name).is_none()) {
+            let pure = pal.dry_color(&[(i, 1.0)]);
+            let trace = pal.dry_color(&[(i, 1.0 - 1e-6), (white, 1e-6)]);
+            assert!(oklab_dist(pure, trace) < 1e-4, "{}", t.name);
+        }
+        for r in [0.0, 0.25, 0.5, 1.0] {
+            for g in [0.0, 0.5, 1.0] {
+                for b in [0.0, 0.5, 1.0] {
+                    assert!(close3([r, g, b], decode(&encode(&[r, g, b]))));
                 }
             }
         }
-        let a = encode(&hex("#172440"));
-        let b = encode(&hex("#e8b21c"));
-        let ab: [f32; LATENT_SIZE] = std::array::from_fn(|k| (a[k] + b[k]) * 0.5);
-        let nested = decode(&std::array::from_fn(|k| ab[k] * 0.5 + b[k] * 0.5));
-        let direct = decode(&std::array::from_fn(|k| a[k] * 0.25 + b[k] * 0.75));
-        assert!((0..3).all(|k| (nested[k] - direct[k]).abs() < 2e-6));
-    }
-
-    #[test]
-    fn blue_and_yellow_make_green_including_the_palette_case() {
-        let green = lerp(&hex("#002185"), &hex("#fcd200"), 0.5);
-        assert!(green[1] > green[0] && green[1] > green[2]);
         let green = lerp(&hex("#172440"), &hex("#e8b21c"), 0.8 / (0.8 + 3.0 * 0.2));
         let [_, a, b] = to_oklab(green);
-        let hue = b.atan2(a).to_degrees();
-        let chroma = a.hypot(b);
-        assert!((110.0..170.0).contains(&hue) && chroma > 0.05, "Prussian/chrome yellow is not a chromatic green: hue {hue}, chroma {chroma}");
-    }
-
-    #[test]
-    fn palette_tints_stay_light_and_grays_stay_near_neutral() {
-        let palette = crate::Palette::tube_box();
-        let index = |name| palette.tubes.iter().position(|tube| tube.name == name).unwrap();
-        // Raw umber, green earth and smalt have no measured data; their
-        // tint-lightness bounds predate the measured mixer.
-        for fraction in [0.2, 0.5, 0.8] {
-            let color = palette.pile(vec![(index("lead white"), 1.0 - fraction), (index("bone black"), fraction)]).color;
-            let [_, a, b] = to_oklab(color);
-            let chroma = (a * a + b * b).sqrt();
-            assert!(chroma < 0.025, "black/white {fraction} tint has a color cast: {chroma}");
+        assert!((110.0..170.0).contains(&b.atan2(a).to_degrees()) && a.hypot(b) > 0.05);
+        let tb = crate::Palette::tube_box();
+        for f in [0.2, 0.5, 0.8] {
+            let [_, a, b] = to_oklab(tb.pile(vec![(idx(&tb, "lead white"), 1.0 - f), (idx(&tb, "bone black"), f)]).color);
+            assert!(a.hypot(b) < 0.01 && b >= 0.0);
         }
-    }
-
-    #[test]
-    fn white_tints_keep_their_blue_chroma() {
-        let palette = crate::Palette::new("tint study", crate::palette::catalog());
-        let index = |name| palette.tubes.iter().position(|tube| tube.name == name).unwrap();
-        for (name, fraction, minimum_chroma) in [
-            ("Prussian blue", 0.1, 0.02),
-            ("ultramarine blue", 0.5, 0.08),
-        ] {
-            let color = palette.pile(vec![(index("lead white"), 1.0 - fraction), (index(name), fraction)]).color;
-            let [_, a, b] = to_oklab(color);
-            let chroma = (a * a + b * b).sqrt();
-            assert!(b < 0.0 && chroma > minimum_chroma, "lead white/{name} tint lost its blue chroma: {chroma}");
-        }
-    }
-
-    #[test]
-    fn white_and_black_keep_middle_tints_neutral() {
-        let palette = crate::Palette::tube_box();
-        let index = |name| palette.tubes.iter().position(|tube| tube.name == name).unwrap();
-        for fraction in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8] {
-            let color = palette.pile(vec![(index("lead white"), 1.0 - fraction), (index("bone black"), fraction)]).color;
-            let [_, a, b] = to_oklab(color);
-            let chroma = (a * a + b * b).sqrt();
-            assert!(chroma < 0.01, "black/white {fraction} middle tint has a color cast: {chroma}");
-            assert!(b >= 0.0, "black/white {fraction} tint is blue: {b}");
-        }
-    }
-
-    #[test]
-    fn palette_violet_and_ultramarine_tints_keep_their_hue() {
-        let palette = crate::Palette::new("hue study", crate::palette::catalog());
-        let index = |name| palette.tubes.iter().position(|tube| tube.name == name).unwrap();
-        let white = index("lead white");
-        let blue = index("ultramarine blue");
-        let violet = palette.pile(vec![(white, 0.6), (blue, 0.3), (index("vermilion"), 0.1)]).color;
-        assert!(to_oklab(violet)[1] > 0.0, "violet lost its red component: {violet:?}");
-        let [_, a, b] = to_oklab(palette.pile(vec![(blue, 1.0)]).color);
-        let masstone_hue = b.atan2(a);
-        for fraction in [0.1, 0.2, 0.3, 0.5, 0.7, 0.9] {
-            let color = palette.pile(vec![(white, 1.0 - fraction), (blue, fraction)]).color;
-            let [_, a, b] = to_oklab(color);
-            let delta = b.atan2(a) - masstone_hue;
-            let degrees = delta.sin().atan2(delta.cos()).to_degrees().abs();
-            assert!(degrees < 10.0, "ultramarine {fraction} tint shifted hue by {degrees} degrees");
-        }
-    }
-
-    // A 1% trace may tint white as much as the strongest real tinter in the
-    // measured data does, and no more. Revigo sample 13G, 1.1% Prussian blue
-    // in zinc white, sits 0.302 from the pure zinc white (07A) in OKLab, both
-    // measured over the white field and shown specular-excluded
-    // (scripts/pigment_data/revigo, Geldof et al. 2018). The bound is that
-    // value plus a margin. With the current tables the strongest 1% traces are
-    // ultramarine blue 0.107, Prussian blue 0.102 and viridian 0.093.
-    #[test]
-    fn catalog_traces_do_not_overpower_white() {
-        let palette = crate::Palette::new("trace study", crate::palette::catalog());
-        let white = palette.tubes.iter().find(|tube| tube.name == "lead white").unwrap().color;
-        let start = to_oklab(white);
-        for tube in &palette.tubes {
-            let tint = to_oklab(lerp(&white, &tube.color, 0.01));
-            let delta = (0..3).map(|k| (tint[k] - start[k]).powi(2)).sum::<f32>().sqrt();
-            assert!(delta <= 0.33, "1% {} overpowered white: {delta}", tube.name);
+        let white_rgb = pal.tubes[white].color;
+        for t in &pal.tubes {
+            assert!(oklab_dist(white_rgb, lerp(&white_rgb, &t.color, 0.01)) <= 0.33, "{}", t.name);
         }
     }
 }

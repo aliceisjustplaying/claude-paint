@@ -14,7 +14,7 @@ pub const FLOW_TICKS: u32 = 64;
 pub(crate) const SOLVENT_FLOOR: f32 = 1e-8;
 const MAX_SUBSTEPS: usize = 64;
 const MAX_OUT: f32 = 0.5;
-const PAR_MIN: usize = 65_536;
+const PAR_MIN: usize = 24_576;
 
 pub fn stroke_limit_um(t: f32) -> f32 {
     if t.is_nan() || t <= 0.0 { f32::INFINITY } else { let t = t.min(0.95); STROKE_FILM_UM * (1.0 - t) / t }

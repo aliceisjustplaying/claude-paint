@@ -272,9 +272,11 @@ impl Backing {
                     (sx / (1.0 + a * sx), 1.0 / (1.0 + a * sx))
                 } else {
                     let bsx = (b * s * x).min(40.0);
-                    let (sh, ch) = (bsx.sinh(), bsx.cosh());
-                    let c = a * sh + b * ch;
-                    (sh / c, b / c)
+                    let em = (-bsx).exp();
+                    let em2 = em * em;
+                    let (sh2, ch2) = (1.0 - em2, 1.0 + em2);
+                    let c2 = a * sh2 + b * ch2;
+                    (sh2 / c2, 2.0 * b * em / c2)
                 }
             };
             transmission[w] = (t * t) as f32;

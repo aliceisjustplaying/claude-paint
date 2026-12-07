@@ -70,26 +70,42 @@ impl std::ops::DerefMut for Latent { fn deref_mut(&mut self) -> &mut Self::Targe
 impl Latent {
     pub fn from_color(color: [f32; LAT]) -> Self { Self { color, parts: Vec::new(), layers: Vec::new() } }
 
-    pub(crate) fn layers(&self, volume: f32, hide: Prop) -> Vec<Layer> {
-        if self.layers.is_empty() { return vec![Layer { share: volume, lat: self.clone(), hide }]; }
-        let scatter: f32 = self.layers.iter().map(|l| l.share * l.hide[0]).sum();
-        let scale = if scatter > 0.0 { hide[0] / scatter } else { 1.0 };
-        self.layers.iter().cloned().map(|mut l| { l.share *= volume; l.hide[0] *= scale; l }).collect()
-    }
-
-    pub(crate) fn from_layers(mut layers: Vec<Layer>) -> (f32, Self, Prop) {
-        layers.retain(|l| l.share > 0.0);
+    pub(crate) fn mix_layers(layers: &[Layer]) -> (f32, Self, Prop) {
         let (mut volume, mut lat, mut hide) = (0.0, Self::default(), [0.0; 10]);
-        for layer in &layers { mix_into(&mut volume, &mut lat, &mut hide, layer.share, &layer.lat, layer.hide); }
-        if layers.len() > 1 {
-            for layer in &mut layers { layer.share /= volume; }
-            lat.layers = layers;
+        for layer in layers {
+            if layer.share > 0.0 { mix_into(&mut volume, &mut lat, &mut hide, layer.share, &layer.lat, layer.hide); }
         }
         (volume, lat, hide)
     }
 
-    pub(crate) fn split_top(&self, volume: f32, hide: Prop, take: f32, drain: bool) -> (Vec<Layer>, Vec<Layer>) {
-        let (mut below, mut top, mut left) = (self.layers(volume, hide), Vec::new(), take.min(volume).max(0.0));
+    pub(crate) fn finish_layers(layers: &mut Vec<Layer>) -> (f32, Self, Prop) {
+        layers.retain(|l| l.share > 0.0);
+        let (volume, mut lat, hide) = Self::mix_layers(layers);
+        if layers.len() > 1 {
+            for layer in layers.iter_mut() { layer.share /= volume; }
+            std::mem::swap(&mut lat.layers, layers);
+        } else {
+            layers.clear();
+        }
+        (volume, lat, hide)
+    }
+
+    pub(crate) fn from_layers(mut layers: Vec<Layer>) -> (f32, Self, Prop) { Self::finish_layers(&mut layers) }
+
+    pub(crate) fn split_top_into(&mut self, volume: f32, hide: Prop, take: f32, drain: bool, below: &mut Vec<Layer>, top: &mut Vec<Layer>) {
+        below.clear();
+        top.clear();
+        if self.layers.is_empty() {
+            let mut base = std::mem::take(self);
+            base.layers.clear();
+            below.push(Layer { share: volume, lat: base, hide });
+        } else {
+            let scatter: f32 = self.layers.iter().map(|l| l.share * l.hide[0]).sum();
+            let scale = if scatter > 0.0 { hide[0] / scatter } else { 1.0 };
+            std::mem::swap(below, &mut self.layers);
+            for l in below.iter_mut() { l.share *= volume; l.hide[0] *= scale; }
+        }
+        let mut left = take.min(volume).max(0.0);
         while left > 0.0 {
             let Some(mut layer) = below.pop() else { break };
             let amount = left.min(layer.share);
@@ -106,6 +122,12 @@ impl Latent {
             top.push(layer);
         }
         top.reverse();
+    }
+
+    pub(crate) fn split_top(&self, volume: f32, hide: Prop, take: f32, drain: bool) -> (Vec<Layer>, Vec<Layer>) {
+        let (mut below, mut top) = (Vec::new(), Vec::new());
+        let mut copy = self.clone();
+        copy.split_top_into(volume, hide, take, drain, &mut below, &mut top);
         (below, top)
     }
 

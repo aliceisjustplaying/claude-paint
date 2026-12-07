@@ -372,26 +372,28 @@ impl Surf {
 
     pub(crate) unsafe fn lay_layers(&self, i: usize, v: f32, lat: &Latent, hide: Prop, cure: f32, skim: f32) {
         if v <= 0.0 { return; }
-        unsafe {
-            let (mut below, top) = (*self.lat.add(i)).split_top(*self.vol.add(i), *self.hide.add(i), skim, self.drain);
-            let (volume, pigment, properties) = Latent::from_layers(top);
+        thread_local! {
+            static SCRATCH: std::cell::RefCell<(Vec<crate::wet::Layer>, Vec<crate::wet::Layer>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+        }
+        SCRATCH.with(|cell| unsafe {
+            let (below, top) = &mut *cell.borrow_mut();
+            (*self.lat.add(i)).split_top_into(*self.vol.add(i), *self.hide.add(i), skim, self.drain, below, top);
+            let (volume, pigment, properties) = Latent::mix_layers(top);
             (*self.vol.add(i), *self.lat.add(i), *self.hide.add(i)) = (volume, pigment, properties);
             self.add(i, v, lat, hide, cure);
-            let mut pigment = (*self.lat.add(i)).clone();
+            let mut pigment = std::mem::take(&mut *self.lat.add(i));
             pigment.layers.clear();
             below.push(crate::wet::Layer { share: *self.vol.add(i), lat: pigment, hide: *self.hide.add(i) });
-            let (volume, pigment, properties) = Latent::from_layers(below);
+            let (volume, pigment, properties) = Latent::finish_layers(below);
             (*self.vol.add(i), *self.lat.add(i), *self.hide.add(i)) = (volume, pigment, properties);
-        }
+        });
     }
 
     pub(crate) unsafe fn pickup_lat(&self, i: usize, v: f32) -> Option<Latent> {
         unsafe {
             if !self.layers || (*self.lat.add(i)).layers.is_empty() { return None; }
             let (_, top) = (*self.lat.add(i)).split_top(*self.vol.add(i), *self.hide.add(i), v, self.drain);
-            let (_, mut lat, _) = Latent::from_layers(top);
-            lat.layers = Vec::new();
-            Some(lat)
+            Some(Latent::mix_layers(&top).1)
         }
     }
 
@@ -404,13 +406,18 @@ impl Surf {
             self.film_give(i, v);
             let vol = &mut *self.vol.add(i);
             if self.layers && !(*self.lat.add(i)).layers.is_empty() {
-                let (below, top) = (*self.lat.add(i)).split_top(*vol, *self.hide.add(i), v, self.drain);
-                let (_, mut picked, got) = Latent::from_layers(top);
-                picked.layers = Vec::new();
-                let (left, lat, hide) = Latent::from_layers(below);
-                (*vol, *self.lat.add(i), *self.hide.add(i)) = (left, lat, hide);
-                if self.cure_now && *vol < 1e-5 && !self.dry.is_null() { (*self.dry.add(i)).cure = 0.0; }
-                return (if self.drain { fluid_of(got) } else { got }, Some(picked));
+                thread_local! {
+                    static SCRATCH: std::cell::RefCell<(Vec<crate::wet::Layer>, Vec<crate::wet::Layer>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+                }
+                return SCRATCH.with(|cell| {
+                    let (below, top) = &mut *cell.borrow_mut();
+                    (*self.lat.add(i)).split_top_into(*vol, *self.hide.add(i), v, self.drain, below, top);
+                    let (_, picked, got) = Latent::mix_layers(top);
+                    let (left, lat, hide) = Latent::finish_layers(below);
+                    (*vol, *self.lat.add(i), *self.hide.add(i)) = (left, lat, hide);
+                    if self.cure_now && *vol < 1e-5 && !self.dry.is_null() { (*self.dry.add(i)).cure = 0.0; }
+                    (if self.drain { fluid_of(got) } else { got }, Some(picked))
+                });
             }
             let got = if self.drain { take_from(&mut *self.hide.add(i), *vol, v) } else { *self.hide.add(i) };
             *vol -= v;

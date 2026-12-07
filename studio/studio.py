@@ -1035,10 +1035,21 @@ def image_bytes(st, i, light=None):
         return None
     for f, _, ni in st["parts"]:
         if i < ni:
-            if light:
-                return read_image(_cache[f]["lights"].get(light, {}).get(i))
-            imgs = _cache[f]["images"]
-            return read_image(imgs[i]) if i < len(imgs) else None
+            for attempt in range(2):
+                with _lock("f:" + f):
+                    if attempt:
+                        _parse(f)
+                    c = _cache.get(f)
+                    if not c:
+                        src = None
+                    elif light:
+                        src = c["lights"].get(light, {}).get(i)
+                    else:
+                        imgs = c["images"]
+                        src = imgs[i] if i < len(imgs) else None
+                im = read_image(src)
+                if im is not None or attempt:
+                    return im
         i -= ni
     return None
 

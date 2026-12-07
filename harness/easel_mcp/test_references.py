@@ -180,7 +180,7 @@ class ReferenceTests(unittest.IsolatedAsyncioTestCase):
                              (repo / "harness/easel_mcp" / filename).read_bytes())
         frontmatter = (self.studio / ".agents/agents/easel-painter.md").read_text().split("---", 2)[1]
         agent = yaml.safe_load(frontmatter)
-        self.assertEqual(agent["tools"], [])
+        self.assertEqual(agent["tools"], ["read_file"])
         self.assertTrue(agent["inheritCustomizations"])
         expected = {
             "name": "reference",

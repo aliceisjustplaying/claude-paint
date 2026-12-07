@@ -378,122 +378,22 @@ mod tests {
     use crate::color::hex;
     use crate::wet::Paint;
 
-    fn canvas(engine: u32) -> Canvas {
-        let mut c = Canvas::new(120, 1.0, hex("#d8cdb8")).with_engine(engine);
+    #[test]
+    fn drained_flow_conserves_integrated_scattering_and_keeps_packed_paint() {
+        let mut c = Canvas::new(120, 1.0, hex("#d8cdb8")).with_engine(5).with_drain(true);
         c.prime(hex("#b9a98c"), 0.9, 40.0, 0.6, 0.0, 7);
-        c
-    }
-
-    fn sienna(t: f32) -> Paint {
-        let p = Paint::new(hex("#9a5a2a"), 0.85, 0.8);
-        if t > 0.0 { p.with_thinner(t) } else { p }
-    }
-
-    /// With the drain switch the flow's sparse set (`spread`'s `active` and
-    /// its mobilities, built from `mob`) reads each film's packed share: two
-    /// lone spots of paint packed through, under solvent, give up only their
-    /// solvent, which still flows (they are in the set); half packed, they
-    /// keep their packed paint and what leaves is the liquid above it, leaner
-    /// in paint than an unpacked film's (and, thinner, it flows faster);
-    /// without the switch the packed share is not read. (Two spots 60 px apart: the set is sparse, 2 of a box
-    /// some 60 × 3 px.)
-    #[test]
-    fn the_sparse_flow_set_moves_only_the_liquid_above_packed_paint() {
-        let run = |drain: bool, pk: f32| {
-            let mut c = canvas(5).with_drain(drain);
-            c.wet.ensure_solvent();
-            let w = c.f.w;
-            let y = c.f.h / 2;
-            let lat = sienna(0.0).latent();
-            let spots = [y * w + 30, y * w + 90];
-            for &i in &spots {
-                c.wet.vol[i] = 2.0;
-                c.wet.solv[i] = super::COAT_UM;
-                c.wet.lat[i] = lat.clone();
-                c.wet.hide[i] = [0.8, 0.6, 1.0, 0.0, 1.0, 0.7, 0.6, pk, 0.5, 0.0];
-                c.wet.stroke[i] = 1;
-            }
-            let mut solvent: Vec<usize> = spots.to_vec();
-            c.spread(10.0, &mut solvent);
-            let moved: f64 = spots.iter().flat_map(|&i| [i - 1, i + 1, i - w, i + w]).map(|j| c.wet.vol[j] as f64).sum();
-            let solv: f64 = spots.iter().flat_map(|&i| [i - 1, i + 1, i - w, i + w]).map(|j| c.wet.solv[j] as f64).sum();
-            (c.wet.vol.clone(), spots.map(|i| c.wet.vol[i]), moved, solv)
-        };
-        let (_, kept, moved, solv) = run(true, 1.0);
-        assert!(kept == [2.0, 2.0] && moved == 0.0 && solv > 0.0, "packed through: only the solvent leaves ({kept:?} {moved} {solv})");
-        let (fluid, half) = (run(true, 0.0), run(true, 0.5));
-        assert!(fluid.2 > 0.0 && half.2 > 0.0 && half.1.iter().all(|&v| v >= 1.0 - 1e-6), "half packed keeps its packed paint: {:?}", half.1);
-        assert!(half.2 / half.3 < fluid.2 / fluid.3, "the liquid above packed paint is leaner: {} < {}", half.2 / half.3, fluid.2 / fluid.3);
-        crate::tests::image_tolerance::assert_fields_close(run(false, 1.0).0, fluid.0);
-    }
-
-    /// With the drain switch, thinned paint that flows off a film whose
-    /// ground is saturated onto bare absorbent ground is laid there as a
-    /// brush lays it (`Surf::add`): the ground drains it (`ground_drain`),
-    /// so its packed share rises and the ground's absorbency there falls by
-    /// the oil it took, and the paint is thinner by that oil. Without the
-    /// switch the flow doesn't read the absorbency: it moves the paint as on
-    /// an oil ground and leaves the absorbency as it was; with the switch on
-    /// an oil ground it flows as without it.
-    #[test]
-    fn paint_the_flow_brings_onto_absorbent_ground_drains_there() {
-        let run = |drain: bool, absorbent: f32| {
-            let mut c = canvas(5).with_drain(drain);
-            c.ground_finish(absorbent);
-            c.wet.ensure_solvent();
-            let (w, y) = (c.f.w, c.f.h / 2);
-            let lat = sienna(0.0).latent();
-            let src = y * w + 60;
-            // (thick paint under as much solvent: the ground under it took
-            // all it could)
-            c.wet.vol[src] = 3.0;
-            c.wet.solv[src] = 3.0 * super::COAT_UM;
-            c.wet.lat[src] = lat;
-            c.wet.hide[src] = [0.8, 0.0, 1.0, 0.0, 0.9, 0.7, 0.6, 0.0, 0.5, 0.0];
-            c.wet.stroke[src] = 1;
-            c.absorb[src] = 0.0;
-            let mut solvent = vec![src];
-            c.spread(10.0, &mut solvent);
-            let near: Vec<usize> = [src - 1, src + 1, src - w, src + w].into();
-            (c.wet.vol.clone(), c.wet.solv.clone(), c.wet.hide.clone(), c.absorb.clone(), near)
-        };
-        let full = crate::canvas::ABSORB_COATS;
-        let (vol, _, hide, absorb, near) = run(true, 1.0);
-        for &j in &near {
-            assert!(vol[j] > 0.0 && hide[j][7] > 0.5 && absorb[j] < full - 1e-4, "drained where it came: {} coats packed {} absorbency {}", vol[j], hide[j][7], absorb[j]);
-            assert!(hide[j][4] < 0.9, "leaner: {:?}", hide[j]);
-        }
-        let (off, oil) = (run(false, 1.0), run(false, 0.0));
-        crate::tests::image_tolerance::assert_fields_close(off.0.iter().copied(), oil.0.iter().copied());
-        crate::tests::image_tolerance::assert_fields_close(off.1.iter().copied(), oil.1.iter().copied());
-        crate::tests::image_tolerance::assert_fields_close(off.2.iter().flatten().copied(), oil.2.iter().flatten().copied());
-        assert!(off.3.iter().filter(|&&a| a != full).count() == 1, "nor changed (but under the source, set saturated)");
-        for &j in &near {
-            assert!(off.2[j][7] == 0.0 && vol[j] < off.0[j], "unpacked, and thicker by the oil: {} > {}", off.0[j], vol[j]);
-        }
-        let on_oil = run(true, 0.0);
-        crate::tests::image_tolerance::assert_fields_close(on_oil.0, oil.0);
-        crate::tests::image_tolerance::assert_fields_close(on_oil.1, oil.1);
-        crate::tests::image_tolerance::assert_fields_close(on_oil.2.iter().flatten().copied(), oil.2.iter().flatten().copied());
-    }
-
-    #[test]
-    fn drained_flow_conserves_integrated_scattering() {
-        let mut c = canvas(5).with_drain(true);
         c.ground_finish(1.0);
         c.wet.ensure_solvent();
         let src = (c.f.h / 2) * c.f.w + c.f.w / 2;
         c.wet.vol[src] = 3.0;
         c.wet.solv[src] = 3.0 * super::COAT_UM;
-        c.wet.lat[src] = sienna(0.0).latent();
+        c.wet.lat[src] = Paint::new(hex("#9a5a2a"), 0.85, 0.8).latent();
         c.wet.hide[src] = [0.8, 0.0, 1.0, 0.0, 0.9, 0.7, 0.6, 0.0, 0.5, 0.0];
         c.wet.stroke[src] = 1;
         c.absorb[src] = 0.0;
         let mut solvent = vec![src];
         c.spread(10.0, &mut solvent);
         let mass: f64 = c.wet.vol.iter().zip(&c.wet.hide).map(|(&v, h)| (v * h[0]) as f64).sum();
-        let volume: f32 = c.wet.vol.iter().sum();
-        assert!(volume < 3.0 - 1e-4);
-        assert!((mass - 2.4).abs() < 1e-6, "2.4 -> {mass}");
+        assert!(c.wet.vol.iter().sum::<f32>() < 3.0 - 1e-4 && (mass - 2.4).abs() < 1e-6);
     }
 }

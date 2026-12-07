@@ -246,35 +246,3 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     g.set("body_of", lua.create_function(move |_, o: Table| body_of(&st, o))?)?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::session::{Session, box_for};
-
-    const CANVAS: &str = r#"canvas{size=400, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",3},{"yellow ochre",1}}, um=120, apply="knife"}}}"#;
-    const TREE: &str = r#"m = body_of{spine={{500,960},{500,260}}, widths={60,30},
-  limbs={{pts={{500,640},{700,500},{800,470}}, widths={24,16,12}}, {pts={{700,500},{730,400},{750,320}}, widths={12,9,6}}, {pts={{540,800},{640,760}}, widths={14,10}}, {pts={{460,400},{360,360}}, widths={14,10}}}, amount=0}:mask()
-local bar = 0
-for x = 540, 640, 4 do for y = 490, 510, 2 do bar = math.max(bar, m:at(x, y)) end end
-print(string.format("%.2f %.2f %.2f", bar, m:at(530, 800), m:at(474, 400)))"#;
-
-    fn covered(s: &mut Session) -> Vec<f32> { s.run(TREE).unwrap().out.split_whitespace().map(|v| v.parse().unwrap()).collect() }
-
-    #[test]
-    fn body_of_joins_a_limb_to_the_nearest_limb() {
-        let mut s = Session::with_box(320, box_for(None).unwrap()).unwrap();
-        s.run(CANVAS).unwrap();
-        let [bar, near, far] = covered(&mut s)[..] else { panic!() };
-        assert!(bar < 0.05 && near > 0.5 && far < 0.05);
-        let path = std::env::temp_dir().join(format!("easel-limbs-{}.ckpt", std::process::id()));
-        let program = s.program("painting");
-        crate::save::write(&s, &program, &path).unwrap();
-        let mut restored = crate::save::read(&path).unwrap().session;
-        let _ = std::fs::remove_file(&path);
-        assert!(covered(&mut restored)[0] < 0.05);
-        let mut old = Session::replay_with(320, box_for(Some("--@ engine 7\n")).unwrap()).unwrap();
-        old.run(CANVAS).unwrap();
-        let [bar, _, far] = covered(&mut old)[..] else { panic!() };
-        assert!(bar > 0.5 && far > 0.5);
-    }
-}

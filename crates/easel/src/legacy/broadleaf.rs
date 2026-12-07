@@ -1,7 +1,5 @@
 //! Legacy broadleaved trees (space colonization) and field tree groups.
 
-#![allow(dead_code)]
-
 mod wood;
 pub use wood::WoodStroke;
 

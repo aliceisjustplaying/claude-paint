@@ -136,7 +136,6 @@ impl Canvas {
         self.hand_slice = slice_min.filter(|s| s.is_finite() && *s > 0.0);
         self.tally.clocked = self.tally.secs;
     }
-    pub fn hand_time(&self) -> Option<f32> { self.hand_slice }
     pub(crate) fn hand_slice_secs(&self) -> Option<f64> { self.hand_slice.map(|m| m as f64 * 60.0) }
 
     pub(crate) fn covering_slice_secs(&self, slice: Option<f64>, paints: impl IntoIterator<Item = crate::wet::Paint>, secs: &[f64]) -> Option<f64> {

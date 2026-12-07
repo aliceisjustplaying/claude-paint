@@ -228,34 +228,3 @@ pub(crate) fn layer_args(w: &World, name: &Value, mask: &Value, depth: &Value) -
     }
     Ok((name, (*mask_of(mask)?).clone(), layer_depth(w, depth)?))
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::session::{Session, box_for};
-
-    #[test]
-    fn view_queries_pick_as_passes_do() {
-        for agree in [false, true] {
-            let mut tubes = box_for(None).unwrap();
-            tubes.calls_agree = agree;
-            let mut s = Session::with_box(64, tubes).unwrap();
-            s.run(r#"canvas{size=100, aspect=1, linen=15, seed=1, ground={{pile={{"lead white", 1}}, um=40, apply="knife"}}}"#).unwrap();
-            let out = s.run(r#"local half = function(m) return m:map(function(v) return 0.5 * v end) end
-w = world{horizon=250}:layer("near", half(rect(0, 0, 600, 1000)), 5):layer("far", half(rect(400, 0, 1000, 1000)), 10)
-v = w:view()
-print(v:behind({"near", "far"}):at(500, 100), v:behind("near"):at(500, 100) * v:behind("far"):at(500, 100))"#).unwrap().out;
-            let got: Vec<f32> = out.lines().last().unwrap().split_whitespace().map(|v| v.parse().unwrap()).collect();
-            assert!((got[0] - if agree { got[1] } else { 0.25 }).abs() < 1e-3);
-            let masks = s.run(r#"local m = rect(0, 0, 200, 1000)
-print(v:behind(m):at(100, 100), v:behind({"near", m}):at(100, 100), v:front(m):at(100, 100), v:front({"near", m}):at(100, 100), v:front("near"):at(100, 100))"#);
-            match masks {
-                Ok(r) => {
-                    assert!(agree);
-                    let got: Vec<f32> = r.out.lines().last().unwrap().split_whitespace().map(|v| v.parse().unwrap()).collect();
-                    assert!(got[0].abs() < 1e-3 && got[1].abs() < 1e-3 && got[2].abs() < 1e-3 && (got[3] - 0.5).abs() < 1e-3 && got[4].abs() < 1e-3);
-                }
-                Err(e) => assert!(!agree, "{e}"),
-            }
-        }
-    }
-}

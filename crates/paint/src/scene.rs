@@ -152,7 +152,6 @@ impl World {
     pub fn ground_at(&self, x: f32, z: f32) -> f32 { self.ground.as_ref().map_or(0.0, |g| g(x, z)) }
     pub fn surface(&self, x: f32, z: f32) -> f32 { let g = self.ground_at(x, z); self.water.as_ref().map_or(g, |w| g.max(w.level)) }
     pub fn is_water(&self, x: f32, z: f32) -> bool { self.water.as_ref().is_some_and(|w| self.ground_at(x, z) < w.level) }
-    pub fn water_depth(&self, x: f32, z: f32) -> f32 { self.water.as_ref().map_or(0.0, |w| (w.level - self.ground_at(x, z)).max(0.0)) }
     pub fn ground_normal(&self, x: f32, z: f32) -> V3 {
         if self.ground.is_none() { return [0.0, 1.0, 0.0]; }
         let e = 0.05;

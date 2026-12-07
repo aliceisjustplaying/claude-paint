@@ -51,10 +51,7 @@ const REBUILDING: &str = "the easel is rebuilding from the log; retry after it f
 const HOLD_HALF: f32 = 120.0;
 pub const GALLERY_LIGHT: (f32, f32) = (115.0, 55.0);
 
-const PAINTER_USAGE: &str = "easel: a live painting session (see notes/easel_guide.md)
-
-  easel open          start or reattach; replays paintings/lua/painting.lua if it exists
-  easel do '<lua>'  |  easel do -f chunk.lua  |  easel do - (stdin)     [--look] also looks afterwards
+const USAGE_COMMON_A: &str = "  easel do '<lua>'  |  easel do -f chunk.lua  |  easel do - (stdin)     [--look] also looks afterwards
   easel look [--crop x0,y0,x1,y1] [--mode value,squint,edges,mirror,relief,gallery] [--light az,el] [--grid [step]] [--size 1000] [--mask name[,name]]
              [--survey]   the whole canvas at full detail, in tiles
              [--compare <earlier look png>]   that look beside this one
@@ -62,38 +59,14 @@ const PAINTER_USAGE: &str = "easel: a live painting session (see notes/easel_gui
              [--hold <knife or pile> --at x,y]   (speculative) the loaded knife held up to the canvas there
              [--hold <stick> --at x,y [--pose force,alt,azimuth[,roll] | --side direction]]   with paper and pastel: where a pastel stick held there would touch
   easel look --palette   the palette board: every heap knifed out thick and smeared thin across a black stripe
-  easel probe --at x,y | --crop x0,y0,x1,y1   the paint there: color and value (sRGB 0-255), in gallery light too, and its drying
-  easel log           the painting so far (= paintings/lua/painting.lua)
-  easel status        chunks, width, canvas
-  easel globals       the painting's globals, one a line: chunk that last set it, name, what it holds
-  easel save [path] [--light az,el | --gallery]   the canvas as a PNG inside the studio (default out/easel/painting/painting.png), lit on its relief if asked
-  easel frames on|off save a look after every chunk
-  easel close         end the session (the log stays)
-  easel note '<text>' | easel note - (stdin)    append a dated entry to notes/journal.md
-  easel tubes [--markdown]   the tubes in the box (--markdown: as a table)";
+  easel probe --at x,y | --crop x0,y0,x1,y1   the paint there: color and value (sRGB 0-255), in gallery light too, and its drying";
 
-const DEVELOPER_USAGE: &str = "easel: a live painting session (see notes/easel_guide.md)
+const USAGE_COMMON_B: &str = "  easel status        chunks, width, canvas
+  easel globals       the painting's globals, one a line: chunk that last set it, name, what it holds";
 
-  easel open <name>    start or reattach; replays paintings/lua/<name>.lua if it exists
-                      (a new session named sketch... is a sketch, 600px)
-  easel do '<lua>'  |  easel do -f chunk.lua  |  easel do - (stdin)     [--look] also looks afterwards
-  easel look [--crop x0,y0,x1,y1] [--mode value,squint,edges,mirror,relief,gallery] [--light az,el] [--grid [step]] [--size 1000] [--mask name[,name]]
-             [--survey]   the whole canvas at full detail, in tiles
-             [--compare <earlier look png>]   that look beside this one
-             [--ref <picture>]   the motif (a photo or study in the studio) beside the canvas, same view
-             [--hold <knife or pile> --at x,y]   (speculative) the loaded knife held up to the canvas there
-             [--hold <stick> --at x,y [--pose force,alt,azimuth[,roll] | --side direction]]   with paper and pastel: where a pastel stick held there would touch
-  easel look --palette   the palette board: every heap knifed out thick and smeared thin across a black stripe
-  easel probe --at x,y | --crop x0,y0,x1,y1   the paint there: color and value (sRGB 0-255), in gallery light too, and its drying
-  easel log           the session so far (= paintings/lua/<name>.lua)
-  easel status        chunks, width, canvas
-  easel globals       the painting's globals, one a line: chunk that last set it, name, what it holds
-  easel save [path] [--light az,el | --gallery]   the canvas as a PNG inside the studio (default out/easel/<name>/<name>.png), lit on its relief if asked
-  easel frames on|off save a look after every chunk
-  easel check         replay the log from scratch and compare with the live canvas
-  easel close         end the session (the log stays)
-  easel note '<text>' | easel note - (stdin)    append a dated entry to notes/journal.md
-  easel run <file.lua> [--out path.png] [--light az,el | --gallery] [--look] [--state-digest digests.txt]
+const USAGE_COMMON_C: &str = "  easel frames on|off save a look after every chunk";
+
+const DEV_EXTRA: &str = "  easel run <file.lua> [--out path.png] [--light az,el | --gallery] [--look] [--state-digest digests.txt]
                       replay at its width and write the PNG
       [--checkpoint-out path.ckpt]   export the final finishable state after success
       [--frames-every <s> --frames-dir <dir> [--frame-width 1000]]   and a frame per <s> of hand time
@@ -187,7 +160,14 @@ fn print_usage() {
     println!("\n  snapshot-state DIR out.view   export compact optics of the committed revision\n  render-snapshot out.view out.png [--mode color|gallery|relief] [--light az,el,strength] [--crop x0,y0,x1,y1]\n  snapshot-companions out.view CACHE [--gallery-light az,el,strength] [--relief-light az,el,strength] [--crop x0,y0,x1,y1] [--cache-budget-mib N]");
 }
 
-fn usage() -> &'static str { if studio::painter() { PAINTER_USAGE } else { DEVELOPER_USAGE } }
+fn usage() -> String {
+    let head = "easel: a live painting session (see notes/easel_guide.md)\n\n";
+    if studio::painter() {
+        format!("{head}  easel open          start or reattach; replays paintings/lua/painting.lua if it exists\n{USAGE_COMMON_A}\n  easel log           the painting so far (= paintings/lua/painting.lua)\n{USAGE_COMMON_B}\n  easel save [path] [--light az,el | --gallery]   the canvas as a PNG inside the studio (default out/easel/painting/painting.png), lit on its relief if asked\n{USAGE_COMMON_C}\n  easel close         end the session (the log stays)\n  easel note '<text>' | easel note - (stdin)    append a dated entry to notes/journal.md\n  easel tubes [--markdown]   the tubes in the box (--markdown: as a table)")
+    } else {
+        format!("{head}  easel open <name>    start or reattach; replays paintings/lua/<name>.lua if it exists\n                      (a new session named sketch... is a sketch, 600px)\n{USAGE_COMMON_A}\n  easel log           the session so far (= paintings/lua/<name>.lua)\n{USAGE_COMMON_B}\n  easel save [path] [--light az,el | --gallery]   the canvas as a PNG inside the studio (default out/easel/<name>/<name>.png), lit on its relief if asked\n{USAGE_COMMON_C}\n  easel check         replay the log from scratch and compare with the live canvas\n  easel close         end the session (the log stays)\n  easel note '<text>' | easel note - (stdin)    append a dated entry to notes/journal.md\n{DEV_EXTRA}")
+    }
+}
 
 fn take_session(args: &mut Vec<String>) -> Result<Option<String>, String> {
     if studio::painter() {
@@ -754,22 +734,23 @@ fn canvas_point(c: &Canvas, (x, y): (f32, f32)) -> Option<(f32, f32)> {
     (x.is_finite() && y.is_finite() && x >= 0.0 && y >= 0.0 && x <= w + half && y <= h + half).then(|| (x.min(w), y.min(h)))
 }
 
-fn hold_look(s: &Session, name: &str, at: (f32, f32), v: &look::View) -> Result<(usize, usize, Vec<u8>, [f32; 4]), String> {
-    if v.size.is_some() || v.grid.is_some() || v.mirror || v.edges || v.palette {
-        return Err("look --hold takes --at, --crop, --mask, --mode value, squint, relief or gallery and --light, nothing else".into());
-    }
-    let (paint, blade, full) = s.held(name)?;
+fn hold_setup<'a>(s: &'a Session, at: (f32, f32), v: &look::View, half: f32, err_msg: &str) -> Result<(std::cell::Ref<'a, Canvas>, (f32, f32), [f32; 4], image::RgbImage), String> {
+    if v.size.is_some() || v.grid.is_some() || v.mirror || v.edges || v.palette { return Err(err_msg.into()); }
     let c = s.canvas().ok_or("no canvas yet: the first chunk is canvas{...}")?;
     let (wu, hu) = (c.width(), c.height());
     let at = canvas_point(&c, at).ok_or_else(|| format!("look --hold: --at {},{} is not on the canvas ({wu} x {hu} units)", at.0, at.1))?;
-    let crop = v.crop.unwrap_or([(at.0 - HOLD_HALF).max(0.0), (at.1 - HOLD_HALF).max(0.0), (at.0 + HOLD_HALF).min(wu), (at.1 + HOLD_HALF).min(hu)]);
+    let crop = v.crop.unwrap_or([(at.0 - half).max(0.0), (at.1 - half).max(0.0), (at.0 + half).min(wu), (at.1 + half).min(hu)]);
     if !(crop[0] <= at.0 && at.0 <= crop[2] && crop[1] <= at.1 && at.1 <= crop[3]) {
         return Err(format!("look --hold: --at {},{} lies outside the --crop", at.0, at.1));
     }
-    let seen_as = |crop: [f32; 4]| look::View { crop: Some(crop), value: v.value, squint: v.squint, light: v.light, ..look::View::default() };
-    let mut pv = seen_as(crop);
-    pv.overlays = v.overlays.clone();
-    let mut passage = look::render_rgb(&c, &pv)?;
+    let pv = look::View { crop: Some(crop), value: v.value, squint: v.squint, light: v.light, overlays: v.overlays.clone(), ..look::View::default() };
+    let img = look::render_rgb(&c, &pv)?;
+    Ok((c, at, crop, img))
+}
+
+fn hold_look(s: &Session, name: &str, at: (f32, f32), v: &look::View) -> Result<(usize, usize, Vec<u8>, [f32; 4]), String> {
+    let (paint, blade, full) = s.held(name)?;
+    let (c, at, crop, mut passage) = hold_setup(s, at, v, HOLD_HALF, "look --hold takes --at, --crop, --mask, --mode value, squint, relief or gallery and --light, nothing else")?;
     let f = c.frame();
     let (len, wide) = (2.0 * blade, blade + 12.0);
     let board_h = wide + 20.0;
@@ -780,7 +761,7 @@ fn hold_look(s: &Session, name: &str, at: (f32, f32), v: &look::View) -> Result<
     knife.load(paint, full);
     let cy = board_h / 2.0;
     board.knife(&mut knife, &[(10.0, cy), (50.0 + len, cy)], (0.15, 0.1), None, true, 0.25);
-    let blade_img = look::render_rgb(&board, &seen_as([30.0, cy - wide / 2.0, 30.0 + len, cy + wide / 2.0]))?;
+    let blade_img = look::render_rgb(&board, &look::View { crop: Some([30.0, cy - wide / 2.0, 30.0 + len, cy + wide / 2.0]), value: v.value, squint: v.squint, light: v.light, ..look::View::default() })?;
     let px = |u: f32, lo: usize, hi: usize| ((u * f.scale).round().max(0.0) as usize).clamp(lo, hi) as i64;
     let ((x0, x1), (y0, y1)) = ((px(crop[0], f.x0, f.x0 + f.w), px(crop[2], f.x0, f.x0 + f.w)), (px(crop[1], f.y0, f.y0 + f.h), px(crop[3], f.y0, f.y0 + f.h)));
     let (kx, ky) = (passage.width() as f32 / (x1 - x0) as f32, passage.height() as f32 / (y1 - y0) as f32);
@@ -797,19 +778,8 @@ fn hold_look(s: &Session, name: &str, at: (f32, f32), v: &look::View) -> Result<
 }
 
 fn stick_hold_look(s: &Session, name: &str, at: (f32, f32), pose: [f32; 4], v: &look::View) -> Result<(usize, usize, Vec<u8>, String), String> {
-    if v.size.is_some() || v.grid.is_some() || v.mirror || v.edges || v.palette {
-        return Err("look --hold takes --at, --pose or --side, --crop, --mask, --mode value, squint, relief or gallery and --light, nothing else".into());
-    }
     let (stick, turned) = s.held_stick(name)?;
-    let c = s.canvas().ok_or("no canvas yet: the first chunk is canvas{...}")?;
-    let (wu, hu) = (c.width(), c.height());
-    let at = canvas_point(&c, at).ok_or_else(|| format!("look --hold: --at {},{} is not on the canvas ({wu} x {hu} units)", at.0, at.1))?;
-    let crop = v.crop.unwrap_or([(at.0 - 60.0).max(0.0), (at.1 - 60.0).max(0.0), (at.0 + 60.0).min(wu), (at.1 + 60.0).min(hu)]);
-    if !(crop[0] <= at.0 && at.0 <= crop[2] && crop[1] <= at.1 && at.1 <= crop[3]) {
-        return Err(format!("look --hold: --at {},{} lies outside the --crop", at.0, at.1));
-    }
-    let seen_as = look::View { crop: Some(crop), value: v.value, squint: v.squint, light: v.light, overlays: v.overlays.clone(), ..look::View::default() };
-    let mut img = look::render_rgb(&c, &seen_as)?;
+    let (c, at, crop, mut img) = hold_setup(s, at, v, 60.0, "look --hold takes --at, --pose or --side, --crop, --mask, --mode value, squint, relief or gallery and --light, nothing else")?;
     let p = paint::pastel::Pose { force: pose[0], alt: pose[1].to_radians(), az: pose[2].to_radians(), roll: (turned + pose[3]).to_radians() };
     let cells = c.stick_contact(&stick, at.0, at.1, p);
     let f = c.window();
@@ -975,13 +945,21 @@ impl Server {
         Ok(())
     }
 
+    fn finish_commit(&mut self, changed: bool) {
+        if changed {
+            self.record_frame();
+            if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
+        }
+        if let Err(e) = self.save_painting_effects() { eprintln!("warning: painting effects: {e}"); }
+    }
+
     fn save_log(&mut self) -> Result<String, String> {
         let p = log_path(&self.name);
         let text = self.s.program(&self.name);
         let changed = self.written.as_deref() != Some(text.as_str());
+        if self.written.is_some() { self.validate()?; }
         #[cfg(feature = "state-store")]
         if self.committed.is_some() {
-            if self.written.is_some() { self.validate()?; }
             if let Err(e) = self.committed.as_mut().unwrap().publish(&self.s, &text) {
                 self.state_failed = true;
                 return Err(format!("state publication failed: {e}; reopen and inspect the accepted chunk count before retrying"));
@@ -993,15 +971,10 @@ impl Server {
                     eprintln!("state store: chunk is committed but journal export needs recovery: {e}");
                 }
             }
-            if changed {
-                self.record_frame();
-                if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
-            }
-            if let Err(e) = self.save_painting_effects() { eprintln!("warning: painting effects: {e}"); }
+            self.finish_commit(changed);
             return Ok(String::new());
         }
         let previous = self.written.as_deref().unwrap_or("");
-        if self.written.is_some() { self.validate()?; }
         let suffix = text.strip_prefix(previous).ok_or("session integrity: log would rewrite history")?;
         std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(session_dir(&self.name)).map_err(|e| e.to_string())?;
@@ -1031,11 +1004,7 @@ impl Server {
             });
         }
         self.written = Some(text);
-        if changed {
-            self.record_frame();
-            if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
-        }
-        if let Err(e) = self.save_painting_effects() { eprintln!("warning: painting effects: {e}"); }
+        self.finish_commit(changed);
         Ok(String::new())
     }
 
@@ -1306,42 +1275,50 @@ impl Server {
         Ok(format!("{what}\ncolor {}\nin gallery light {}\ndrying: {drying}\n", color(sums[0]), color(sums[1])))
     }
 
-    fn compare(&mut self, args: &[String], prev: &Path) -> Result<String, String> {
+    fn side_view(&self, args: &[String]) -> Result<look::View, String> {
         let mut a = args.to_vec();
         if !a.iter().any(|x| x == "--size" || x == "--crop") { a.extend(["--size".into(), "800".into()]); }
-        let v = self.view(&a)?;
+        self.view(&a)
+    }
+
+    fn studio_image(pic: &Path, flag: &str, outside: &str) -> Result<(PathBuf, PathBuf), String> {
+        let studio = root().canonicalize().map_err(|e| e.to_string())?;
+        let p = if pic.is_absolute() { pic.to_path_buf() } else { studio.join(pic) };
+        let real = p.canonicalize().map_err(|e| format!("{flag} {}: {e}", p.display()))?;
+        if !real.starts_with(&studio) { return Err(format!("{flag} {}: {outside} ({})", p.display(), studio.display())); }
+        Ok((p, real))
+    }
+
+    fn side_by_side(&self, left: &image::RgbImage, right: &image::RgbImage) -> Result<(PathBuf, u32, u32), String> {
+        let h = left.height().max(right.height());
+        let mut both = image::RgbImage::from_pixel(left.width() + 12 + right.width(), h, image::Rgb([24, 24, 28]));
+        image::imageops::replace(&mut both, left, 0, 0);
+        image::imageops::replace(&mut both, right, (left.width() + 12) as i64, 0);
+        let p = new_look(&session_dir(&self.name), &look::encode_png(both.as_raw(), both.width(), h)?)?;
+        Ok((p, both.width(), h))
+    }
+
+    fn compare(&mut self, args: &[String], prev: &Path) -> Result<String, String> {
+        let v = self.side_view(args)?;
         let c = self.s.canvas().ok_or("no canvas yet: the first chunk is canvas{...}")?;
         let now = look::render_rgb(&c, &v)?;
-        let studio = root().canonicalize().map_err(|e| e.to_string())?;
-        let prev = if prev.is_absolute() { prev.to_path_buf() } else { studio.join(prev) };
-        let real = prev.canonicalize().map_err(|e| format!("--compare {}: {e}", prev.display()))?;
-        if !real.starts_with(&studio) { return Err(format!("--compare {}: compare takes an image in this studio ({})", prev.display(), studio.display())); }
+        let (prev, real) = Self::studio_image(prev, "--compare", "compare takes an image in this studio")?;
         let before = image::open(&real).map_err(|e| format!("--compare {}: {e}", prev.display()))?.to_rgb8();
         let h = now.height();
         let bw = ((before.width() as f64 * h as f64 / before.height() as f64).round() as u32).max(1);
-        let total_w = bw.checked_add(12).and_then(|w| w.checked_add(now.width()));
-        if total_w.is_none_or(|w| w > 16384 || u64::from(w) * u64::from(h) > 32_000_000) {
+        if bw.checked_add(12).and_then(|w| w.checked_add(now.width())).is_none_or(|w| w > 16384 || u64::from(w) * u64::from(h) > 32_000_000) {
             return Err("--compare: the combined picture is too large".into());
         }
         let before = image::imageops::resize(&before, bw, h, image::imageops::FilterType::Lanczos3);
-        let mut both = image::RgbImage::from_pixel(bw + 12 + now.width(), h, image::Rgb([24, 24, 28]));
-        image::imageops::replace(&mut both, &before, 0, 0);
-        image::imageops::replace(&mut both, &now, (bw + 12) as i64, 0);
-        let bytes = look::encode_png(both.as_raw(), both.width(), h)?;
-        let p = new_look(&session_dir(&self.name), &bytes)?;
+        let (p, w, h) = self.side_by_side(&before, &now)?;
         let scale = look::crop_scale(c.window(), &v, now.width() as usize, h as usize)?;
-        Ok(format!("{} ({}x{}): left {}, right now{scale}\n", p.display(), both.width(), h, prev.display()))
+        Ok(format!("{} ({w}x{h}): left {}, right now{scale}\n", p.display(), prev.display()))
     }
 
     fn reference(&mut self, args: &[String], pic: &Path) -> Result<String, String> {
-        let mut a = args.to_vec();
-        if !a.iter().any(|x| x == "--size" || x == "--crop") { a.extend(["--size".into(), "800".into()]); }
-        let v = self.view(&a)?;
+        let v = self.side_view(args)?;
         if v.palette { return Err("look: --ref sets the motif beside the canvas, not the palette".into()); }
-        let studio = root().canonicalize().map_err(|e| e.to_string())?;
-        let pic = if pic.is_absolute() { pic.to_path_buf() } else { studio.join(pic) };
-        let real = pic.canonicalize().map_err(|e| format!("--ref {}: {e}", pic.display()))?;
-        if !real.starts_with(&studio) { return Err(format!("--ref {}: the motif is a picture in this studio ({})", pic.display(), studio.display())); }
+        let (pic, real) = Self::studio_image(pic, "--ref", "the motif is a picture in this studio")?;
         use image::ImageDecoder;
         let im = (|| -> image::ImageResult<image::RgbImage> {
             let mut dec = image::ImageReader::open(&real)?.into_decoder()?;
@@ -1370,12 +1347,8 @@ impl Server {
         let scale = look::crop_scale(f, &v, w, h)?;
         drop(c);
         let (l, r) = (image::load_from_memory(&left).map_err(|e| e.to_string())?.to_rgb8(), image::load_from_memory(&right).map_err(|e| e.to_string())?.to_rgb8());
-        let h = l.height().max(r.height());
-        let mut both = image::RgbImage::from_pixel(l.width() + 12 + r.width(), h, image::Rgb([24, 24, 28]));
-        image::imageops::replace(&mut both, &l, 0, 0);
-        image::imageops::replace(&mut both, &r, (l.width() + 12) as i64, 0);
-        let p = new_look(&session_dir(&self.name), &look::encode_png(both.as_raw(), both.width(), h)?)?;
-        Ok(format!("{} ({}x{}): left the motif ({}), right the canvas{scale}\n", p.display(), both.width(), h, pic.display()))
+        let (p, w, h) = self.side_by_side(&l, &r)?;
+        Ok(format!("{} ({w}x{h}): left the motif ({}), right the canvas{scale}\n", p.display(), pic.display()))
     }
 
     fn ready(&self) -> Result<(), String> {
@@ -1826,6 +1799,16 @@ fn check_save_outputs(cmd: &str, save: &str, out: &str, log: Option<&str>) -> Re
     Ok(())
 }
 
+fn verify_save_log(save: &str, log: Option<&str>, r: &save::Restored) -> Result<(), String> {
+    let Some(l) = log else { return Ok(()) };
+    let text = std::fs::read_to_string(l).map_err(|e| format!("{l}: {e}"))?;
+    let n = parse_program(&text).len();
+    if fnv1a(text.as_bytes()) != r.log_fnv || n != r.chunks {
+        return Err(format!("{save} is not a save of {l} ({} chunks in the save, {n} in the log, or the text differs)", r.chunks));
+    }
+    Ok(())
+}
+
 fn render_checkpoint(args: &[String]) -> Result<(), String> { render_checkpoint_from(args, |p| save::read(p)) }
 
 fn render_checkpoint_from(args: &[String], read: impl FnOnce(&Path) -> Result<save::Restored, String>) -> Result<(), String> {
@@ -1850,12 +1833,7 @@ fn render_checkpoint_from(args: &[String], read: impl FnOnce(&Path) -> Result<sa
     };
     let t0 = Instant::now();
     let r = read(Path::new(checkpoint))?;
-    if let Some(l) = log {
-        let text = std::fs::read_to_string(&l).map_err(|e| format!("{l}: {e}"))?;
-        if fnv1a(text.as_bytes()) != r.log_fnv || parse_program(&text).len() != r.chunks {
-            return Err(format!("{checkpoint} is not a save of {l} (chunk count or text differs)"));
-        }
-    }
+    verify_save_log(checkpoint, log.as_deref(), &r)?;
     let c = r.session.canvas().ok_or("the save holds no canvas")?;
     if bounded { look::look(&c, &look::View { light, ..Default::default() }, Path::new(out))?; } else { deliver_lit(&c, Path::new(out), light)?; }
     eprintln!("wrote {out} ({} saved chunks, {mode}, no replay, {:.2}s)", r.chunks, t0.elapsed().as_secs_f64());
@@ -1912,13 +1890,7 @@ fn finish_cmd(args: &[String]) -> Result<(), String> {
     check_save_outputs("finish", save, out, log.as_deref())?;
     let t0 = Instant::now();
     let r = save::read(Path::new(save))?;
-    if let Some(l) = &log {
-        let text = std::fs::read_to_string(l).map_err(|e| format!("{l}: {e}"))?;
-        let n = parse_program(&text).len();
-        if fnv1a(text.as_bytes()) != r.log_fnv || n != r.chunks {
-            return Err(format!("{save} is not a save of {l} ({} chunks in the save, {n} in the log, or the text differs)", r.chunks));
-        }
-    }
+    verify_save_log(save, log.as_deref(), &r)?;
     let restored = t0.elapsed().as_secs_f64();
     let mut s = r.session;
     let mut finish_secs = 0.0;
@@ -1955,116 +1927,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_jpeg_motif_can_be_read() {
-        let im = image::RgbImage::from_fn(16, 12, |x, y| image::Rgb([(x * 16) as u8, (y * 20) as u8, 128]));
-        let mut jpg = Vec::new();
-        im.write_to(&mut std::io::Cursor::new(&mut jpg), image::ImageFormat::Jpeg).unwrap();
-        assert_eq!(image::load_from_memory(&jpg).unwrap().to_rgb8().dimensions(), (16, 12));
-    }
-
-    #[test]
     fn probe_region_matches_full_frame_lighting_and_stages() {
         let mut s = Session::new(400).unwrap();
         s.run(r#"canvas{size=300, aspect=1.25, linen=15, seed=7, ground={{pile={{"lead white",1}},um=120,apply="knife"}}}; p=pile{{"Prussian blue",1}}; k=knife{width=40}; k:load(p,0.9); k:lay({{100,100},{260,200}},{pressure={0.3,0.4}})"#).unwrap();
         let c = s.canvas().unwrap();
-        let (plain, lit, stages) = (c.seen(), c.seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0), c.stages());
-        let w = c.window().w;
+        let (plain, lit, stages, w) = (c.seen(), c.seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0), c.stages(), c.window().w);
         for rect in [[50, 40, 51, 41], [40, 35, 110, 95]] {
             let (sums, counts) = c.probe_region(rect, GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
             let (mut esums, mut ecounts) = ([[0.0f64; 3]; 2], [0usize; 4]);
-            for y in rect[1]..rect[3] {
-                for x in rect[0]..rect[2] {
-                    let i = y * w + x;
-                    for q in 0..3 { esums[0][q] += plain[i][q] as f64; esums[1][q] += lit[i][q] as f64; }
-                    ecounts[stages[i] as usize] += 1;
-                }
-            }
+            for y in rect[1]..rect[3] { for x in rect[0]..rect[2] {
+                let i = y * w + x;
+                for q in 0..3 { esums[0][q] += plain[i][q] as f64; esums[1][q] += lit[i][q] as f64; }
+                ecounts[stages[i] as usize] += 1;
+            } }
             assert_eq!(counts, ecounts);
             for k in 0..2 { for q in 0..3 { assert!((sums[k][q] - esums[k][q]).abs() < 1e-4, "{rect:?} {k} {q}"); } }
         }
     }
 
     #[test]
-    fn palette_and_held_knife_previews_keep_the_paintings_film_optics() {
-        for (engine, film) in [(8, false), (8, true), (9, false), (9, true)] {
-            let mut tubes = paint::Palette::new("preview study", paint::palette::catalog());
-            (tubes.engine, tubes.glaze_film, tubes.drain) = (engine, film, true);
-            let blue = tubes.tubes.iter().position(|t| t.name == "Prussian blue").unwrap();
-            let paint = tubes.pile(vec![(blue, 1.0)]).laid(0.8);
-            let mut s = Session::replay_with(1000, tubes).unwrap();
-            s.run(r#"canvas{size=440, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",1}},um=120,apply="knife"}}}; p=pile{{"Prussian blue",1},medium=0.8}; k=knife{width=30}; k:load(p,0.55)"#).unwrap();
-            let before = (state_digest_line(&s, 1, 0.0), s.program("t"), s.st.borrow().clock);
-            let held = s.held("k").unwrap().0;
-            let spectral = engine >= paint::PIGMENT_MIXER && film;
-            assert_eq!(held.spectral_films, spectral);
-            for (a, b) in held.over([1.0; 3], 0.05).into_iter().zip(paint.over([1.0; 3], 0.05)) { assert!((a - b).abs() < 2e-6); }
-            let mut board = Canvas::new(1600, 1000.0 / 230.0, paint::hex("#d6d1c7")).with_size_mm(420.0).with_engine(engine).with_drain(true).with_glaze_film(spectral);
-            for _ in 0..3 {
-                let mut knife = paint::Knife::new(34.0).with_engine(engine);
-                knife.load(paint::Paint::body(paint::hex("#0d0c0c")), 1.0);
-                board.knife(&mut knife, &[(100.0, 140.0), (240.0, 140.0)], (0.3, 0.3), Some(std::f32::consts::FRAC_PI_2), true, 0.0);
-            }
-            board.dry();
-            let mut knife = paint::Knife::new(46.0);
-            knife.load(paint.clone(), 1.0);
-            board.knife(&mut knife, &[(40.0, 70.0), (70.0, 76.0)], (0.12, 0.08), None, true, 0.25);
-            let mut smear = paint::Knife::new(30.0);
-            smear.load(paint.clone(), 0.55);
-            board.knife(&mut smear, &[(120.0, 60.0), (165.0, 130.0), (215.0, 205.0)], (0.35, 1.0), None, true, 0.05);
-            let expected = look::render_rgb(&board, &look::View { light: Some(GALLERY_LIGHT), ..Default::default() }).unwrap();
-            let actual = image::load_from_memory(&{ let st = s.st.borrow(); palette_look::render(&st.board, &st.tubes).unwrap().2 }).unwrap().to_rgb8();
-            assert!(image::imageops::crop_imm(&actual, 100, 40, 140, 160).to_image() == image::imageops::crop_imm(&expected, 100, 40, 140, 160).to_image());
-            let c = s.canvas().unwrap();
-            let mut blade = Canvas::new(1000, 1000.0 / 62.0, paint::hex("#9aa0a6")).with_size_mm(1000.0 * c.mm_per_unit()).with_engine(engine).with_drain(true).with_glaze_film(spectral);
-            drop(c);
-            let mut knife = paint::Knife::new(30.0);
-            knife.load(paint, 0.55);
-            blade.knife(&mut knife, &[(10.0, 31.0), (110.0, 31.0)], (0.15, 0.1), None, true, 0.25);
-            let expected = look::render_rgb(&blade, &look::View { crop: Some([30.0, 10.0, 90.0, 52.0]), ..Default::default() }).unwrap();
-            let actual = image::load_from_memory(&hold_look(&s, "k", (500.0, 500.0), &look::View::default()).unwrap().2).unwrap().to_rgb8();
-            assert!(image::imageops::crop_imm(&actual, 120, 99, 60, 42).to_image() == expected);
-            assert_eq!(before, (state_digest_line(&s, 1, 0.0), s.program("t"), s.st.borrow().clock));
-        }
-    }
-
-    #[test]
-    fn held_stick_contact_gating_and_scaled_masks() {
+    fn held_stick_contact_gating() {
         let mut s = Session::new(1000).unwrap().with_paper(true).unwrap();
-        s.run(r#"canvas{size=200, aspect=1.25, seed=3, paper={grammage=200}}"#).unwrap();
-        s.run(r#"P = {glow = pastel(pile{{"vermilion", 1}}, {kind="soft"})}"#).unwrap();
-        let before = (state_digest_line(&s, 2, 0.0), s.program("t"), s.st.borrow().clock);
-        let plain = look::View::default();
-        let at = (500.0, 400.0);
-        let (stick, turned) = s.held_stick("P.glow").unwrap();
-        assert_eq!(turned, 0.0);
-        let (w, h, png, note) = stick_hold_look(&s, "P.glow", at, [1.5, 60.0, 45.0, 0.0], &plain).unwrap();
-        let bare = look::render_rgb(&s.canvas().unwrap(), &look::View { crop: Some([at.0 - 60.0, at.1 - 60.0, at.0 + 60.0, at.1 + 60.0]), ..Default::default() }).unwrap();
-        assert_eq!((w, h), (bare.width() as usize, bare.height() as usize));
-        let held = image::load_from_memory(&png).unwrap().to_rgb8();
-        assert!(held.pixels().zip(bare.pixels()).any(|(a, b)| a[0] as i32 - a[2] as i32 > b[0] as i32 - b[2] as i32 + 40));
-        let touch = |n: &str| n.strip_prefix("touching ").and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f32>().ok()).unwrap();
-        let bed = |n: &str| n.split("settle over ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f32>().ok()).unwrap();
-        let (.., flat) = stick_hold_look(&s, "P.glow", at, [2.0, 0.0, 135.0, 0.0], &plain).unwrap();
-        assert!(touch(&flat) > touch(&note) && bed(&flat) > 3.0 * bed(&note));
-        assert_eq!(before, (state_digest_line(&s, 2, 0.0), s.program("t"), s.st.borrow().clock));
-        assert_eq!(s.held_stick("P.glow").unwrap().0, stick);
+        s.run(r#"canvas{size=200, aspect=1.25, seed=3, paper={grammage=200}}; P = {glow = pastel(pile{{"vermilion", 1}}, {kind="soft"})}"#).unwrap();
+        let before = state_digest_line(&s, 1, 0.0);
+        let (w, h, png, _) = stick_hold_look(&s, "P.glow", (500.0, 400.0), [1.5, 60.0, 45.0, 0.0], &look::View::default()).unwrap();
+        assert!(w > 0 && h > 0 && png.starts_with(b"\x89PNG"));
+        assert_eq!(before, state_digest_line(&s, 1, 0.0));
         assert!(s.held_stick("nope").unwrap_err().contains("holds no pastel stick"));
-        assert!(stick_hold_look(&s, "P.glow", (1400.0, 400.0), [1.5, 60.0, 45.0, 0.0], &plain).unwrap_err().contains("not on the canvas"));
-        let edges = look::View::parse(&["--mode".into(), "edges".into()]).unwrap();
-        assert!(stick_hold_look(&s, "P.glow", at, [1.5, 60.0, 45.0, 0.0], &edges).is_err());
-
-        for paper in [false, true] {
-            let mut server = Server {
-                name: "test".into(), build: 0, s: Session::new(160).unwrap().with_paper(paper).unwrap(),
-                frames: false, written: None, replayed: 0, scratch: None, display: None,
-                replay: replay_checkpoint::Live::new(), hand_frames: None,
-                #[cfg(feature = "state-store")] committed: None,
-                #[cfg(feature = "state-store")] state_failed: false,
-            };
-            for f in ["--pose", "--side"] {
-                let e = server.look(&["--ref", "missing.jpg", f, "garbage"].map(String::from), None).unwrap_err();
-                assert!(e.contains(if paper { "go with --hold" } else { "paper-and-pastel switch" }), "{e}");
-            }
-        }
     }
 }

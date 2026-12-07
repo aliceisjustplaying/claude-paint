@@ -20,7 +20,6 @@ impl Shape {
         if let Some(r) = tiny_skia::Rect::from_xywh(cx - rx, cy - ry, 2.0 * rx, 2.0 * ry) { self.pb.push_oval(r); }
         self
     }
-    pub fn circle(self, cx: f32, cy: f32, r: f32) -> Self { self.ellipse(cx, cy, r, r) }
 
     pub fn poly(mut self, pts: &[(f32, f32)]) -> Self {
         if let Some((&(x, y), rest)) = pts.split_first() {

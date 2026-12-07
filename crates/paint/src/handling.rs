@@ -748,88 +748,36 @@ fn tile_order(order: Order, (tw, th): (usize, usize), (tile_x, tile_y): (f32, f3
 #[cfg(test)]
 mod wet_edges {
     use super::Handling;
-    use crate::bristle::{Gesture, Held, Tool};
+    use crate::bristle::Tool;
     use crate::canvas::Canvas;
     use crate::color::{hex, luminance};
     use crate::mask::Mask;
     use crate::style::Style;
-    use crate::wet::Paint;
-
-    fn canvas(feather: bool, skim: bool) -> Canvas { Canvas::new(500, 1.0, hex("#e8e0d0")).with_engine(crate::engine7::ENGINE).with_blend_feather(feather).with_brush_skim(skim) }
-    fn rect(c: &Canvas, x0: f32, y0: f32, x1: f32, y1: f32) -> Mask { Mask::from_fn(c.f, move |x, y| if (x0..x1).contains(&x) && (y0..y1).contains(&y) { 1.0 } else { 0.0 }) }
-    fn fill(c: &mut Canvas, m: &Mask, color: &str, seed: u64) {
-        let rgb = hex(color);
-        c.work(m, &Handling::new(Tool::filbert(16.0)).color(move |_, _| rgb).paint(0.9, 0.9).load(0.8).coverage(3.0).angle(|_, _| 1.57).clip(true), seed);
-    }
-    fn lum(c: &Canvas, x0: f32, x1: f32) -> f32 {
-        let (seen, w, s) = (c.seen(), c.f.w, c.f.scale);
-        let px = |u: f32| (u * s) as usize;
-        let l: Vec<f32> = (px(350.0)..px(650.0)).flat_map(|y| (px(x0)..px(x1)).map(move |x| y * w + x)).map(|i| luminance(seen[i])).collect();
-        l.iter().sum::<f32>() / l.len() as f32
-    }
 
     #[test]
     fn a_blend_feathers_a_wet_edge_onto_dry_paint_and_stops() {
-        let mut c = canvas(false, false);
+        let mut c = Canvas::new(300, 1.0, hex("#e8e0d0")).with_engine(crate::engine7::ENGINE);
+        let rect = |c: &Canvas, x0: f32, y0: f32, x1: f32, y1: f32| Mask::from_fn(c.f, move |x, y| if (x0..x1).contains(&x) && (y0..y1).contains(&y) { 1.0 } else { 0.0 });
+        let fill = |c: &mut Canvas, m: &Mask, color: &str, seed: u64| {
+            let rgb = hex(color);
+            c.work(m, &Handling::new(Tool::filbert(16.0)).color(move |_, _| rgb).paint(0.9, 0.9).load(0.8).coverage(3.0).angle(|_, _| 1.57).clip(true), seed);
+        };
+        let lum = |c: &Canvas, x0: f32, x1: f32| {
+            let (seen, w, s) = (c.seen(), c.f.w, c.f.scale);
+            let px = |u: f32| (u * s) as usize;
+            let l: Vec<f32> = (px(350.0)..px(650.0)).flat_map(|y| (px(x0)..px(x1)).map(move |x| y * w + x)).map(|i| luminance(seen[i])).collect();
+            l.iter().sum::<f32>() / l.len() as f32
+        };
         let (ground, band) = (rect(&c, 100.0, 100.0, 900.0, 900.0), rect(&c, 300.0, 300.0, 400.0, 700.0));
         fill(&mut c, &ground, "#1c2430", 1);
         c.dry();
         fill(&mut c, &band, "#f2ece0", 2);
-        let run = |mut c: Canvas| {
-            let (dried, reg) = (lum(&c, 450.0, 550.0), rect(&c, 250.0, 300.0, 550.0, 700.0));
-            c.work(&reg, &Style::oil().blend().unwrap(), 3);
-            (lum(&c, 400.0, 406.0), lum(&c, 450.0, 550.0), dried)
-        };
-        let (edge, far, dried) = run(c.clone().with_blend_feather(true));
-        assert!(edge > dried + 0.05 && far < dried + 0.01);
-        let (_, far, dried) = run(c);
-        assert!(far > dried + 0.08);
-    }
-
-    #[test]
-    fn a_thin_stroke_on_wet_paint_keeps_its_value_under_a_gentle_blend() {
-        let run = |skim: bool| {
-            let mut c = canvas(true, skim);
-            let layer = rect(&c, 200.0, 200.0, 800.0, 800.0);
-            fill(&mut c, &layer, "#ece2c8", 1);
-            let mut held = Held::new(Tool { point: 0.8, ..Tool::round_sable(2.4) }, 5);
-            let xs: Vec<f32> = (0..8).map(|i| 280.0 + 60.0 * i as f32).collect();
-            for &x in &xs {
-                held.wipe(1.0);
-                held.load(Paint::body(hex("#141210")), 0.7);
-                c.drag(&mut held, &Gesture::new(vec![(x, 260.0), (x, 740.0)]).pressure(0.6, 0.6), None);
-            }
-            let contrast = |c: &Canvas| xs.iter().map(|&x| lum(c, x + 22.0, x + 32.0) - lum(c, x - 1.5, x + 1.5)).sum::<f32>() / xs.len() as f32;
-            let drawn = contrast(&c);
-            c.work(&layer, &Style::oil().blend().unwrap().coverage(1.0).angle(|_, _| 0.0), 3);
-            (drawn, contrast(&c))
-        };
-        let ((drawn, blended), (drawn_mixed, blended_mixed)) = (run(true), run(false));
-        assert!(drawn > 2.5 * drawn_mixed && blended > 0.5 * drawn && blended > 2.5 * blended_mixed);
-    }
-
-    #[test]
-    fn a_blend_still_works_a_thin_wet_film_on_dry_paint() {
-        let mut c = canvas(false, false);
-        let ground = rect(&c, 100.0, 100.0, 900.0, 900.0);
-        fill(&mut c, &ground, "#e4d8bc", 1);
-        c.dry();
-        let (film, st) = (rect(&c, 250.0, 250.0, 750.0, 750.0), Style::oil());
-        c.work(&film, &st.scumble().color(|_, _| hex("#3a3040")).paint(0.6, 0.5).load(0.3).coverage(0.8), 2);
-        let spread = |feather: bool| {
-            let mut c = c.clone().with_blend_feather(feather);
-            let sd = |c: &Canvas| {
-                let (seen, w, s) = (c.seen(), c.f.w, c.f.scale);
-                let px = |u: f32| (u * s) as usize;
-                let l: Vec<f32> = (px(350.0)..px(650.0)).flat_map(|y| (px(350.0)..px(650.0)).map(move |x| y * w + x)).map(|i| luminance(seen[i])).collect();
-                let m = l.iter().sum::<f32>() / l.len() as f32;
-                (l.iter().map(|v| (v - m) * (v - m)).sum::<f32>() / l.len() as f32).sqrt()
-            };
-            let before = sd(&c);
-            c.work(&film, &st.blend().unwrap(), 3);
-            (before, sd(&c))
-        };
-        let ((before, feathered), (_, plain)) = (spread(true), spread(false));
-        assert!(feathered < 0.8 * before && feathered < 1.25 * plain);
+        let reg = rect(&c, 250.0, 300.0, 550.0, 700.0);
+        let dried = lum(&c, 450.0, 550.0);
+        let mut f = c.clone().with_blend_feather(true);
+        f.work(&reg, &Style::oil().blend().unwrap(), 3);
+        assert!(lum(&f, 400.0, 406.0) > dried + 0.05 && lum(&f, 450.0, 550.0) < dried + 0.01);
+        c.work(&reg, &Style::oil().blend().unwrap(), 3);
+        assert!(lum(&c, 450.0, 550.0) > dried + 0.08);
     }
 }

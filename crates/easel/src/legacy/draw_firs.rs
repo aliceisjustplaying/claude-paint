@@ -1,7 +1,5 @@
 //! Firs in Lua (`fir{}`, `fir_wood{}`) over `legacy::fir`.
 
-#![allow(dead_code)]
-
 use super::fir::{Fir, FirHabit, Hatch, Wood, WoodSpec, envelope_for};
 use super::geom::{line_of, pt, pts_table, range_of};
 use crate::api::{S, check_keys, err, frame, mask_of, num, seed_of, wrap};

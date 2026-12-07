@@ -1,7 +1,5 @@
 //! Rocks in Lua (`rock{}`) over `legacy::rock`.
 
-#![allow(dead_code)]
-
 use super::geom::{P, line_of, pts_table};
 use super::rock::{Rock, RockKind, RockSpec};
 use crate::api::{S, check_keys, err, frame, num, points, seed_of, wrap};

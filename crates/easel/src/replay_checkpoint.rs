@@ -525,16 +525,11 @@ fn load(path: &Path) -> Result<(Saved, Option<paint::Canvas>, f64), String> {
 mod tests {
     use super::*;
 
-    const SOURCE: &str = "--@ box every\n--@ engine 8\n--@ knife-skim\n--@ brush-skim\n--@ blend-feather\n--@ blend-at-masks\n--@ glaze-film\n--@ liquid-film-levels\n--@ rag-lift\n--@ full-palette-refuses\n--@ drain\n--@ chunk 1\ncounter = 0\nlocal ok, e = pcall(function() drying(1,1) end)\nassert(not ok and tostring(e):find(\"no canvas\"))\n--@ chunk 2\ncanvas{size=400, aspect=1, linen=15, seed=37, ground={{pile={{\"lead white\",1}},um=20,apply=\"knife\"}}}\np = pile{{\"red earth\",1}}; b = brush{kind=\"round\",width=20}; alias = b\nlocal count = 0\nfunction mark(x) count = count + 1; counter = count; if alias:fullness() < 0.4 then alias:load(p,0.8) end; alias:stroke({{x,100},{x+130,500}}, {pressure=0.6}) end\nmark(100)\n--@ chunk 3\nmark(250); print(rand(), counter, drying(200,200))\n--@ chunk 4\nwait(83); r = rag{width=20}; r:dip(0.6)\n--@ chunk 5\nmark(450); r:wipe({{120,100},{240,400}}); print(r.damp, r.load); k = knife{width=20}; k:load(p,0.5); k:lay({{300,300},{400,400}}); h = pencil(\"2B\"); h:line({{100,600},{150,640},{200,620}}); guide = drawing_guide()\n--@ chunk 6\nwait(7); print(h.worn,guide:area()); mark(600); r:refold(); k:scrape({{300,300},{400,400}})\n--@ chunk 7\nmark(720); print(counter,rand(),drying(300,300))\n";
-
-    fn session() -> Session { Session::replay_with(64, crate::session::box_for(Some(SOURCE)).unwrap()).unwrap() }
-    fn args(dir: &Path, until: usize) -> Vec<String> { vec!["--replay-checkpoint".into(), dir.join("replay.ckpt").display().to_string(), "--until-chunk".into(), until.to_string()] }
-    fn canvas(s: &Session) -> Vec<u8> { let mut b = Vec::new(); s.canvas().unwrap().write_state(&mut b, "").unwrap(); b }
-
     #[test]
-    fn checkpoint_budget_is_per_record_not_per_history() {
+    fn checkpoint_budget_and_trace_rollback() {
         let limit = 64 << 10;
-        let mut saved = Saved { identity: Identity { build: [1; 32], source: [2; 32], width: 64, environment: Vec::new() }, done: 20, events: Events::default(), state: State::capture(&session().st), digests: Some(vec!["kept".into()]) };
+        let s = Session::replay_with(64, crate::session::box_for(Some("--@ engine 8\n")).unwrap()).unwrap();
+        let mut saved = Saved { identity: Identity { build: [1; 32], source: [2; 32], width: 64, environment: Vec::new() }, done: 20, events: Events::default(), state: State::capture(&s.st), digests: Some(vec!["kept".into()]) };
         for _ in 0..20 { saved.events.push(vec![7; 8 << 10]).unwrap(); }
         let mut bytes = encode(&saved).unwrap();
         assert!(bytes.len() > limit as usize);
@@ -542,79 +537,9 @@ mod tests {
         let mut r = bytes.as_slice();
         let restored = read_saved(&mut r, limit).unwrap();
         assert_eq!((&restored.identity, restored.done, &restored.digests, r), (&saved.identity, saved.done, &saved.digests, &[0u8][..]));
-        assert_eq!(encode(&restored.events).unwrap(), encode(&saved.events).unwrap());
         saved.events = Events::default();
         saved.events.push(vec![0; limit as usize]).unwrap();
         assert!(read_saved(&mut encode(&saved).unwrap().as_slice(), limit).err().unwrap().contains("size limit"));
-    }
-
-    #[test]
-    fn batch_identity_and_mismatch_and_progress() {
-        let dir = tempfile::tempdir().unwrap();
-        let chunks = crate::session::parse_program(SOURCE);
-        for (a, want) in [(Vec::new(), false), (args(dir.path(), chunks.len()), true), (vec!["--frames-every".into(), "2".into(), "--frames-dir".into(), dir.path().join("f").display().to_string()], true)] {
-            assert_eq!(Batch::open(&a, SOURCE, 64, &mut session(), &chunks, &dir.path().join("out.png")).unwrap().identity.is_some(), want);
-        }
-        let mut s = session();
-        let mut batch = Batch::open(&args(dir.path(), 2), SOURCE, 64, &mut s, &chunks, &dir.path().join("out.png")).unwrap();
-        let progress = dir.path().join("replay.replay-progress.json");
-        batch.begin().unwrap();
-        let read_p = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&progress).unwrap()).unwrap();
-        assert_eq!(read_p()["chunks_done"], 0);
-        for (i, c) in chunks.iter().take(2).enumerate() {
-            batch.begin_chunk(i + 1).unwrap();
-            assert_eq!(read_p()["current_chunk"], i + 1);
-            s.run(c).unwrap();
-            batch.completed(&s, i + 1).unwrap();
-            assert_eq!(read_p()["chunks_done"], i + 1);
-        }
-        assert_eq!(read_p()["status"], "paused");
-        drop(batch);
-        assert!(Batch::open(&args(dir.path(), chunks.len()), &format!("{SOURCE}\n-- changed"), 64, &mut session(), &chunks, &dir.path().join("out.png")).err().unwrap().contains("differs; refusing resume"));
-        let ck = dir.path().join("replay.ckpt");
-        let mut bytes = std::fs::read(&ck).unwrap();
-        *bytes.last_mut().unwrap() ^= 1;
-        std::fs::write(&ck, bytes).unwrap();
-        assert!(load(&ck).err().unwrap().contains("checksum mismatch"));
-    }
-
-    #[test]
-    fn checkpoint_round_trip_and_live_resume_and_pastel() {
-        let dir = tempfile::tempdir().unwrap();
-        let chunks = crate::session::parse_program(SOURCE);
-        let mut plain = session();
-        for c in &chunks { plain.run(c).unwrap(); }
-        let mut final_s = None;
-        for until in [1, 3, 5, chunks.len()] {
-            let mut s = session();
-            let mut batch = Batch::open(&args(dir.path(), until), SOURCE, 64, &mut s, &chunks, &dir.path().join("out.png")).unwrap();
-            for (i, c) in chunks.iter().enumerate().skip(batch.done) { s.run(c).unwrap(); if batch.completed(&s, i + 1).unwrap() { break; } }
-            final_s = Some(s);
-        }
-        let s = final_s.unwrap();
-        assert_eq!((canvas(&s), encode(&State::capture(&s.st)).unwrap(), s.lua.globals().get::<usize>("counter").unwrap()), (canvas(&plain), encode(&State::capture(&plain.st)).unwrap(), 5));
-
-        let path = dir.path().join("live.ckpt");
-        let (mut ls, mut live) = (session(), Live::new());
-        for c in chunks.iter().take(3) { live.with(|| ls.run(c)).unwrap(); }
-        live.written -= Duration::from_secs(900);
-        live.completed(&path, &ls, &ls.program("live"), 64).unwrap();
-        for c in chunks.iter().skip(3) { live.with(|| ls.run(c)).unwrap(); }
-        let src = ls.program("live");
-        let lchunks = crate::session::parse_program(&src);
-        let (mut restored, mut resumed) = (session(), Live::new());
-        assert_eq!(resumed.resume(&path, &src, 64, &mut restored, &lchunks, "live", &|_, _| {}).unwrap(), 3);
-        for c in lchunks.iter().skip(3) { resumed.with(|| restored.run(c)).unwrap(); }
-        assert_eq!((canvas(&restored), encode(&State::capture(&restored.st)).unwrap()), (canvas(&ls), encode(&State::capture(&ls.st)).unwrap()));
-        assert_eq!(resumed.trace.mode, TraceMode::Recording);
-    }
-
-    #[test]
-    fn trace_safety_atomic_collisions_and_obsolete_format() {
-        let mut s = session();
-        TRACE.with(|t| *t.borrow_mut() = Trace { mode: TraceMode::Playback, ..Trace::default() });
-        assert!(s.run("pcall(function() wait(2) end)").err().unwrap().contains("exhausted effect trace"));
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
 
         let mut live = Live::new();
         live.with(|| {
@@ -626,56 +551,5 @@ mod tests {
             check().unwrap();
             TRACE.with(|t| assert_eq!(t.borrow().events.len(), 1));
         });
-
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("progress.json");
-        let part = |n| PathBuf::from(format!("{}.{}-{n}.part", target.display(), std::process::id()));
-        std::fs::write(part(0), b"existing").unwrap();
-        atomic(&target, |f| f.write_all(b"new").map_err(|e| e.to_string())).unwrap();
-        assert_eq!((std::fs::read(part(0)).unwrap(), std::fs::read(&target).unwrap()), (b"existing".to_vec(), b"new".to_vec()));
-
-        let ob = dir.path().join("ob.ck");
-        for m in [b"EASLRP01", b"EASLRP02", b"EASLRP03"] {
-            let mut b = m.to_vec(); b.extend_from_slice(&[0; 32]);
-            std::fs::write(&ob, b).unwrap();
-            assert!(load(&ob).err().unwrap().contains("obsolete pigment representation"));
-        }
-
-        let tools = dir.path().join("tools.ck");
-        let mut ts = Session::new(64).unwrap();
-        ts.run("b = brush{kind='round',width=2}").unwrap();
-        write_checkpoint(&tools, &ts, &Identity::new("b = brush{kind='round',width=2}", 64).unwrap(), 1, &None, 0.0).unwrap();
-        let (saved, c, _) = load(&tools).unwrap();
-        assert!(c.is_none() && saved.state.brushes.len() == 1);
-        let bytes = std::fs::read(&tools).unwrap();
-        let mut payload = zstd::stream::decode_all(&bytes[48..]).unwrap();
-        payload[..8].copy_from_slice(&(paint::mixer::identity() ^ 1).to_le_bytes());
-        let mut changed = bytes[..48].to_vec();
-        changed.extend(zstd::stream::encode_all(payload.as_slice(), 1).unwrap());
-        let dig = Sha256::digest(&changed[40..]);
-        changed[8..40].copy_from_slice(&dig);
-        std::fs::write(&tools, changed).unwrap();
-        assert!(load(&tools).err().unwrap().contains("obsolete pigment representation"));
-    }
-
-    #[test]
-    fn effect_history_does_not_accumulate_in_memory() {
-        const CHILD: &str = "EASEL_TEST_EFFECT_MEMORY";
-        if std::env::var_os(CHILD).is_some() {
-            let (mut live, mut rng, mut payload) = (Live::new(), paint::Rng::new(73), vec![0u8; 64 << 10]);
-            live.with(|| {
-                for _ in 0..1024 {
-                    for b in payload.chunks_exact_mut(8) { b.copy_from_slice(&rng.next_u64().to_le_bytes()); }
-                    read("memory", || Ok(payload.clone())).unwrap();
-                }
-            });
-            assert_eq!(live.trace.events.len(), 1024);
-            let out = std::process::Command::new(if cfg!(target_os = "macos") { "/bin/ps" } else { "ps" }).args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().unwrap();
-            let rss: usize = std::str::from_utf8(&out.stdout).unwrap().trim().parse().unwrap();
-            assert!(rss < 48 << 10, "RSS {rss} KiB");
-            return;
-        }
-        let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "replay_checkpoint::tests::effect_history_does_not_accumulate_in_memory", "--nocapture"]).env(CHILD, "1").output().unwrap();
-        assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     }
 }

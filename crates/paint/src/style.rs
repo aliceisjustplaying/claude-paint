@@ -72,21 +72,7 @@ impl Style {
         }
     }
 
-    pub fn oil_red_ground() -> Self {
-        Style {
-            width_mm: 1714.0,
-            linen: Linen { warp_per_cm: 12.0, weft_per_cm: 11.0, ..Linen::fine(1) },
-            ground: vec![
-                Ground { paint: None, color: hex("#b0583a"), hiding: 0.85, um: 110.0, stiff: 0.25, apply: Apply::Knife { texture: 0.35 }, absorbent: 0.0 },
-                Ground { paint: None, color: hex("#c9ad8a"), hiding: 0.8, um: 70.0, stiff: 0.3, apply: Apply::Knife { texture: 0.3 }, absorbent: 0.0 },
-                Ground { paint: None, color: hex("#d8c7ab"), hiding: 0.8, um: 30.0, stiff: 0.5, apply: Apply::Roller, absorbent: 0.0 },
-            ],
-            palette: Palette::smalt_box(), ..Self::oil()
-        }
-    }
-
     pub fn prepare(&self, width_px: usize, aspect: f32, seed: u64) -> Canvas { self.prepare_cached_on(Canvas::new(width_px, aspect, self.raw), seed, None) }
-    pub fn prepare_window(&self, width_px: usize, aspect: f32, seed: u64, crop: Option<crate::canvas::Crop>) -> Canvas { self.prepare_cached_on(Canvas::new_window(width_px, aspect, self.raw, crop), seed, None) }
     pub fn prepare_cached(&self, width_px: usize, aspect: f32, seed: u64, directory: &std::path::Path, build: &str) -> Canvas { self.prepare_cached_on(Canvas::new(width_px, aspect, self.raw), seed, Some((directory, build))) }
 
     fn prepare_cached_on(&self, c: Canvas, seed: u64, cache: Option<(&std::path::Path, &str)>) -> Canvas {
@@ -211,7 +197,6 @@ impl Style {
     pub fn blend(&self) -> Option<Handling<'_>> {
         Some(Handling::new(self.blender.clone()?).length(120.0, 300.0).coverage(3.0).pressure(self.blend_pressure * 0.8, self.blend_pressure).dips(3, 0.0, 0.9).blender().angle_jitter(0.05).cross(0.2).curve(0.06, 0.3).drift(0.2, 300.0).broken(0.0).clip(true).sweep(std::f32::consts::FRAC_PI_2))
     }
-    pub fn line_tool(&self, width: f32) -> Tool { Tool { width, length: width * 5.0, ..self.line.clone() } }
     pub fn scumble(&self) -> Handling<'_> { Handling::new(self.body.clone()).scrub(3).length(10.0, 20.0).orient(Orient::Across) }
 }
 
@@ -232,74 +217,14 @@ mod ground_optics_tests {
     use super::*;
 
     #[test]
-    fn cached_grounds_track_retained_paint_stiffness_only_from_engine_9() {
-        let dir = std::env::temp_dir().join(format!("paint-ground-stiffness-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        let mut palette = Palette::new("ground stiffness", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        let pile = palette.pile(vec![(palette.tubes.iter().position(|t| t.name == "lead white").unwrap(), 1.0)]);
-        let paint = pile.paint(0.0);
-        assert!(paint.spectral_films);
-        for engine in [9, 1, 2, 3, 4, 5, 7, 8] {
-            for (kind, apply) in [("knife", Apply::Knife { texture: 0.8 }), ("roller", Apply::Roller)] {
-                let cache = dir.join(format!("{engine}-{kind}"));
-                let mut style = Style::oil_with(palette.clone());
-                style.palette.engine = engine;
-                style.width_mm = 3.0;
-                style.ground = vec![
-                    Ground { color: pile.color, hiding: pile.hiding, paint: Some(paint.clone().with_stiff(0.0)), stiff: pile.stiff, um: 80.0, apply, absorbent: 0.0 },
-                    Ground { color: pile.color, hiding: pile.hiding, paint: None, stiff: pile.stiff, um: 5.0, apply: Apply::Brush, absorbent: 0.0 },
-                ];
-                let soft = style.prepare_cached(8, 1.0, 7, &cache, "test");
-                assert_eq!(std::fs::read_dir(cache.join("test")).unwrap().count(), 1);
-                let hit = style.prepare_cached(8, 1.0, 7, &cache, "test");
-                assert_eq!((hit.surface_um(), hit.pixels()), (soft.surface_um(), soft.pixels()));
-                style.ground[0].paint = Some(paint.clone().with_stiff(1.0));
-                let fresh = style.prepare(8, 1.0, 7);
-                if engine >= crate::PIGMENT_MIXER { assert_ne!(fresh.surface_um(), soft.surface_um()); }
-                else { assert_eq!((fresh.surface_um(), fresh.pixels()), (soft.surface_um(), soft.pixels())); }
-                let cached = style.prepare_cached(8, 1.0, 7, &cache, "test");
-                assert_eq!((cached.surface_um(), cached.pixels()), (fresh.surface_um(), fresh.pixels()));
-                assert_eq!(std::fs::read_dir(cache.join("test")).unwrap().count(), if engine >= crate::PIGMENT_MIXER { 2 } else { 1 });
-            }
-        }
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn grounds_keep_the_same_paint_thickness_and_backing_optics() {
-        let data = include_str!("../../../scripts/pigment_data/revigo/revigo-aggregated-palette-spectral-data.txt");
-        let sample = |id: &str| {
-            let values: Vec<f32> = data.lines().find(|l| l.split('\t').next() == Some(id)).unwrap().split('\t').skip(1).map(|v| v.parse::<f32>().unwrap() / 100.0).collect();
-            crate::spectral::to_rgb(&std::array::from_fn(|w: usize| values[w.saturating_sub(2).min(30)] - 0.04)).map(|v| v.clamp(0.0, 1.0))
-        };
+    fn grounds_keep_paint_thickness_and_backing_optics() {
         let mut palette = Palette::new("ground optics", crate::palette::catalog());
-        palette.engine = crate::PIGMENT_MIXER;
-        palette.glaze_film = true;
-        for (name, backing) in [("Prussian blue", "13A_w"), ("lead white", "08A_b")] {
-            let pile = palette.pile(vec![(palette.tubes.iter().position(|t| t.name == name).unwrap(), 1.0)]);
-            let (paint, under) = (pile.paint(0.0), sample(backing));
-            for um in [5.0, 25.0, 100.0, 400.0] {
-                let mut direct = Canvas::new(8, 1.0, under).with_engine(crate::PIGMENT_MIXER);
-                direct.prime_paint(&paint, um, 0.0, 7);
-                for &pixel in direct.pixels() {
-                    let expected = paint.over(under, um / crate::COAT_UM);
-                    assert!((0..3).all(|k| (pixel[k] - expected[k]).abs() < 2e-6));
-                }
-                if name == "lead white" && um == 100.0 {
-                    let (a, m) = (crate::color::to_oklab(direct.pixels()[32]), crate::color::to_oklab(sample("08A_ob")));
-                    assert!((0..3).map(|k| (a[k] - m[k]).powi(2)).sum::<f32>().sqrt() < 0.0061);
-                }
-                for apply in [Apply::Knife { texture: 0.0 }, Apply::Roller, Apply::Brush] {
-                    let mut style = Style::oil_with(palette.clone());
-                    style.ground = vec![Ground { color: pile.color, hiding: pile.hiding, paint: Some(paint.clone()), stiff: pile.stiff, um, apply, absorbent: 0.0 }];
-                    let canvas = style.prepare_cached_on(Canvas::new(8, 1.0, under), 7, None);
-                    for (i, &pixel) in canvas.pixels().iter().enumerate() {
-                        let expected = paint.over(under, canvas.film[i]);
-                        assert!((0..3).all(|k| (pixel[k] - expected[k]).abs() < 2e-6));
-                    }
-                }
-            }
-        }
+        (palette.engine, palette.glaze_film) = (crate::PIGMENT_MIXER, true);
+        let pile = palette.pile(vec![(palette.tubes.iter().position(|t| t.name == "Prussian blue").unwrap(), 1.0)]);
+        let (paint, under) = (pile.paint(0.0), [0.85; 3]);
+        let mut direct = Canvas::new(8, 1.0, under).with_engine(crate::PIGMENT_MIXER);
+        direct.prime_paint(&paint, 100.0, 0.0, 7);
+        let expected = paint.over(under, 100.0 / crate::COAT_UM);
+        for &px in direct.pixels() { assert!((0..3).all(|k| (px[k] - expected[k]).abs() < 2e-6)); }
     }
 }

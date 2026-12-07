@@ -47,27 +47,11 @@ pub fn to_rgb(r: &Spectrum) -> Rgb {
     std::array::from_fn(|k| ((XYZ_RGB[k][0] * xyz[0] + XYZ_RGB[k][1] * xyz[1] + XYZ_RGB[k][2] * xyz[2]) as f32).max(0.0))
 }
 
-fn luminance_y(c: Rgb) -> f32 {
-    (RGB_XYZ[1][0] * c[0] as f64 + RGB_XYZ[1][1] * c[1] as f64 + RGB_XYZ[1][2] * c[2] as f64) as f32
-}
-
 #[inline]
 pub fn ks(r: f32) -> f32 { let r = r.clamp(R_MIN, 1.0); (1.0 - r) * (1.0 - r) / (2.0 * r) }
 
 #[inline]
 pub fn km(ks: f32) -> f32 { let q = ks.max(0.0); 1.0 / (1.0 + q + (q * (q + 2.0)).sqrt()) }
-
-pub fn mix_js(colors: &[(Rgb, f32, f32)]) -> Rgb {
-    let parts: Vec<_> = colors.iter().map(|&(c, f, ts)| (from_rgb(c), f * f * ts * ts * luminance_y(c).max(f32::EPSILON))).collect();
-    let tot = parts.iter().map(|p| p.1).sum::<f32>().max(1e-12);
-    to_rgb(&std::array::from_fn(|i| km(parts.iter().map(|(s, w)| ks(s[i]) * w).sum::<f32>() / tot)))
-}
-
-pub fn mix_ks(colors: &[(Rgb, f32)]) -> Rgb {
-    let tot = colors.iter().map(|p| p.1).sum::<f32>().max(1e-12);
-    let sp: Vec<_> = colors.iter().map(|&(c, w)| (from_rgb(c), w)).collect();
-    to_rgb(&std::array::from_fn(|i| km(sp.iter().map(|(s, w)| ks(s[i]) * w).sum::<f32>() / tot)))
-}
 
 pub fn curve(points: &[(f32, f32)]) -> Spectrum {
     std::array::from_fn(|i| {
@@ -138,9 +122,4 @@ pub(crate) const XYZ_RGB: [[f64; 3]; 3] = [
     [3.2409699419045226, -1.537383177570094, -0.4986107602930034],
     [-0.9692436362808796, 1.8759675015077202, 0.04155505740717559],
     [0.05563007969699366, -0.20397695888897652, 1.0569715142428786],
-];
-pub(crate) const RGB_XYZ: [[f64; 3]; 3] = [
-    [0.41239079926595934, 0.357584339383878, 0.1804807884018343],
-    [0.21263900587151027, 0.715168678767756, 0.07219231536073371],
-    [0.01933081871559182, 0.11919477979462598, 0.9505321522496607],
 ];

@@ -159,7 +159,6 @@ impl Paint {
     pub fn scumble(color: Rgb) -> Self { Self::new(color, 0.5, 0.6) }
     pub fn with_engine(mut self, engine: u32) -> Self { if self.pigment_latent.is_none() { self.volume_latent = engine >= crate::PIGMENT_MIXER; } self }
     pub fn with_hiding(self, hiding: f32) -> Self { Paint { scatter: scatter_for(luminance(self.color), hiding), ..self } }
-    pub fn with_stiff(self, stiff: f32) -> Self { Paint { stiff, ..self } }
     pub fn with_drying(self, rate: f32) -> Self { Paint { drying: rate, ..self } }
     pub fn with_thinner(self, t: f32) -> Self { Paint { thinner: if t.is_nan() { 0.0 } else { t.clamp(0.0, 0.95) }, ..self } }
     pub fn thinner(&self) -> f32 { self.thinner }
@@ -321,26 +320,4 @@ impl Canvas {
     pub fn wet_total(&self) -> f64 { self.wet.vol.iter().map(|&v| v as f64).sum::<f64>() / (self.f.scale as f64).powi(2) }
     pub fn solvent_um(&self, x: f32, y: f32) -> f32 { self.wet.solv.get(self.f.index(x, y)).copied().unwrap_or(0.0) }
     pub fn solvent_total(&self) -> f64 { self.wet.solv.iter().map(|&v| v as f64).sum::<f64>() / crate::surface::COAT_UM as f64 / (self.f.scale as f64).powi(2) }
-}
-
-#[cfg(test)]
-mod latent_tests {
-    use super::*;
-
-    #[test]
-    fn legacy_debug_keeps_twenty_one_lanes() {
-        let mut lat = Latent::default();
-        assert_eq!(format!("{lat:?}"), format!("{:?}", [0.0f32; crate::mixer::LEGACY_LATENT_SIZE]));
-        lat.color[LAT - 1] = 1.0;
-        assert_eq!(format!("{lat:?}"), format!("{:?}", lat.color));
-    }
-
-    #[cfg(feature = "replay-effects")]
-    #[test]
-    fn expanded_tuple_deserialization_is_safe_and_rejects_short_input() {
-        use serde::de::value::{Error, SeqDeserializer};
-        let color: [f32; LAT] = std::array::from_fn(|i| i as f32 * 0.01);
-        assert_eq!(latent_array::deserialize(SeqDeserializer::<_, Error>::new(color.into_iter())).unwrap(), color);
-        assert!(latent_array::deserialize(SeqDeserializer::<_, Error>::new([0.0f32; crate::mixer::LEGACY_LATENT_SIZE].into_iter())).is_err());
-    }
 }

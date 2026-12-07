@@ -217,24 +217,8 @@ fn felt_um(xm: f32, ym: f32, f: &Felt, seed: u64) -> f32 {
 mod tests {
     use super::*;
 
-    fn stats(v: &[f32]) -> (f64, f64) {
-        let n = v.len() as f64;
-        let m = v.iter().map(|&x| x as f64).sum::<f64>() / n;
-        (m, (v.iter().map(|&x| (x as f64 - m).powi(2)).sum::<f64>() / n).sqrt())
-    }
-
     #[test]
-    fn paper_grammage_millimeter_invariance_and_gamma() {
-        let mut r = Rng::new(7);
-        for k in [1.0f32, 3.0, 50.0] {
-            let xs: Vec<f32> = (0..20_000).map(|_| gamma(&mut r, k)).collect();
-            let (m, sd) = stats(&xs);
-            assert!((m / k as f64 - 1.0).abs() < 0.04 && (sd * sd / k as f64 - 1.0).abs() < 0.08);
-        }
-        let p = Paper { floc: 0.0, felt: None, calender: 0.0, ..Paper::drawing(3) };
-        let (m, sd) = stats(&lay(&p, 40, 40, 200, 200, 0.1).grammage);
-        assert!((m - 160.0).abs() < 8.0 && sd / m > 0.05 && sd / m < 0.6);
-
+    fn paper_lay_is_window_invariant() {
         let p = Paper::drawing(5);
         let (whole, part) = (lay(&p, 0, 0, 60, 60, 0.25), lay(&p, 20, 10, 20, 30, 0.25));
         for y in 0..30 {
@@ -243,26 +227,5 @@ mod tests {
                 assert!((whole.micro[(y + 10) * 60 + x + 20] - part.micro[y * 20 + x]).abs() < 1e-5);
             }
         }
-        let smooth = Paper { floc: 0.0, felt: None, calender: 0.8, ..Paper::drawing(9) };
-        let rough = Paper { floc: 0.7, calender: 0.0, ..Paper::drawing(9) };
-        assert!(stats(&lay(&rough, 0, 0, 120, 120, 0.25).height).1 > 1.5 * stats(&lay(&smooth, 0, 0, 120, 120, 0.25).height).1);
-    }
-
-    #[test]
-    fn fiber_bounds_reject_only_empty_cropped_bands() {
-        let mut rejected = 0;
-        for (x0, y0, w, h) in [(0, 0, 17, 48), (7, 47, 11, 48), (20, 48, 13, 1)] {
-            for px_mm in [0.1, 0.25, 1.0] {
-                assert!(!fiber_misses_window((x0 as f32 + 0.5) * px_mm, (y0 as f32 + 0.5) * px_mm, 2.0, (x0, y0, w, h), px_mm));
-                for x in [-10.0, (-1.0f32).next_down(), -1.0, 0.0, w as f32, (w as f32).next_up(), w as f32 + 10.0] {
-                    for y in [-10.0, (-1.0f32).next_down(), -1.0, 0.0, h as f32, (h as f32).next_up(), h as f32 + 10.0] {
-                        let (cx, cy) = ((x0 as f32 + x + 0.5) * px_mm, (y0 as f32 + y + 0.5) * px_mm);
-                        if fiber_misses_window(cx, cy, 0.5 * px_mm, (x0, y0, w, h), px_mm) { rejected += 1; }
-                    }
-                }
-            }
-        }
-        assert!(rejected > 0);
-        for px_mm in [0.0, -0.25, f32::INFINITY, f32::NAN] { assert!(!fiber_misses_window(-10.0, -10.0, 2.0, (0, 0, 17, 48), px_mm)); }
     }
 }

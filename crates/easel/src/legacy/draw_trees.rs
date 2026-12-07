@@ -1,7 +1,5 @@
 //! Broadleaved trees in Lua (`tree_in{}`, `tree_group{}`) over `legacy::broadleaf`.
 
-#![allow(dead_code)]
-
 use super::broadleaf::{Clump, Group, GroupSpec, Limb, Season, Species, Touch, Tree, WoodStroke};
 use super::geom::{P, line_of, pt, pts_table, range_of, sun_vec};
 use crate::api::{S, check_keys, err, frame, mask_of, num, seed_of, wrap};

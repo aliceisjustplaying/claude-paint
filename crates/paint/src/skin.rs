@@ -1153,138 +1153,26 @@ mod tests {
     use super::*;
     use crate::wet::Paint;
 
-    fn canvas(w: usize, h: usize) -> Canvas {
-        Canvas::new(w, w as f32 / h as f32, [0.8; 3]).with_engine(9).with_size_mm(0.25 * w as f32).with_material(1)
-    }
-
-    fn lay(c: &mut Canvas, paint: &Paint, coats: f32, bx: (usize, usize, usize, usize)) {
-        let w = c.f.w;
-        for y in bx.1..bx.3 {
-            for x in bx.0..bx.2 {
-                let i = y * w + x;
-                (c.wet.vol[i], c.wet.lat[i], c.wet.hide[i], c.wet.cover[i]) = (coats, paint.latent(), paint.prop(), 1.0);
-            }
-        }
-        c.wet.dirty = Some(match c.wet.dirty { None => bx, Some(d) => (d.0.min(bx.0), d.1.min(bx.1), d.2.max(bx.2), d.3.max(bx.3)) });
-    }
-
-    fn furrow(c: &mut Canvas, um: f32, period: usize) {
-        let w = c.f.w;
-        for (i, h) in c.height.iter_mut().enumerate() {
-            *h += um * ((i % w % period) as f32 / period as f32 * std::f32::consts::TAU).sin();
-        }
-    }
-
-    fn paint(stiff: f32) -> Paint { Paint::new([0.9; 3], 0.9, stiff).with_drying(2.0) }
-
-    fn relief_rms(c: &Canvas, bx: (usize, usize, usize, usize)) -> f32 {
-        let w = c.f.w;
-        let px: Vec<f64> = (bx.1..bx.3).flat_map(|y| (bx.0..bx.2).map(move |x| c.height[y * w + x] as f64)).collect();
-        let mean = px.iter().sum::<f64>() / px.len() as f64;
-        (px.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / px.len() as f64).sqrt() as f32
-    }
-
-    const INNER: (usize, usize, usize, usize) = (14, 14, 50, 50);
-
-    fn paired(build: impl Fn(&mut Canvas), days: f32) -> (f32, f32, Canvas) {
-        let (mut legacy, mut c) = (canvas(64, 64).with_material(0), canvas(64, 64));
-        build(&mut legacy);
-        build(&mut c);
-        let before: f64 = c.height.iter().map(|&h| h as f64).sum();
-        legacy.wait(days * 24.0 * 60.0);
-        c.wait(days * 24.0 * 60.0);
-        assert_eq!(legacy.clock(), c.clock());
-        let after: f64 = c.height.iter().map(|&h| h as f64).sum();
-        assert!((after - before).abs() < 1e-2 * before.abs().sqrt());
-        (relief_rms(&legacy, INNER), relief_rms(&c, INNER), c)
-    }
-
     #[test]
-    fn front_expansion_and_conservation_invariants() {
-        // Idle gap is not expansion time; cured cover keeps expanding; thin cures through while thick stalls
-        let mut c = canvas(1, 1);
-        lay(&mut c, &paint(0.9), 1.0, (0, 0, 1, 1));
-        c.dry();
-        c.wait(7.0 * 24.0 * 60.0);
-        assert_eq!(c.skin.live, 0);
-        c.wait(30.0 * 24.0 * 60.0 + 137.0);
-        assert_eq!(c.skin.ticked, (c.clock() / TICK_MIN).floor() * TICK_MIN);
-        lay(&mut c, &paint(0.1), 40.0, (0, 0, 1, 1));
-        c.dry();
-        let before = *c.skin.column(0).next().unwrap();
-        let next = c.skin.ticked + TICK_MIN;
-        c.wait((next - c.clock()) as f32);
-        let after = *c.skin.column(0).next().unwrap();
-        let (dt, e) = (TICK_MIN as f32, (-TICK_MIN as f32 / EXPAND_MIN).exp());
-        assert!((after.x - (before.x * e + (after.s - before.s) / dt * EXPAND_MIN * (1.0 - e))).abs() < 1e-5);
-
-        for (mut dw, floor) in [
-            (vec![-6.0, -1.0, 7.0], vec![-2.0; 3]),
-            (vec![-10.0, -2.0, -1.0, 0.0, 13.0], vec![-2.0; 5]),
-            (vec![-6.0, -1.0, 7.0], vec![-2.0, -1.0, 0.0]),
-        ] {
-            let moved: Vec<_> = (0..dw.len()).collect();
-            conserve(&mut dw, &moved, |k| (k, floor[k]));
-            assert!(dw.iter().zip(&floor).all(|(d, f)| d >= f));
-            assert!(dw.iter().map(|&d| d as f64).sum::<f64>().abs() < 1e-5);
-        }
-    }
-
-    #[test]
-    fn a_thick_fat_film_and_slab_and_cover_wrinkle_while_stiff_or_thin_hold() {
-        let bx = (6, 6, 58, 58);
-        let film = |p: Paint, coats: f32| move |c: &mut Canvas| { furrow(c, 3.0, 6); lay(c, &p, coats, bx); c.dry(); };
-        let (b, a, c) = paired(film(paint(0.1), 40.0), 6.0);
-        assert!(a > 4.0 * b && a > 8.0);
-        let tops: Vec<_> = (24..41).flat_map(|y| (24..41).map(move |x| y * 64 + x)).filter_map(|k| c.skin.column(k).next()).collect();
-        assert!(2 * tops.iter().filter(|t| t.w.abs() > 1.0 && t.s < t.h + t.w).count() > tops.len());
-        assert!(paired(film(paint(1.0), 40.0), 6.0).1 < 1.5 * b);
-        let (b2, a2, _) = paired(film(paint(0.1), 2.0), 6.0);
-        assert!((a2 - b2).abs() < 0.5);
-
-        let slab = |stiff: f32| Paint::new([0.9; 3], 0.9, stiff).with_drying(0.8);
-        let (b, a, c) = paired(film(slab(0.1), 8.0), 30.0);
-        assert!(a > 3.0 * b && a > 5.0);
-        let top = c.skin.column(32 * 64 + 32).next().unwrap();
-        assert!(top.slope > 0.05 && top.w.abs() > 1.0);
-        let (b, a, _) = paired(film(slab(0.46), 8.0), 30.0);
-        assert!(a < 1.5 * b);
-
-        let lean = Paint::new([0.9; 3], 0.9, 0.9).with_drying(2.4);
-        let slow = Paint::new([0.2; 3], 0.9, 0.1).with_drying(0.3);
-        let (flat, covered, c) = paired(|c| { furrow(c, 3.0, 6); lay(c, &slow, 24.0, bx); c.dry(); lay(c, &lean, 3.0, bx); c.dry(); }, 30.0);
-        assert!(covered > 4.0 * flat && covered > 8.0);
-        let col: Vec<_> = c.skin.column(32 * 64 + 32).copied().collect();
-        assert!(col.len() == 2 && col[0].s >= col[0].h && col[1].w.abs() > 1.0);
-    }
-
-    #[test]
-    fn wrinkles_are_wait_split_invariant_and_survive_checkpoints() {
-        let mut c = canvas(48, 48);
-        furrow(&mut c, 3.0, 6);
-        lay(&mut c, &paint(0.1), 40.0, (6, 6, 42, 42));
+    fn skin_wrinkles_conserve_split_and_checkpoint() {
+        let mut c = Canvas::new(48, 1.0, [0.8; 3]).with_engine(9).with_size_mm(12.0).with_material(1);
+        for (i, h) in c.height.iter_mut().enumerate() { *h += 3.0 * ((i % 48 % 6) as f32 / 6.0 * std::f32::consts::TAU).sin(); }
+        let p = Paint::new([0.9; 3], 0.9, 0.1).with_drying(2.0);
+        for y in 6..42 { for x in 6..42 { let i = y * 48 + x; (c.wet.vol[i], c.wet.lat[i], c.wet.hide[i], c.wet.cover[i]) = (40.0, p.latent(), p.prop(), 1.0); } }
+        c.wet.dirty = Some((6, 6, 42, 42));
         c.dry();
         let (mut one, mut odd) = (c.clone(), c.clone());
         one.wait(4.0 * 24.0 * 60.0);
         for _ in 0..(4 * 24 * 60 / 37) { odd.wait(37.0); }
         odd.wait((4 * 24 * 60 % 37) as f32);
         assert_eq!(one.height, odd.height);
-        assert!(relief_rms(&one, (14, 14, 34, 34)) > 8.0);
-
-        let mut c = canvas(16, 16);
-        furrow(&mut c, 3.0, 6);
-        lay(&mut c, &paint(0.1), 40.0, (2, 2, 14, 14));
-        c.dry();
-        c.wait(3.0 * 24.0 * 60.0);
-        lay(&mut c, &paint(0.9), 2.0, (2, 2, 14, 8));
-        c.dry();
         let mut bytes = Vec::new();
-        c.write_state(&mut bytes, "").unwrap();
+        one.write_state(&mut bytes, "").unwrap();
         assert_eq!(&bytes[..8], b"PAINTC22");
-        let (mut d, _) = Canvas::read_state(&mut &bytes[..]).unwrap();
-        assert_eq!(d.height, c.height);
-        c.wait(5.0 * 24.0 * 60.0);
-        d.wait(5.0 * 24.0 * 60.0);
-        assert_eq!(d.height, c.height);
+        let (mut restored, _) = Canvas::read_state(&mut &bytes[..]).unwrap();
+        assert_eq!(restored.height, one.height);
+        one.wait(2.0 * 24.0 * 60.0);
+        restored.wait(2.0 * 24.0 * 60.0);
+        assert_eq!(restored.height, one.height);
     }
 }

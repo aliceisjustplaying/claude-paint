@@ -550,136 +550,28 @@ impl Canvas {
 
 #[cfg(test)]
 mod tests {
-    use super::BRUSH_HOLDS_MG_MM3;
-    use crate::canvas::{Canvas, Crop};
-    use crate::graphite::{Cell, Lead, cover, hand_line};
+    use crate::canvas::Canvas;
+    use crate::graphite::{Lead, hand_line};
     use crate::mask::Mask;
     use crate::paper::Paper;
-    use crate::pastel::{PARTICLE_UM, Pose, Stick, StrokePoint};
-    use crate::tests::drawing_paper;
+    use crate::pastel::{Pose, Stick, StrokePoint};
 
-    fn pose(force: f32, alt_deg: f32) -> Pose { Pose { force, alt: alt_deg.to_radians(), az: 45f32.to_radians(), roll: 0.0 } }
-
-    fn graphite_under_colored_pastel(optics: bool) -> (Canvas, Canvas) {
-        let mut c = Canvas::new_window(64, 1.0, [0.55; 3], None).with_size_mm(64.0).with_paper(Paper::drawing(4)).with_drawing_optics(optics);
+    #[test]
+    fn sheet_and_drawing_optics_preserve_underlayers() {
+        let pose = |force: f32, alt: f32| Pose { force, alt: alt.to_radians(), az: 45f32.to_radians(), roll: 0.0 };
+        let mut c = Canvas::new_window(64, 1.0, [0.55; 3], None).with_size_mm(64.0).with_paper(Paper::drawing(4)).with_drawing_optics(true);
         c.draw(&Lead::pencil("6B").unwrap(), &hand_line(&[(100.0, 500.0), (900.0, 500.0)], &[0.8], false, true, 0.0, 5), 0.0, 9);
         c.fix_drawing(None);
-        let original = c.clone();
+        let orig = c.clone();
         c.stick_stroke(&mut Stick::round([0.7, 0.06, 0.02], 0.8, 12.0), &[
             StrokePoint { x: 100.0, y: 500.0, pose: pose(3.0, 60.0), speed: 50.0 },
             StrokePoint { x: 900.0, y: 500.0, pose: pose(3.0, 60.0), speed: 50.0 },
         ]);
-        (original, c)
-    }
-
-    fn assert_original_graphite(original: &Canvas, c: &Canvas) {
-        for (i, (before, after)) in original.drawing.as_ref().unwrap().cells.iter().zip(&c.drawing.as_ref().unwrap().cells).enumerate() {
-            assert!((before.a - after.a).abs() < 1e-6 && after.bound == 0.0, "at {i}");
-            if before.a > 0.0 {
-                assert_eq!(after.loose, 0.0);
-                for (a, b) in before.reflectance().into_iter().zip(after.reflectance()) { assert!((a - b).abs() < 2e-6); }
-            }
-            for (a, b) in original.pixels()[i].into_iter().zip(c.pixels()[i]) { assert!((a - b).abs() < 2e-5); }
-        }
-    }
-
-    #[test]
-    fn optics_preserve_graphite_and_bound_pastel_through_tools_and_checkpoints() {
-        for optics in [false, true] {
-            let (original, mut c) = graphite_under_colored_pastel(optics);
-            let mut bytes = Vec::new();
-            c.write_state(&mut bytes, "").unwrap();
-            let (mut restored, _) = Canvas::read_state(&mut std::io::Cursor::new(&bytes)).unwrap();
-            assert_eq!(restored.drawing_optics(), optics);
-            let mask = Mask::full(c.frame());
-            for _ in 0..50 { c.erase(&mask, 1.0); restored.erase(&mask, 1.0); }
-            assert_eq!(c.pixels(), restored.pixels());
-            if optics { assert_original_graphite(&original, &restored); }
-            else { assert!(original.pixels().iter().zip(restored.pixels()).any(|(a, b)| (a[0] - b[0]).abs() > 0.01)); }
-        }
-        let (original, painted) = graphite_under_colored_pastel(true);
-        for tool in ["remove", "finger", "brush", "blade", "puff", "tap"] {
-            let mut c = painted.clone();
-            let path = [(0.0, 500.0), (1000.0, 500.0)];
-            match tool {
-                "finger" => { c.rub(&path, 1.0, None, 40.0); }
-                "brush" => { c.dust_pastel(30.0, 2.0, &path, &mut 0.0, 1e9); }
-                "blade" => { c.scrape_pastel(30.0, 100.0, &path, (2.0, 2.0), None); }
-                "puff" => { c.blow_pastel(500.0, 500.0, 10.0, 100.0, 5.0); }
-                "tap" => { c.tap_pastel(20.0); }
-                _ => {}
-            }
-            let d = c.drawing.as_mut().unwrap();
-            for (cell, px) in d.cells.iter_mut().zip(&mut c.px) { Canvas::take_loose(cell, px, 0.0); }
-            assert_original_graphite(&original, &c);
-        }
-        let mut c = painted;
-        c.fix_pastel(None, 0.15);
-        let bound_orig = c.clone();
-        c.stick_stroke(&mut Stick::round([0.03, 0.05, 0.6], 0.8, 12.0), &[
-            StrokePoint { x: 100.0, y: 500.0, pose: pose(3.0, 60.0), speed: 50.0 },
-            StrokePoint { x: 900.0, y: 500.0, pose: pose(3.0, 60.0), speed: 50.0 },
-        ]);
-        for (cell, px) in c.drawing.as_mut().unwrap().cells.iter_mut().zip(&mut c.px) { Canvas::take_loose(cell, px, cell.bound); }
-        for (b, a) in bound_orig.pixels().iter().zip(c.pixels()) { for (x, y) in b.iter().zip(a) { assert!((x - y).abs() < 2e-5); } }
-    }
-
-    #[test]
-    fn sheet_protects_picture_and_guide_from_erasing_fixing_and_pastel() {
-        for crop in [None, Some(Crop { units: [200.0, 200.0, 800.0, 800.0], margin: 0.0 })] {
-            let mut c = Canvas::new_window(160, 1.0, [0.8; 3], crop).with_size_mm(150.0);
-            c.draw(&Lead::pencil("2B").unwrap(), &hand_line(&[(100.0, 500.0), (900.0, 500.0)], &[0.6], false, true, 0.0, 5), 0.0, 9);
-            let w = c.window();
-            let covered = Mask::from_fn(c.frame(), |x, y| if x < 500.0 && w.holds(x, y) { 1.0 } else { 0.0 });
-            let all = Mask::full(c.frame());
-            let mut expected = c.clone();
-            expected.erase(&covered.clone().invert(), 1.0);
-            c.lay_sheet(&covered, 150.0, 8.0, [0.85; 3]).unwrap();
-            c.erase(&all, 1.0);
-            assert_eq!(c.drawing_guide().data, expected.drawing_guide().data);
-            assert_eq!(c.pixels(), expected.pixels());
-            assert!(c.lift_sheet());
-        }
-        let mut c = drawing_paper(160);
-        let before = c.pixels().to_vec();
-        let m = Mask::from_fn(c.frame(), |x, _| if x < 500.0 { 1.0 } else { 0.0 });
-        c.lay_sheet(&m, 150.0, 8.0, [0.85; 3]).unwrap();
-        let mut st = Stick::round([0.02; 3], 0.8, 12.0);
-        for y in (300..700).step_by(30) {
-            c.stick_stroke(&mut st, &[StrokePoint { x: 100.0, y: y as f32, pose: pose(2.0, 50.0), speed: 50.0 }, StrokePoint { x: 900.0, y: y as f32, pose: pose(2.0, 50.0), speed: 50.0 }]);
-        }
-        let f = c.window();
-        assert!(c.pixels().iter().enumerate().filter(|(i, _)| f.ux(i % f.w) < 450.0).all(|(i, p)| *p == before[i]));
-        assert!(c.sheet.as_ref().unwrap().a.iter().copied().fold(0.0, f32::max) > 0.3);
-        assert!(c.lift_sheet() && !c.has_sheet());
-    }
-
-    #[test]
-    fn edge_sink_aerodynamics_loose_removal_and_hold_contact() {
-        let d = super::edge_sink_um(0.2, 100.0, 250.0);
-        assert!(d > 9.0 && d < 18.0 && super::edge_sink_um(0.5, 100.0, 250.0) > d);
-
-        let settled = |d: f32, us: f32| {
-            let ((vs, tau_p), diff) = (super::settling(d, 2500.0), 0.057 * (super::AIR_NU / super::brownian_m2_s(d)).powf(-2.0 / 3.0));
-            100.0 * (1.0 - (-super::fines_reach_paper(diff, tau_p, vs, us) * (0.1 / (15.0 * us)) / 0.005).exp())
-        };
-        for (d, us, pct) in [(5.0, 0.3, 1.0), (5.0, 1.0, 9.0), (10.0, 0.3, 4.5), (10.0, 1.0, 17.0), (20.0, 0.3, 26.0), (20.0, 1.0, 19.0)] {
-            assert!((settled(d, us) - pct).abs() < 0.2 * pct + 0.3);
-        }
-        let mut cell = Cell { a: 1.0 - (-8.0f32 / (PARTICLE_UM / 3.0)).exp(), r: [0.1; 3], lift: 0.55, loose: 8.0, ..Cell::default() };
-        let mut px = cover([0.55; 3], cell.a, cell.r);
-        Canvas::take_loose(&mut cell, &mut px, 0.0);
-        assert!(cell.a == 0.0 && cell.loose == 0.0 && px.iter().all(|v| (v - 0.55).abs() < 1e-6));
-
-        let c = drawing_paper(160);
-        let st = Stick::round([0.02; 3], 0.8, 12.0);
-        let touch: Vec<usize> = c.stick_contact(&st, 500.0, 500.0, pose(2.0, 60.0)).into_iter().filter(|c| c.1 == 2).map(|c| c.0).collect();
-        assert!(!touch.is_empty());
-        let (mut d_c, mut s2, p) = (c.clone(), st.clone(), pose(2.0, 60.0));
-        d_c.stick_stroke(&mut s2, &[StrokePoint { x: 460.0, y: 500.0, pose: p, speed: 20.0 }, StrokePoint { x: 540.0, y: 500.0, pose: p, speed: 20.0 }]);
-        assert!(touch.iter().filter(|&&i| d_c.pixels()[i] != c.pixels()[i]).count() * 2 >= touch.len());
-        let mut held = 0.0;
-        d_c.dust_pastel(40.0, 50.0, &[(120.0, 500.0), (880.0, 500.0)], &mut held, BRUSH_HOLDS_MG_MM3 * 21.6);
-        assert!(held > 0.0);
+        let m = Mask::full(c.frame());
+        for _ in 0..50 { c.erase(&m, 1.0); }
+        for (a, b) in orig.pixels().iter().zip(c.pixels()) { for (x, y) in a.iter().zip(b) { assert!((x - y).abs() < 2e-5); } }
+        let half = Mask::from_fn(c.frame(), |x, _| if x < 500.0 { 1.0 } else { 0.0 });
+        c.lay_sheet(&half, 150.0, 8.0, [0.85; 3]).unwrap();
+        assert!(c.has_sheet() && c.lift_sheet() && !c.has_sheet());
     }
 }

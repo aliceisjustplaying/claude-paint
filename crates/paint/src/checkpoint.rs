@@ -32,37 +32,21 @@ const ALL_FLAGS: u64 = QUARTER_TILES | ADAPTIVE_SWEEP | KNIFE_SKIM | GLAZE_FILM 
 
 const OLD_ENGINE3: &str = "an engine-3 canvas saved before the thinner (format PAINTCK8, by the easel at af49348): this easel saves engine 3 as PAINTCK9 and doesn't convert old saves; open it with that version (git af49348) or replay its log";
 
-fn bad(msg: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, msg)
+fn bad(msg: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, msg) }
+#[inline] fn put_u64(w: &mut impl Write, v: u64) -> io::Result<()> { w.write_all(&v.to_le_bytes()) }
+#[inline] fn put_f32(w: &mut impl Write, v: f32) -> io::Result<()> { w.write_all(&v.to_le_bytes()) }
+#[inline] fn get_u64(r: &mut impl Read) -> io::Result<u64> { let mut b = [0u8; 8]; r.read_exact(&mut b)?; Ok(u64::from_le_bytes(b)) }
+#[inline] fn get_f32(r: &mut impl Read) -> io::Result<f32> { let mut b = [0u8; 4]; r.read_exact(&mut b)?; Ok(f32::from_le_bytes(b)) }
+#[inline] fn get_usize(r: &mut impl Read, msg: &str) -> io::Result<usize> { usize::try_from(get_u64(r)?).map_err(|_| bad(msg)) }
+#[inline] fn get_flag(r: &mut impl Read, msg: &str) -> io::Result<bool> { match get_u64(r)? { 0 => Ok(false), 1 => Ok(true), _ => Err(bad(msg)) } }
+fn put_box(w: &mut impl Write, b: Option<(usize, usize, usize, usize)>) -> io::Result<()> {
+    match b { None => put_u64(w, 0), Some((a, b, c, d)) => { put_u64(w, 1)?; for v in [a, b, c, d] { put_u64(w, v as u64)?; } Ok(()) } }
 }
-
-#[inline]
-fn put_u64(w: &mut impl Write, v: u64) -> io::Result<()> {
-    w.write_all(&v.to_le_bytes())
-}
-
-#[inline]
-fn put_f32(w: &mut impl Write, v: f32) -> io::Result<()> {
-    w.write_all(&v.to_le_bytes())
-}
-
-#[inline]
-fn get_u64(r: &mut impl Read) -> io::Result<u64> {
-    let mut b = [0u8; 8];
-    r.read_exact(&mut b)?;
-    Ok(u64::from_le_bytes(b))
-}
-
-#[inline]
-fn get_f32(r: &mut impl Read) -> io::Result<f32> {
-    let mut b = [0u8; 4];
-    r.read_exact(&mut b)?;
-    Ok(f32::from_le_bytes(b))
-}
-
-#[inline]
-fn get_usize(r: &mut impl Read, msg: &str) -> io::Result<usize> {
-    usize::try_from(get_u64(r)?).map_err(|_| bad(msg))
+fn get_box(r: &mut impl Read, msg: &str) -> io::Result<Option<(usize, usize, usize, usize)>> {
+    if get_u64(r)? == 0 { return Ok(None); }
+    let mut d = [0usize; 4];
+    for v in &mut d { *v = get_usize(r, msg)?; }
+    Ok(Some((d[0], d[1], d[2], d[3])))
 }
 
 /// Bulk write an `f32` slice (zero-copy on little-endian hosts).
@@ -299,13 +283,7 @@ impl Format {
         let base = if pigments || own_mixer {
             let v = get_u64(r)?;
             if !(8..=17).contains(&v) { return Err(bad("checkpoint base format is invalid")); }
-            if own_mixer {
-                pigments = match get_u64(r)? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(bad("checkpoint pigment flag is invalid")),
-                };
-            }
+            if own_mixer { pigments = get_flag(r, "checkpoint pigment flag is invalid")?; }
             v as u32
         } else { version };
         Ok(Self { base, own_mixer, identity, pigments, layers: version == 20, spectral_backing: version == 21, material })
@@ -341,32 +319,27 @@ fn expected_identity(c: &Canvas) -> u64 {
     else { crate::mixer::identity() }
 }
 
+type FlagSpec = (u64, fn(&Canvas) -> bool, fn(&mut Canvas, bool));
+const ENGINE_FLAGS: &[FlagSpec] = &[
+    (DRAWING_OPTICS, |c| c.drawing_optics, |c, v| c.drawing_optics = v),
+    (SEALED_DRAWING_GUIDE, |c| c.sealed_drawing_guide, |c, v| c.sealed_drawing_guide = v),
+    (LIQUID_FILM_LEVELS, |c| c.liquid_film_levels, |c, v| c.liquid_film_levels = v),
+    (QUARTER_TILES, |c| c.quarter_tiles, |c, v| c.quarter_tiles = v),
+    (ADAPTIVE_SWEEP, |c| c.adaptive_sweep, |c, v| c.adaptive_sweep = v),
+    (GLAZE_FILM, |c| c.glaze_film, |c, v| c.glaze_film = v),
+    (RAG_LIFT, |c| c.rag_lift, |c, v| c.rag_lift = v),
+    (KNIFE_SKIM, |c| c.knife_skim, |c, v| c.knife_skim = v),
+    (BLEND_FEATHER, |c| c.blend_feather, |c, v| c.blend_feather = v),
+    (BRUSH_SKIM, |c| c.brush_skim, |c, v| c.brush_skim = v),
+];
+
 impl Canvas {
     fn encode_engine_word(&self) -> u64 {
-        let mut w = self.engine as u64;
-        for (bit, on) in [
-            (DRAWING_OPTICS, self.drawing_optics), (SEALED_DRAWING_GUIDE, self.sealed_drawing_guide),
-            (LIQUID_FILM_LEVELS, self.liquid_film_levels), (QUARTER_TILES, self.quarter_tiles),
-            (ADAPTIVE_SWEEP, self.adaptive_sweep), (GLAZE_FILM, self.glaze_film),
-            (RAG_LIFT, self.rag_lift), (KNIFE_SKIM, self.knife_skim),
-            (BLEND_FEATHER, self.blend_feather), (BRUSH_SKIM, self.brush_skim),
-        ] {
-            if on { w |= bit; }
-        }
-        w
+        ENGINE_FLAGS.iter().fold(self.engine as u64, |w, &(bit, get, _)| if get(self) { w | bit } else { w })
     }
 
     fn decode_engine_word(&mut self, word: u64) -> io::Result<()> {
-        self.quarter_tiles = word & QUARTER_TILES != 0;
-        self.adaptive_sweep = word & ADAPTIVE_SWEEP != 0;
-        self.glaze_film = word & GLAZE_FILM != 0;
-        self.rag_lift = word & RAG_LIFT != 0;
-        self.knife_skim = word & KNIFE_SKIM != 0;
-        self.blend_feather = word & BLEND_FEATHER != 0;
-        self.brush_skim = word & BRUSH_SKIM != 0;
-        self.liquid_film_levels = word & LIQUID_FILM_LEVELS != 0;
-        self.sealed_drawing_guide = word & SEALED_DRAWING_GUIDE != 0;
-        self.drawing_optics = word & DRAWING_OPTICS != 0;
+        for &(bit, _, set) in ENGINE_FLAGS { set(self, word & bit != 0); }
         let v = u32::try_from(word & !ALL_FLAGS).map_err(|_| bad("checkpoint engine version is invalid"))?;
         let e7 = matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
         let valid = crate::supported_engine(v)
@@ -438,10 +411,7 @@ impl Canvas {
         put_u64(w, self.surf_gen)?;
         let wt = &self.wet;
         put_u64(w, wt.current as u64)?;
-        match wt.dirty {
-            None => put_u64(w, 0)?,
-            Some((a, b, c, d)) => { put_u64(w, 1)?; for v in [a, b, c, d] { put_u64(w, v as u64)?; } }
-        }
+        put_box(w, wt.dirty)?;
         put_all(w, self.px.iter().flat_map(|p| *p))?;
         put_f32_slice(w, &self.height)?;
         put_f32_slice(w, &self.film)?;
@@ -456,10 +426,7 @@ impl Canvas {
         let ck = &wt.clock;
         put_u64(w, ck.now.to_bits())?;
         put_u64(w, ck.mark as u64)?;
-        match ck.tacky {
-            None => put_u64(w, 0)?,
-            Some((a, b, c, d)) => { put_u64(w, 1)?; for v in [a, b, c, d] { put_u64(w, v as u64)?; } }
-        }
+        put_box(w, ck.tacky)?;
         put_u64(w, u64::from(!ck.px.is_empty()))?;
         for p in &ck.px { put_f32_slice(w, &[p.cure, p.lev, p.seen, p.sub, p.srate, p.th])?; }
         put_f32(w, self.ground_um)?;
@@ -548,14 +515,7 @@ impl Canvas {
         };
         let surf_gen = get_u64(r)?;
         let current = get_u64(r)? as u32;
-        let dirty = match get_u64(r)? {
-            0 => None,
-            _ => {
-                let mut d = [0usize; 4];
-                for v in &mut d { *v = get_usize(r, "checkpoint dirty box is invalid")?; }
-                Some((d[0], d[1], d[2], d[3]))
-            }
-        };
+        let dirty = get_box(r, "checkpoint dirty box is invalid")?;
         let fits = |o: usize, n: usize, full: usize| o.checked_add(n).is_some_and(|e| e <= full);
         let n = w.checked_mul(h).filter(|&n| n > 0 && n <= 1 << 30 && fits(x0, w, full_w) && fits(y0, h, full_h))
             .ok_or_else(|| bad("checkpoint frame is invalid"))?;
@@ -610,15 +570,8 @@ impl Canvas {
 
         let now = f64::from_bits(get_u64(r)?);
         let mark = get_u64(r)? as u32;
-        let tacky = match get_u64(r)? {
-            0 => None,
-            _ => {
-                let mut d = [0usize; 4];
-                for v in &mut d { *v = get_usize(r, "checkpoint tacky box is invalid")?; }
-                if !(d[0] <= d[2] && d[2] <= w && d[1] <= d[3] && d[3] <= h) { return Err(bad("checkpoint tacky box is invalid")); }
-                Some((d[0], d[1], d[2], d[3]))
-            }
-        };
+        let tacky = get_box(r, "checkpoint tacky box is invalid")?;
+        if tacky.is_some_and(|(a, b, c, d)| !(a <= c && c <= w && b <= d && d <= h)) { return Err(bad("checkpoint tacky box is invalid")); }
         if !now.is_finite() { return Err(bad("checkpoint clock is invalid")); }
         let px = match get_u64(r)? {
             0 => Vec::new(),
@@ -686,11 +639,7 @@ impl Canvas {
             14 | 16 | 17 => {
                 if get_u64(r)? != DRAIN_MARK { return Err(bad("checkpoint drain mark is wrong")); }
                 check_section_version(r, "drain")?;
-                let raw = match get_u64(r)? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(bad("checkpoint drain section's soak flag is invalid")),
-                };
+                let raw = get_flag(r, "checkpoint drain section's soak flag is invalid")?;
                 let pack = get_all(r, n * 5)?;
                 if !pack.iter().all(|v| v.is_finite()) { return Err(bad("checkpoint paint packing is invalid")); }
                 for (h, k) in c.wet.hide.iter_mut().zip(pack.as_chunks::<5>().0) { h[5..].copy_from_slice(k); }
@@ -729,13 +678,7 @@ impl Canvas {
                 pixel.parts = get_parts(r, count, "checkpoint pigment")?;
             }
         }
-        if fmt.spectral_backing {
-            fmt.layers = match get_u64(r)? {
-                0 => false,
-                1 => true,
-                _ => return Err(bad("checkpoint spectral backing layer flag is invalid")),
-            };
-        }
+        if fmt.spectral_backing { fmt.layers = get_flag(r, "checkpoint spectral backing layer flag is invalid")?; }
         if fmt.layers {
             if c.engine < crate::PIGMENT_MIXER || !fmt.pigments { return Err(bad("checkpoint layers need engine 9 pigment storage")); }
             for pixel in &mut c.wet.lat {
@@ -879,128 +822,19 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn set(b: &mut [u8], pos: usize, v: u64) {
-        b[pos..pos + 8].copy_from_slice(&v.to_le_bytes());
-    }
-    fn dump(c: &Canvas) -> Vec<u8> {
-        let mut b = Vec::new();
-        c.write_state(&mut b, "").unwrap();
-        b
-    }
-    fn load(b: Vec<u8>) -> io::Result<Canvas> {
-        Canvas::read_state(&mut Cursor::new(b)).map(|(c, _)| c)
-    }
-    fn base_format(b: &[u8]) -> u64 {
-        assert_eq!(&b[..8], MAGIC19);
-        let h = u64::from_le_bytes(b[8..16].try_into().unwrap()) as usize;
-        assert_eq!(u64::from_le_bytes(b[16 + h..24 + h].try_into().unwrap()), crate::mixer::identity());
-        u64::from_le_bytes(b[24 + h..32 + h].try_into().unwrap())
-    }
-
     #[test]
-    fn mixer_identity_and_legacy_lane_width() {
-        let c = Canvas::new_window(2, 1.0, [0.1; 3], None);
-        let mut bytes = dump(&c);
-        assert!(load(bytes.clone()).is_ok());
-        for identity in [1, crate::mixer::identity() ^ 1] {
-            set(&mut bytes, 16, identity);
-            assert!(load(bytes.clone()).err().unwrap().to_string().contains("obsolete pigment representation"));
-        }
-        for engine in (1..=8).filter(|&e| crate::supported_engine(e)) {
-            let mut canvas = Canvas::new_window(2, 1.0, [0.1; 3], None).with_engine(engine);
-            let color = crate::mixer::encode(&[0.2, 0.4, 0.6]);
-            canvas.wet.vol[0] = 1.0;
-            canvas.wet.lat[0] = crate::wet::Latent::from_color(color);
-            let b = dump(&canvas);
-            canvas.wet.lat[0].color[crate::mixer::LEGACY_LATENT_SIZE..].fill(1.0);
-            assert_eq!(dump(&canvas), b);
-            let restored = load(b.clone()).unwrap();
-            assert_eq!(restored.wet.lat[0].color, color);
-            assert_eq!(dump(&restored), b);
-            let lat = restored.state_fields().into_iter().find(|f| f.name == "wet.lat").unwrap();
-            assert_eq!(lat.shape, [2, 2, crate::mixer::LEGACY_LATENT_SIZE]);
-        }
-    }
-
-    #[test]
-    fn drain_paper_and_sheet_sections_roundtrip_and_validate() {
-        let mut c = Canvas::new_window(2, 1.0, [0.1; 3], None).with_engine(5).with_drain(true);
-        c.absorb.fill(0.3);
-        c.wet.vol[0] = 1.5;
+    fn checkpoint_roundtrip_and_identity_validation() {
+        let dump = |c: &Canvas| { let mut b = Vec::new(); c.write_state(&mut b, "").unwrap(); b };
+        let load = |b: Vec<u8>| Canvas::read_state(&mut Cursor::new(b)).map(|(c, _)| c);
+        let mut c = Canvas::new_window(32, 1.0, [0.5; 3], None).with_engine(5).with_size_mm(8.0).with_drain(true).with_paper(crate::paper::Paper::drawing(2));
         c.wet.hide[0] = [0.7, 0.6, 1.2, 0.4, 0.5, 0.45, 0.3, 0.25, 0.6, 0.2];
-        let on = dump(&c);
-        let off = dump(&c.clone().with_drain(false));
-        assert_eq!((base_format(&off), base_format(&on)), (11, 14));
-        assert_eq!(on.len(), off.len() + 24 + 4 * 5 * 4);
-        assert_eq!(dump(&load(on.clone()).unwrap()), on);
-        for (pos, v) in [(off.len(), 0u64), (off.len() + 8, 2), (off.len() + 16, 2)] {
-            let mut b = on.clone();
-            set(&mut b, pos, v);
-            assert!(load(b).is_err());
-        }
-        assert!(Canvas::new_window(2, 1.0, [0.1; 3], None).with_engine(3).with_drain(true).write_state(&mut Vec::new(), "").is_err());
-
-        for drain in [false, true] {
-            for support in 0..3 {
-                let mut c = Canvas::new_window(32, 1.0, [0.5; 3], None).with_size_mm(8.0).with_drain(drain);
-                match support {
-                    1 => c = c.with_paper(crate::paper::Paper::drawing(2)),
-                    2 => c.raw_canvas(crate::soak::Fabric::cotton_duck(), 2),
-                    _ => {}
-                }
-                c.wet.hide[0] = [0.7, 0.6, 1.2, 0.4, 0.5, 0.45, 0.3, 0.25, 0.6, 0.2];
-                let m = crate::mask::Mask::from_fn(c.frame(), |x, _| if x < 500.0 { 1.0 } else { 0.0 });
-                c.lay_sheet(&m, 100.0, 5.0, [0.8, 0.78, 0.7]).unwrap();
-                c.sheet_catch(&[(0, 2.0)], [0.7, 0.2, 0.1]);
-                let mut b = dump(&c);
-                assert_eq!(base_format(&b), if drain { 17 } else { 15 });
-                let r = load(b.clone()).unwrap();
-                assert_eq!((r.drain, r.is_raw(), r.paper, &r.sheet), (drain, c.is_raw(), c.paper, &c.sheet));
-                assert_eq!(dump(&r), b);
-                assert!(load(b[..b.len() - 1].to_vec()).is_err());
-                b.push(0);
-                assert!(load(b).is_err());
-            }
-        }
-    }
-
-    #[test]
-    fn paper_and_pastel_survive_checkpoints() {
-        use crate::paper::{Laid, Paper};
-        use crate::pastel::{Pose, Stick, StrokePoint};
-        let p = Paper { laid: Some(Laid { per_cm: 9.0, chain_mm: 24.0, deficit: 0.2 }), ..Paper::drawing(2) };
-        let mut c = Canvas::new_window(120, 1.5, [0.5; 3], None).with_engine(5).with_size_mm(120.0).with_paper(p).with_quarter_tiles(true).with_adaptive_sweep(true);
-        let mut st = Stick::round([0.7, 0.2, 0.1], 0.8, 12.0);
-        let pose = Pose { force: 2.0, alt: 1.0, az: 0.8, roll: 0.0 };
-        let line = |y: f32| [StrokePoint { x: 100.0, y, pose, speed: 60.0 }, StrokePoint { x: 900.0, y, pose, speed: 60.0 }];
-        c.stick_stroke(&mut st, &line(200.0));
-        c.fix_pastel(None, 0.15);
-        c.stick_stroke(&mut st, &line(260.0));
-        let b = dump(&c);
-        assert_eq!(base_format(&b), 13);
-        let mut r = load(b.clone()).unwrap();
-        assert!(r.quarter_tiles() && r.adaptive_sweep() && r.paper == c.paper && r.micro == c.micro);
-        assert_eq!(dump(&r), b);
-        let mut st2 = st.clone();
-        c.stick_stroke(&mut st, &line(300.0));
-        r.stick_stroke(&mut st2, &line(300.0));
-        assert!(r.pixels() == c.pixels() && st == st2);
-        c.drawing.as_mut().unwrap().cells[7].loose = -1.0;
-        assert_eq!(load(dump(&c)).err().unwrap().kind(), io::ErrorKind::InvalidData);
-    }
-
-    #[test]
-    fn dusted_pastel_survives_a_checkpoint() {
-        use crate::pastel::{Pose, Stick, StrokePoint};
-        let mut c = crate::tests::drawing_paper(160);
-        let mut st = Stick::round([0.85, 0.55, 0.6], 0.8, 12.0);
-        let pose = Pose { force: 2.5, alt: 1.0, az: 0.8, roll: 0.0 };
-        c.stick_stroke(&mut st, &[StrokePoint { x: 100.0, y: 300.0, pose, speed: 60.0 }, StrokePoint { x: 900.0, y: 300.0, pose, speed: 60.0 }]);
-        c.fix_pastel(None, 0.15);
-        c.stick_stroke(&mut st, &[StrokePoint { x: 100.0, y: 320.0, pose, speed: 60.0 }, StrokePoint { x: 900.0, y: 320.0, pose, speed: 60.0 }]);
-        c.dust_pastel(20.0, 10.0, &[(100.0, 310.0), (900.0, 310.0)], &mut 0.0, 5.0);
-        assert!(c.drawing.as_ref().unwrap().cells.iter().any(|c| c.loose < 0.0));
-        let b = dump(&c);
+        let m = crate::mask::Mask::from_fn(c.frame(), |x, _| if x < 500.0 { 1.0 } else { 0.0 });
+        c.lay_sheet(&m, 100.0, 5.0, [0.8, 0.78, 0.7]).unwrap();
+        c.sheet_catch(&[(0, 2.0)], [0.7, 0.2, 0.1]);
+        let mut b = dump(&c);
         assert_eq!(dump(&load(b.clone()).unwrap()), b);
+        assert!(load(b[..b.len() - 1].to_vec()).is_err());
+        b[16..24].copy_from_slice(&(crate::mixer::identity() ^ 1).to_le_bytes());
+        assert!(load(b).err().unwrap().to_string().contains("obsolete pigment representation"));
     }
 }

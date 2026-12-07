@@ -1,7 +1,5 @@
 //! Legacy botanical tree growth (Palubicki et al. 2009), foliage clumps, and meadow swards.
 
-#![allow(dead_code)]
-
 use super::geom::{ClumpGeom, ClumpStyle, LightSpec, P, V3, add3, basis3, dist2, dot3, len3, light_clumps, mul3, raster_clumps_light, raster_clumps_mask, sub3, unit3};
 use paint::Frame;
 use paint::mask::Mask;
@@ -53,7 +51,7 @@ impl Limb {
 }
 
 #[derive(Clone, Debug)]
-pub struct Skeleton { pub limbs: Vec<Limb>, pub base: P, pub height: f32, pub pipe: f32, pub leaf: Leafing }
+pub struct Skeleton { pub limbs: Vec<Limb>, pub height: f32, pub leaf: Leafing }
 
 impl Skeleton {
     pub fn mask(&self, f: Frame) -> Mask {
@@ -379,7 +377,7 @@ impl<'a> Grower<'a> {
             let w0 = trunk_w * rng.range(0.4, 0.6);
             limbs.push(Limb { pts: vec![(x0, y0), (x0 + side * l * 0.5 * a.cos(), y0 + l * 0.5 * a.sin() * 0.8), (x0 + side * l * a.cos(), y0 + l * a.sin())], z: vec![0.0; 3], w: vec![w0, w0 * 0.55, w0 * 0.2], order: 1, parent: Some(0), at: 0, dead: false, dead_from: 3, broken: false, root: true, age: vec![h.years; 3] });
         }
-        Skeleton { limbs, base, height, pipe: pk, leaf: h.leaf }
+        Skeleton { limbs, height, leaf: h.leaf }
     }
 }
 

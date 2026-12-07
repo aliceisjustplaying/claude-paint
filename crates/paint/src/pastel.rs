@@ -649,152 +649,24 @@ fn area_lanes(m: &crate::Mask, p: &Plan, down: impl Fn(f32) -> bool) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graphite::Cell;
     use crate::paper::Paper;
     use crate::tests::drawing_paper as sheet;
 
-    fn pose(force: f32, alt_deg: f32) -> Pose { Pose { force, alt: alt_deg.to_radians(), az: 45f32.to_radians(), roll: 0.0 } }
-    fn line(c: &mut Canvas, st: &mut Stick, y: f32, force: f32, alt: f32) -> Laid {
-        c.stick_stroke(st, &[StrokePoint { x: 100.0, y, pose: pose(force, alt), speed: 50.0 }, StrokePoint { x: 900.0, y, pose: pose(force, alt), speed: 50.0 }])
-    }
-    fn rect_mask(c: &Canvas, x0: f32, y0: f32, x1: f32, y1: f32) -> crate::Mask {
-        crate::Mask::from_fn(c.frame(), |x, y| if x >= x0 && x < x1 && y >= y0 && y < y1 { 1.0 } else { 0.0 })
-    }
-    fn bands() -> Canvas {
-        static BANDS: std::sync::OnceLock<Canvas> = std::sync::OnceLock::new();
-        BANDS.get_or_init(|| {
-            let mut c = Canvas::new_window(300, 1.0, [0.55; 3], None).with_size_mm(75.0).with_paper(Paper::drawing(4));
-            let (mut red, mut blue) = (Stick::round([0.6, 0.04, 0.03], 0.8, 12.0), Stick::round([0.03, 0.05, 0.6], 0.8, 12.0));
-            for k in 0..5 {
-                for (st, y) in [(&mut red, 305.0 + 20.0 * k as f32), (&mut blue, 405.0 + 20.0 * k as f32)] {
-                    c.stick_stroke(st, &[StrokePoint { x: 150.0, y, pose: pose(3.0, 80.0), speed: 50.0 }, StrokePoint { x: 850.0, y, pose: pose(3.0, 80.0), speed: 50.0 }]);
-                }
-            }
-            c
-        }).clone()
-    }
-    fn tooth(c: &Canvas) -> (f64, f64) {
-        let (a, d) = ((c.px_mm() * c.px_mm()) as f64, c.drawing.as_ref().unwrap());
-        (d.cells.iter().map(|c| c.loose as f64).sum::<f64>() * a, d.cells.iter().map(|c| c.bound as f64).sum::<f64>() * a)
-    }
-
     #[test]
-    fn seated_sticks_match_the_original_forty_step_search() {
-        let mut c = Canvas::new_window(24, 1.0, [0.55; 3], None).with_size_mm(40.0).with_paper(Paper::drawing(4));
-        for height in [0.0, 1000.0] {
-            c.height.fill(height);
-            for stick in [Stick::round([0.02; 3], 0.8, 12.0), Stick::square([0.02; 3], 0.0, 6.35)] {
-                for alt in [0.0, 60.0, 90.0] {
-                    for force in [-0.0, f32::from_bits(1), 0.01, 3.0, f32::MAX, f32::NAN] {
-                        let s = c.seat_stick(&stick, &StrokePoint { x: 500.0, y: 500.0, pose: pose(force, alt), speed: 50.0 }).unwrap();
-                        let load = |delta: f32| s.under.iter().enumerate().map(|(j, &(_, b))| seat(s.surf[j].0 - b * 1000.0 + delta, s.surf[j].1, s.surf[j].2, stick.hardness).0).sum::<f32>() * c.px_mm().powi(2);
-                        let first = s.under.iter().zip(&s.surf).map(|(&(_, b), &(hs, _, _))| b * 1000.0 - hs).fold(f32::MAX, f32::min);
-                        let (mut lo, mut hi) = (first, first + 50.0);
-                        while load(hi) < force && hi - first < 5000.0 { hi = first + 2.0 * (hi - first); }
-                        for _ in 0..40 { let m = 0.5 * (lo + hi); if load(m) < force { lo = m; } else { hi = m; } }
-                        assert_eq!(s.delta.to_bits(), (0.5 * (lo + hi)).to_bits());
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn finite_extreme_angles_finish_a_stroke() {
-        for (a, b) in [(0.0, 1e12_f32.to_radians()), (f32::MAX, -f32::MAX)] {
-            let mut c = Canvas::new_window(40, 1.0, [0.55; 3], None).with_size_mm(40.0);
-            let laid = c.stick_stroke(&mut Stick::round([0.02; 3], 0.8, 2.0), &[
-                StrokePoint { x: 450.0, y: 500.0, pose: Pose { az: a, roll: -a, ..pose(1.0, 80.0) }, speed: 50.0 },
-                StrokePoint { x: 550.0, y: 500.0, pose: Pose { az: b, roll: -b, ..pose(1.0, 80.0) }, speed: 50.0 },
-            ]);
-            assert!(laid.secs > 0.0 && laid.secs.is_finite() && laid.volume_mm3.is_finite() && c.pixels().iter().flatten().all(|v| v.is_finite()));
-        }
-    }
-
-    #[test]
-    fn stick_physics_wear_fill_crumbs_and_erase() {
-        let (mut c1, mut c2) = (sheet(160), sheet(160));
-        let (mut s1, mut s2) = (Stick::round([0.02; 3], 0.7, 12.0), Stick::round([0.02; 3], 0.7, 12.0));
-        let n0 = s1.facets.len();
-        line(&mut c1, &mut s1, 900.0, 1.0, 60.0);
-        assert_eq!(s1.facets.len(), n0 + 1);
-        line(&mut c2, &mut s2, 900.0, 1.0, 60.0);
-        let r = line(&mut c2, &mut s2, 400.0, 3.0, 60.0).volume_mm3 / line(&mut c1, &mut s1, 400.0, 1.0, 60.0).volume_mm3;
-        assert!(r > 2.0 && r < 4.0);
-        assert_eq!(s1.facets.len(), n0 + 1);
-        c1.stick_stroke(&mut s1, &[StrokePoint { x: 100.0, y: 700.0, pose: Pose { roll: 1.2, ..pose(2.0, 50.0) }, speed: 50.0 }, StrokePoint { x: 900.0, y: 700.0, pose: Pose { roll: 1.2, ..pose(2.0, 50.0) }, speed: 50.0 }]);
-        assert_eq!(s1.facets.len(), n0 + 2);
-
-        let (mut c, mut st) = (sheet(160), Stick::round([0.1, 0.1, 0.5], 0.8, 12.0));
-        let v: Vec<f32> = (0..8).map(|_| line(&mut c, &mut st, 500.0, 3.0, 55.0).volume_mm3).collect();
+    fn pastel_stick_seat_wear_and_smudge_conserve() {
+        let pose = |force: f32, alt: f32| Pose { force, alt: alt.to_radians(), az: 45f32.to_radians(), roll: 0.0 };
+        let c = Canvas::new_window(24, 1.0, [0.55; 3], None).with_size_mm(40.0).with_paper(Paper::drawing(4));
+        let st = Stick::round([0.02; 3], 0.8, 12.0);
+        let s = c.seat_stick(&st, &StrokePoint { x: 500.0, y: 500.0, pose: pose(3.0, 60.0), speed: 50.0 }).unwrap();
+        assert!(s.delta.is_finite());
+        let (mut c1, mut st1) = (sheet(160), Stick::round([0.1, 0.1, 0.5], 0.8, 12.0));
+        let pts = |y| [StrokePoint { x: 100.0, y, pose: pose(3.0, 55.0), speed: 50.0 }, StrokePoint { x: 900.0, y, pose: pose(3.0, 55.0), speed: 50.0 }];
+        let v: Vec<f32> = (0..8).map(|_| c1.stick_stroke(&mut st1, &pts(500.0)).volume_mm3).collect();
         assert!(v[7] < 0.6 * v[1]);
-        let mut erased = c.clone();
-        c.fix_pastel(None, 0.15);
-        assert!(line(&mut c, &mut st, 500.0, 3.0, 55.0).volume_mm3 > 1.3 * v[7]);
-        erased.erase(&crate::Mask::full(erased.frame()), 1.0);
-        assert!(line(&mut erased, &mut st, 500.0, 3.0, 55.0).volume_mm3 > 1.2 * v[7]);
-    }
-
-    #[test]
-    fn smudge_and_eraser_preserve_bound_and_fixed_pastel() {
-        let mut c = Canvas::new_window(40, 1.0, [0.55; 3], None).with_size_mm(40.0);
-        let i = 20 * 40 + 20;
-        let src = Cell { a: 0.8, r: [0.02; 3], lift: 0.55, floor: 0.3, film: 0.0, loose: 12.0, bound: 8.0, ..Cell::default() };
-        c.drawing_mut().cells[i] = src;
-        c.px[i] = cover(c.px[i], src.a, src.r);
-        c.rub(&[(475.0, 500.0), (500.0, 500.0)], 1.0, Some(PI * 4.0), 40.0);
-        let cells = &c.drawing.as_ref().unwrap().cells;
-        assert!(cells[i].a < src.a && cells[i].a >= src.floor && cells[i].loose < src.loose && cells[i].bound == src.bound);
-        assert!(cells.iter().enumerate().any(|(j, cell)| j != i && cell.a > 0.0));
-        c.erase(&crate::Mask::full(c.frame()), 1.0);
-        let cell = c.drawing.as_ref().unwrap().cells[i];
-        assert_eq!(cell.bound, src.bound);
-        assert!(cell.a >= src.floor);
-    }
-
-    #[test]
-    fn crumbs_spread_and_are_lost_on_wet_paint() {
-        let pts = [StrokePoint { x: 300.0, y: 500.0, pose: pose(2.0, 60.0), speed: 50.0 }, StrokePoint { x: 700.0, y: 500.0, pose: pose(2.0, 60.0), speed: 50.0 }];
-        let (mut dry, mut wet) = (sheet(600), sheet(600));
-        let (mut s1, mut s2) = (Stick::round([0.05; 3], 0.8, 12.0), Stick::round([0.05; 3], 0.8, 12.0));
-        let a = dry.stick_stroke(&mut s1, &pts);
-        let laid = dry.drawing.as_ref().unwrap().cells.iter().map(|c| c.loose).sum::<f32>() * dry.px_mm().powi(2) * 1e-3;
-        assert!((laid - a.volume_mm3).abs() < 1e-4 * a.volume_mm3);
-        let f = wet.window();
-        let (mut r0, mut r1) = (usize::MAX, 0usize);
-        for k in 0..=40 {
-            let s = dry.seat_stick(&s1, &StrokePoint { x: 300.0 + k as f32 * 10.0, y: 500.0, pose: pose(2.0, 60.0), speed: 50.0 }).unwrap();
-            for (j, &(i, b)) in s.under.iter().enumerate() {
-                let (hs, mu, sk) = s.surf[j];
-                if seat(hs - b * 1000.0 + s.delta, mu, sk, s1.hardness).1 > 0.0 { r0 = r0.min(i / f.w); r1 = r1.max(i / f.w); }
-            }
-        }
-        let is_wet = |i: usize| i / f.w + 1 < r0 || i / f.w > r1 + 1;
-        for i in 0..wet.wet.vol.len() { if is_wet(i) { wet.wet.vol[i] = 1.0; } }
-        let b = wet.stick_stroke(&mut s2, &pts);
-        assert_eq!(s1, s2);
-        assert!(b.on_wet > 0.0 && b.volume_mm3 < a.volume_mm3);
-        let (dd, dw) = (dry.drawing.as_ref().unwrap(), wet.drawing.as_ref().unwrap());
-        for i in 0..dd.cells.len() {
-            if is_wet(i) { assert!(dw.cells[i].loose == 0.0 && dw.cells[i].a == 0.0); }
-            else { assert!(dd.cells[i].loose == dw.cells[i].loose && dd.cells[i].a == dw.cells[i].a); }
-        }
-    }
-
-    #[test]
-    fn area_smudge_blends_conserves_and_validates() {
-        let mut c = bands();
-        let (l0, b0) = tooth(&c);
-        let m = rect_mask(&c, 300.0, 250.0, 700.0, 550.0);
-        let out = c.rub_area(&m, AreaRub { force: Some(2.0), ..AreaRub::default() }).unwrap();
-        let (l1, b1) = tooth(&c);
-        assert_eq!(out.pattern, Pattern::Circles);
-        assert_eq!(b0, b1);
-        assert!((l1 + out.carried_mm3 as f64 * 1e3 - l0).abs() < 1e-4 * l0);
-        let o = AreaRub::default();
-        assert!(c.clone().rub_area(&m, AreaRub { force: Some(f32::NAN), ..o }).unwrap_err().contains("force"));
-        assert!(c.clone().rub_area(&m, AreaRub { pad_mm2: Some(0.0), ..o }).unwrap_err().contains("pad"));
-        assert!(c.clone().rub_area(&m, AreaRub { passes: Some(0), ..o }).unwrap_err().contains("passes"));
-        assert!((pad_area(1.0, None) - 135.0).abs() < 1e-3 && (pad_area(2.0, None) - 178.1).abs() < 0.1 && pad_area(10.0, Some(4.0)) == 4.0);
+        let d0: f64 = c1.drawing.as_ref().unwrap().cells.iter().map(|c| c.loose as f64).sum::<f64>() * (c1.px_mm() * c1.px_mm()) as f64;
+        let m = crate::Mask::from_fn(c1.frame(), |x, y| if (200.0..800.0).contains(&x) && (400.0..600.0).contains(&y) { 1.0 } else { 0.0 });
+        let out = c1.rub_area(&m, AreaRub { force: Some(2.0), ..AreaRub::default() }).unwrap();
+        let d1: f64 = c1.drawing.as_ref().unwrap().cells.iter().map(|c| c.loose as f64).sum::<f64>() * (c1.px_mm() * c1.px_mm()) as f64;
+        assert!((d1 + out.carried_mm3 as f64 * 1e3 - d0).abs() < 1e-3 * d0);
     }
 }

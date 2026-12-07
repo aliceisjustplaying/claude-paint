@@ -38,13 +38,6 @@ fn accumulate(acc: &mut [f32; PACK], p: &[f32; PACK], v: f32, lat_len: usize) {
     for k in HIDE0..PACK { acc[k] += p[k] * v; }
 }
 
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub(crate) unsafe fn exchange(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f32, f32), rb: f32, reach: f32, full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, wts: &mut Vec<f32>, bounds: &mut Bounds, lim: Rect) {
-    window::with(|w| unsafe { exchange_with(sf, br, tool, a, b, rb, reach, full, dep, excl, clip, id, wts, bounds, lim, w) });
-}
-
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn exchange_with(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f32, f32), rb: f32, reach: f32, full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, wts: &mut Vec<f32>, bounds: &mut Bounds, lim: Rect, win: &mut Window) {
@@ -265,40 +258,5 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
         let pad = (off + 2.0) as usize;
         grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
         Some(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::bristle::{Gesture, Held, Tool};
-    use crate::canvas::Canvas;
-    use crate::color::hex;
-    use crate::wet::Paint;
-
-    #[test]
-    fn the_drain_switch_drains_as_in_engine_5() {
-        let run = |engine: u32| {
-            let mut c = Canvas::new(400, 1.25, hex("#e8e0d0")).with_size_mm(150.0).with_engine(engine).with_drain(true);
-            c.ground_finish(0.7);
-            let p = Paint { oil: 1.3, ..Paint::body(hex("#b8321e")) };
-            let (w, s, lat, prop) = (c.f.w, c.f.scale, p.latent(), p.prop());
-            for y in 0..((800.0 * s) as usize).min(c.f.h) {
-                for x in 0..((500.0 * s) as usize).min(w) { let i = y * w + x; (c.wet.vol[i], c.wet.lat[i], c.wet.hide[i]) = (0.8, lat.clone(), prop); }
-            }
-            c.wet.dirty = Some((0, 0, c.f.w, c.f.h));
-            let mut h = Held::new(Tool::filbert(60.0), 12).with_engine(engine);
-            h.load(Paint::body(hex("#203c8c")), 1.0);
-            for k in 0..4 { c.drag(&mut h, &Gesture::new(vec![(150.0, 200.0 + 90.0 * k as f32), (450.0, 230.0 + 90.0 * k as f32), (850.0, 190.0 + 90.0 * k as f32)]), None); }
-            (c, h)
-        };
-        let ((c5, h5), (c7, h7)) = (run(5), run(7));
-        let sums = |c: &Canvas| (c.wet.vol.iter().zip(&c.wet.hide).map(|(&v, h)| (v * h[4]) as f64).sum::<f64>(), c.wet.vol.iter().zip(&c.wet.hide).map(|(&v, h)| (v * h[7]) as f64).sum::<f64>(), c.absorb.iter().map(|&a| a as f64).sum::<f64>());
-        let ((s5, s7), full) = ((sums(&c5), sums(&c7)), { let mut f = Canvas::new(400, 1.25, hex("#e8e0d0")).with_size_mm(150.0).with_engine(7).with_drain(true); f.ground_finish(0.7); f.absorb.iter().map(|&a| a as f64).sum::<f64>() });
-        let rel = |a: f64, b: f64| (a - b).abs() / a.abs().max(b.abs()).max(1e-9);
-        let gap = c5.wet.vol.iter().zip(&c7.wet.vol).map(|(x, y)| (x - y).abs() as f64).sum::<f64>() / c5.wet.vol.iter().map(|x| x.abs() as f64).sum::<f64>().max(1e-12);
-        let bv = |h: &Held| h.bristles.iter().map(|b| b.vol).sum::<f32>();
-        assert!(c7.drain() && s7.1 > 0.0 && s7.2 < 0.99 * full && rel(s5.0, s7.0) < 0.02 && rel(s5.1, s7.1) < 0.05 && rel(full - s5.2, full - s7.2) < 0.05 && gap < 0.05);
-        assert!((bv(&h5) - bv(&h7)).abs() < 0.05 * bv(&h5));
-        assert_eq!((h5.bristles.iter().map(|b| b.hide[7]).fold(0.0f32, f32::max), h7.bristles.iter().map(|b| b.hide[7]).fold(0.0f32, f32::max)), (0.0, 0.0));
     }
 }

@@ -75,15 +75,6 @@ impl Mask {
         self
     }
 
-    pub fn mul_fn(mut self, g: impl Fn(f32, f32) -> f32 + Sync) -> Self {
-        let (inv, w) = (1.0 / self.f.scale, self.f.w);
-        self.data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-            let yu = (y as f32 + 0.5) * inv;
-            for (x, v) in row.iter_mut().enumerate() { *v *= g((x as f32 + 0.5) * inv, yu); }
-        });
-        self
-    }
-
     pub fn mul(mut self, o: &Mask) -> Self { self.data.par_iter_mut().zip(&o.data).for_each(|(a, b)| *a *= b); self }
     pub fn union(mut self, o: &Mask) -> Self { self.data.par_iter_mut().zip(&o.data).for_each(|(a, b)| *a = a.max(*b)); self }
     pub fn subtract(mut self, o: &Mask) -> Self { self.data.par_iter_mut().zip(&o.data).for_each(|(a, b)| *a *= 1.0 - b); self }

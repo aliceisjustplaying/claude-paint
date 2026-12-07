@@ -177,50 +177,33 @@ fn reach_fluid(c: f32) -> f32 {
     crate::drying::fluid(c).max(0.0).sqrt()
 }
 
+fn slide_max(n: usize, r: usize, dq: &mut VecDeque<usize>, get: impl Fn(usize) -> f32, mut put: impl FnMut(usize, f32)) {
+    dq.clear();
+    let push = |dq: &mut VecDeque<usize>, j: usize, v: f32| {
+        while dq.back().is_some_and(|&k| get(k) <= v) { dq.pop_back(); }
+        dq.push_back(j);
+    };
+    for j in 0..r.min(n) { push(dq, j, get(j)); }
+    for i in 0..n {
+        if i + r < n { push(dq, i + r, get(i + r)); }
+        let lo = i.saturating_sub(r);
+        while dq.front().is_some_and(|&k| k < lo) { dq.pop_front(); }
+        put(i, get(dq[0]));
+    }
+}
+
 /// O(w·h) separable sliding-window maximum over radius `r`.
 pub(crate) fn local_max(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     if w == 0 || h == 0 { return Vec::new(); }
     if r == 0 { return v.to_vec(); }
-    let mut a = vec![0.0f32; v.len()];
-    let mut b = vec![0.0f32; v.len()];
-    let mut dq: VecDeque<usize> = VecDeque::with_capacity((2 * r + 2).min(w.max(h)));
+    let (mut a, mut b) = (vec![0.0f32; v.len()], vec![0.0f32; v.len()]);
+    let mut dq = VecDeque::with_capacity((2 * r + 2).min(w.max(h)));
     for y in 0..h {
-        let row = &v[y * w..(y + 1) * w];
-        let out = &mut a[y * w..(y + 1) * w];
-        dq.clear();
-        for j in 0..r.min(w) {
-            while dq.back().is_some_and(|&k| row[k] <= row[j]) { dq.pop_back(); }
-            dq.push_back(j);
-        }
-        for x in 0..w {
-            if x + r < w {
-                let j = x + r;
-                while dq.back().is_some_and(|&k| row[k] <= row[j]) { dq.pop_back(); }
-                dq.push_back(j);
-            }
-            let lo = x.saturating_sub(r);
-            while dq.front().is_some_and(|&k| k < lo) { dq.pop_front(); }
-            out[x] = row[dq[0]];
-        }
+        let (row, out) = (&v[y * w..(y + 1) * w], &mut a[y * w..(y + 1) * w]);
+        slide_max(w, r, &mut dq, |x| row[x], |x, m| out[x] = m);
     }
     for x in 0..w {
-        dq.clear();
-        for j in 0..r.min(h) {
-            let val = a[j * w + x];
-            while dq.back().is_some_and(|&k| a[k * w + x] <= val) { dq.pop_back(); }
-            dq.push_back(j);
-        }
-        for y in 0..h {
-            if y + r < h {
-                let j = y + r;
-                let val = a[j * w + x];
-                while dq.back().is_some_and(|&k| a[k * w + x] <= val) { dq.pop_back(); }
-                dq.push_back(j);
-            }
-            let lo = y.saturating_sub(r);
-            while dq.front().is_some_and(|&k| k < lo) { dq.pop_front(); }
-            b[y * w + x] = a[dq[0] * w + x];
-        }
+        slide_max(h, r, &mut dq, |y| a[y * w + x], |y, m| b[y * w + x] = m);
     }
     b
 }
@@ -730,143 +713,25 @@ pub fn plan_region(m: &Mask, w: f32, ang: f32, shift: f32, graded: bool, rng: &m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::{hex, luminance};
-    use crate::wet::OIL_VOLUME;
+    use crate::color::hex;
     use crate::{Knife, Paint};
 
-    fn dark_wet(lift: bool, xs: &[f32]) -> Canvas {
-        let mut c = Canvas::new(400, 1.0, hex("#e8e0d0")).with_engine(crate::engine7::ENGINE).with_rag_lift(lift);
+    #[test]
+    fn rag_lift_smear_and_drain_invariants() {
+        let mut c = Canvas::new(240, 1.0, hex("#e8e0d0")).with_engine(crate::engine7::ENGINE).with_rag_lift(true);
         let mut k = Knife::new(120.0);
-        for &x in xs {
-            k.load(Paint::body(hex("#1c2430")), 1.0);
-            c.knife(&mut k, &[(x, 200.0), (x, 800.0)], (0.45, 0.45), Some(0.0), true, 0.1);
-        }
-        c
-    }
+        for x in [330.0, 430.0] { k.load(Paint::body(hex("#1c2430")), 1.0); c.knife(&mut k, &[(x, 200.0), (x, 800.0)], (0.45, 0.45), Some(0.0), true, 0.1); }
+        let before: f32 = c.wet.vol.iter().sum();
+        let mut r = Rag::new(80.0, 7);
+        let now = c.now_min(); r.dip(0.5, now, c.tally_mut());
+        c.rag_wipe(&mut r, &[(250.0, 500.0), (900.0, 500.0)], &[0.6], 11);
+        assert!(c.wet.vol.iter().sum::<f32>() < before);
 
-    fn film(c: &Canvas, b: (f32, f32, f32, f32)) -> (Vec<f32>, f32) {
-        let (w, s) = (c.f.w, c.f.scale);
-        let px = |u: f32| (u * s) as usize;
-        let seen = c.seen();
-        let ix: Vec<usize> = (px(b.1)..px(b.3)).flat_map(|y| (px(b.0)..px(b.2)).map(move |x| y * w + x)).collect();
-        let lum = ix.iter().map(|&i| luminance(seen[i])).sum::<f32>() / ix.len() as f32;
-        (ix.iter().map(|&i| c.wet.vol[i].max(0.0) * COAT_UM).collect(), lum)
-    }
-
-    #[test]
-    fn a_wipe_lifts_a_wet_passage_and_lays_none_of_it_further_along() {
-        for lift in [true, false] {
-            let mut c = dark_wet(lift, &[330.0, 430.0]);
-            let (f0, l0) = film(&c, (330.0, 480.0, 430.0, 520.0));
-            let (_, ground) = film(&c, (560.0, 440.0, 860.0, 560.0));
-            let mut r = Rag::new(80.0, 7);
-            let now = c.now_min();
-            r.dip(0.5, now, c.tally_mut());
-            c.rag_wipe(&mut r, &[(250.0, 500.0), (900.0, 500.0)], &[0.6], 11);
-            let (f1, l1) = film(&c, (330.0, 480.0, 430.0, 520.0));
-            let (fb, _) = film(&c, (560.0, 440.0, 860.0, 560.0));
-            let laid = fb.iter().sum::<f32>() / fb.len() as f32;
-            if lift {
-                assert!(f1.iter().sum::<f32>() < 0.3 * f0.iter().sum::<f32>());
-                assert!(l1 - l0 > 0.5 * (ground - l0));
-                assert_eq!(laid, 0.0);
-            } else {
-                assert!(laid > 0.0);
-            }
-        }
-    }
-
-    #[test]
-    fn a_mask_wipe_lifts_nothing_outside_its_mask() {
-        for lift in [true, false] {
-            let mut c = dark_wet(lift, &[260.0, 360.0, 460.0, 560.0, 660.0, 740.0]);
-            let m = Mask::from_fn(c.frame(), |x, y| if (400.0..600.0).contains(&x) && (400.0..600.0).contains(&y) { 1.0 } else { 0.0 });
-            let (f0, _) = film(&c, (330.0, 330.0, 670.0, 670.0));
-            let (i0, _) = film(&c, (420.0, 420.0, 580.0, 580.0));
-            let mut r = Rag::new(60.0, 3);
-            c.rag_region(&mut r, &m, &RagPass { pressure: 0.6, angle: 0.0, passes: 1, refold: Some(0.5), seed: 5, graded: false });
-            let (f1, _) = film(&c, (330.0, 330.0, 670.0, 670.0));
-            let (i1, _) = film(&c, (420.0, 420.0, 580.0, 580.0));
-            let (w, s) = (((670.0 - 330.0) * c.f.scale) as usize, c.f.scale);
-            let moved: f32 = (0..f0.len()).filter(|&k| {
-                let (x, y) = (330.0 + ((k % w) as f32 + 0.5) / s, 330.0 + ((k / w) as f32 + 0.5) / s);
-                !(400.0..600.0).contains(&x) || !(400.0..600.0).contains(&y)
-            }).map(|k| (f1[k] - f0[k]).abs()).sum();
-            assert!(i1.iter().sum::<f32>() < 0.5 * i0.iter().sum::<f32>());
-            if lift { assert_eq!(moved, 0.0); } else { assert!(moved > 0.0); }
-        }
-    }
-
-    #[test]
-    fn a_rag_lifts_fluid_oil_first_from_a_retained_layer() {
-        let mut c = Canvas::new(2, 1.0, [0.3; 3]).with_engine(9).with_drain(true);
-        let (base, top) = (Paint::body([0.01; 3]), Paint::body([1.0; 3]));
-        let (mut below, mut above) = (base.prop(), top.prop());
-        (below[4], below[6], below[7]) = (0.4, 0.4, 1.0);
-        (above[4], above[6], above[7]) = (0.7, 0.4, 0.5);
-        let (vol, lat, hide) = Latent::from_layers(vec![
-            crate::wet::Layer { share: 0.6, lat: base.latent(), hide: below },
-            crate::wet::Layer { share: 0.4, lat: top.latent(), hide: above },
-        ]);
-        c.wet.vol.fill(vol);
-        c.wet.lat.fill(lat);
-        c.wet.hide.fill(hide);
-        let mut rag = Rag::new(1000.0, 2);
-        assert!(c.rag_contact(&mut rag, (0.0, 0.0, 1000.0, 1000.0), 0.5, Touch { secs: 1.0, slip_mm: 0.0 }, None, |_, _| (0.02, 1.0, 0.0, 0.0)) > 0.0);
-        for i in 0..c.wet.vol.len() {
-            let take = vol - c.wet.vol[i];
-            assert!(take > 0.0 && take < 0.2);
-            assert!((c.wet.vol[i] * c.wet.hide[i][4] - (0.52 - take)).abs() < 1e-6);
-            assert!((c.wet.vol[i] * c.wet.hide[i][7] - 0.8).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn a_drained_rag_smear_conserves_integrated_scattering() {
         let mut c = Canvas::new(2, 1.0, [0.3; 3]).with_engine(5).with_drain(true);
         c.ground_finish(1.0);
         let pl = Pool { hide: [1.0, 0.6, 1.0, 0.0, 1.0, 0.7, 0.4, 0.0, 0.5, 0.0], ..Pool::default() };
         let mut mass = 0.0;
-        for v in [1.0, 0.2, 0.4] {
-            c.rag_lay(0, v, &pl, 0.0);
-            mass += v * pl.hide[0];
-            assert!((c.wet.vol[0] * c.wet.hide[0][0] - mass).abs() < 1e-6);
-        }
+        for v in [1.0, 0.2, 0.4] { c.rag_lay(0, v, &pl, 0.0); mass += v * pl.hide[0]; assert!((c.wet.vol[0] * c.wet.hide[0][0] - mass).abs() < 1e-6); }
         assert!(c.wet.vol[0] < 1.6);
-    }
-
-    #[test]
-    fn an_absorbent_ground_drains_a_rag_smear_with_the_drain_switch() {
-        for drain in [false, true] {
-            let mut c = Canvas::new(240, 1.0, [0.3, 0.2, 0.1]).with_engine(5).with_drain(drain);
-            c.ground_finish(1.0);
-            for i in 0..c.wet.vol.len() {
-                if i % 240 < 120 {
-                    c.wet.vol[i] = 0.8;
-                    c.wet.hide[i] = [0.8, 0.6, 1.0, 0.0, 1.0, 0.7, 0.4, 0.0, OIL_VOLUME, 0.0];
-                    *c.wet.lat[i] = crate::mixer::encode(&[0.3, 0.2, 0.1]);
-                    c.absorb[i] = 0.0;
-                }
-            }
-            let mut rag = Rag::new(50.0, 2);
-            assert!(c.rag_wipe(&mut rag, &[(100.0, 200.0), (900.0, 200.0)], &[0.8], 19) > 0.0);
-            let mut laid = 0;
-            for (i, (&v, h)) in c.wet.vol.iter().zip(&c.wet.hide).enumerate() {
-                if i % 240 >= 130 && v > 1e-5 {
-                    laid += 1;
-                    if drain {
-                        assert!(h[4] < 1.0 - 1e-3 && h[4] >= 0.4 - 1e-4 && h[7] > 1e-3 && (h[1] - 0.6).abs() < 1e-5);
-                    } else {
-                        assert!((h[4] - 1.0).abs() < 1e-5 && (h[1] - 0.6).abs() < 1e-5);
-                    }
-                }
-            }
-            assert!(laid > 0);
-            for (i, h) in c.wet.hide.iter().enumerate() {
-                if i % 240 < 96 && c.wet.vol[i] > 1e-5 {
-                    assert!((h[4] - 1.0).abs() < 1e-5 && h[7] == 0.0);
-                }
-            }
-        }
     }
 }

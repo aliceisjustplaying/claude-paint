@@ -1,7 +1,5 @@
 //! Legacy firs and fir woods grown into drawn silhouettes/skylines.
 
-#![allow(dead_code)]
-
 use super::geom::{P, dist2, norm2, poly_spans};
 use paint::noise::Fbm;
 use paint::{Frame, Mask, Rng, Shape, lerp, smoothstep};
@@ -43,7 +41,7 @@ pub struct Fir {
     pub leader: Vec<P>, pub leader_w: Vec<f32>, pub leader_dead_from: usize,
     pub boughs: Vec<Bough>, pub strokes: Vec<Hatch>,
     pub apex: P, pub foot: P, pub crown_base: f32, pub tier: f32, pub hatch: f32,
-    pub envelope: Vec<P>, pub sun: (f32, f32, f32), pub seed: u64,
+    pub envelope: Vec<P>, pub sun: (f32, f32, f32),
 }
 
 fn span_at(poly: &[P], y: f32, x: f32) -> Option<(f32, f32)> {
@@ -169,7 +167,7 @@ impl Fir {
         }
         boughs.sort_by(|a, b| a.z.total_cmp(&b.z));
 
-        let mut fir = Fir { leader, leader_w, leader_dead_from, boughs, strokes: vec![], apex, foot, crown_base: y_bot, tier: sp, hatch: (sp * 0.17).clamp(0.45, 3.0), envelope: env, sun, seed };
+        let mut fir = Fir { leader, leader_w, leader_dead_from, boughs, strokes: vec![], apex, foot, crown_base: y_bot, tier: sp, hatch: (sp * 0.17).clamp(0.45, 3.0), envelope: env, sun };
         fir.strokes = fir.lay_strokes(&mut rng);
         fir
     }

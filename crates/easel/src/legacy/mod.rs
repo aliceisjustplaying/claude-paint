@@ -270,6 +270,12 @@ impl UserData for Pal {
 
 fn install(lua: &Lua, st: &S) -> Result<()> {
     let g = lua.globals();
+    macro_rules! def {
+        ($name:literal, $s:ident, $f:expr) => {{
+            let $s = st.clone();
+            g.set($name, lua.create_function($f)?)?;
+        }};
+    }
     g.set("color", lua.create_function(|_, v: Value| Ok(Col(rgb_of(&v)?)))?)?;
     g.set("rgb", lua.create_function(|_, (r, gg, b): (f32, f32, f32)| {
         let f = paint::color::srgb_to_linear;
@@ -282,16 +288,12 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
         Ok(Col(paint::gradient(&s, t, mix_mode(mode.as_deref())?)))
     })?)?;
     g.set("shift", lua.create_function(|_, (c, dl, da, db): (Value, f32, Option<f32>, Option<f32>)| Ok(Col(paint::shift(rgb_of(&c)?, dl, da.unwrap_or(0.0), db.unwrap_or(0.0)))))?)?;
-    let (engine, st1) = (st.borrow().tubes.engine, st.clone());
-    g.set("palette", lua.create_function(move |_, name: String| Ok(Pal(Rc::new(palette_named(&name, engine, st1.borrow().tubes.drain)?))))?)?;
+    let engine = st.borrow().tubes.engine;
+    def!("palette", st1, move |_, name: String| Ok(Pal(Rc::new(palette_named(&name, engine, st1.borrow().tubes.drain)?))));
     g.set("paint", lua.create_function(|_, (c, o): (Value, Option<Table>)| Ok(PaintU(paint_of(rgb_of(&c)?, o.as_ref())?)))?)?;
-    let st1 = st.clone();
-    g.set("sample", lua.create_function(move |_, (x, y, r): (f32, f32, Option<f32>)| {
-        Ok(Col(time::read("sample", || Ok(st1.borrow().canvas.as_ref().ok_or_else(no_canvas)?.under(x, y, r.unwrap_or(1.0))))?))
-    })?)?;
+    def!("sample", st1, move |_, (x, y, r): (f32, f32, Option<f32>)| Ok(Col(time::read("sample", || Ok(st1.borrow().canvas.as_ref().ok_or_else(no_canvas)?.under(x, y, r.unwrap_or(1.0))))?)));
     g.set("show", lua.create_function(|_, _: Variadic<Value>| Ok(()))?)?;
-    let st1 = st.clone();
-    g.set("glaze", lua.create_function(move |_, (m, o): (Value, Table)| {
+    def!("glaze", st1, move |_, (m, o): (Value, Table)| {
         check_keys(&o, &["color", "coats", "pigment", "visible", "behind", "at", "view"], "glaze")?;
         let m = crate::depth::restrict(&st1, &o, match m { Value::Nil => None, v => Some(mask_of(&v)?) })?.0;
         let (f, c) = (frame(&st1)?, rgb_of(&o.get::<Value>("color")?)?);
@@ -303,17 +305,12 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
         time::verb(&st1, Verb::Wait, |s| { let c = s.canvas.as_mut().ok_or_else(no_canvas)?; c.dry(); c.glaze(&pig, m.as_deref(), th); Ok(()) })?;
         st1.borrow_mut().mark_effects += 1;
         Ok(st1.borrow().clock)
-    })?)?;
-    let st1 = st.clone();
-    g.set("dry", lua.create_function(move |_, ()| {
-        time::verb(&st1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.dry(); Ok(()) })?;
-        Ok(st1.borrow().clock)
-    })?)?;
-    let st1 = st.clone();
-    g.set("clock", lua.create_function(move |_, ()| { time::flush(&st1, true); Ok(st1.borrow().clock) })?)?;
+    });
+    def!("dry", st1, move |_, ()| { time::verb(&st1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.dry(); Ok(()) })?; Ok(st1.borrow().clock) });
+    def!("clock", st1, move |_, ()| { time::flush(&st1, true); Ok(st1.borrow().clock) });
     let sitting = Rc::new(std::cell::Cell::new((1u32, 0.0f64, paint::Tally::default())));
-    let (st1, si) = (st.clone(), sitting.clone());
-    g.set("rest", lua.create_function(move |_, hours: Option<f64>| {
+    let si = sitting.clone();
+    def!("rest", st1, move |_, hours: Option<f64>| {
         let h = hours.unwrap_or(16.0);
         if !(0.0..=24.0 * 365.0).contains(&h) { return err("rest(hours): want 0 to a year of hours (default: overnight, 16)"); }
         time::verb(&st1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.wait((h * 60.0) as f32); Ok(()) })?;
@@ -322,22 +319,19 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
         s.hand = time::Hand::default();
         si.set((si.get().0 + 1, s.clock, tally));
         Ok(s.clock)
-    })?)?;
-    let (st1, si) = (st.clone(), sitting);
-    g.set("timesheet", lua.create_function(move |lua, ()| {
+    });
+    def!("timesheet", st1, move |lua, ()| {
         time::flush(&st1, true);
         let (sh, tally) = time::read("timesheet", || { let s = st1.borrow(); let c = s.canvas.as_ref().ok_or_else(no_canvas)?; Ok((c.stage_shares(), c.tally())) })?;
-        let (s, (n, start, base), t) = (st1.borrow(), si.get(), lua.create_table()?);
+        let (s, (n, start, base), t) = (st1.borrow(), sitting.get(), lua.create_table()?);
         let k = tally.since(&base);
         t.set("clock", s.clock)?; t.set("sitting", s.clock - start)?; t.set("sittings", n)?; t.set("hand", true)?;
         for (i, name) in ["open", "setting", "tacky", "dry"].iter().enumerate() { t.set(*name, sh[i])?; }
         t.set("strokes", k.strokes)?; t.set("touches", k.touches)?; t.set("reloads", k.reloads)?; t.set("piles", k.remixes)?; t.set("hand_min", k.minutes())?;
         Ok(t)
-    })?)?;
-    let st1 = st.clone();
-    g.set("tree", lua.create_function(move |lua, o: Table| tree(lua, &st1, o))?)?;
-    let st1 = st.clone();
-    g.set("sward", lua.create_function(move |lua, o: Table| sward(lua, &st1, o))?)?;
+    });
+    def!("tree", st1, move |lua, o: Table| tree(lua, &st1, o));
+    def!("sward", st1, move |lua, o: Table| sward(lua, &st1, o));
     g.set("haze", lua.create_function(|_, o: Option<Table>| {
         let Some(o) = o else { return Ok(HazeU(Haze::new(25_000.0))) };
         check_keys(&o, &["visibility", "height", "mist"], "haze")?;

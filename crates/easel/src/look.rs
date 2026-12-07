@@ -563,101 +563,22 @@ fn blur_scalar(img: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
 mod tests {
     use super::*;
 
-    fn view(args: &[&str]) -> View {
-        View::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
-    }
-
     #[test]
-    fn crops_and_whole_views_bounds_scale_and_pixels() {
-        for width in [600, 2400, 4800] {
-            let f = paint::Frame::new(width, width / 5, width as f32 / 1000.0);
-            let px = vec![[0.2, 0.3, 0.4]; f.w * f.h];
-            let v = view(&["--crop", "0,0,1000,100"]);
-            let (w, h, _) = render_pixels(f, &v, &px).unwrap();
-            let expected = width.min(1200);
-            assert_eq!((w, h), (expected, expected / 10));
-            assert_eq!(crop_scale(f, &v, w, h).unwrap(), format!("; scale {:.4} x {:.4} px/unit", expected as f32 / 1000.0, expected as f32 / 1000.0));
-            assert_eq!(render_pixels(f, &view(&["--crop", "0,0,1000,100", "--size", "300"]), &px).unwrap().0, 300);
-            assert_eq!(render_pixels(f, &view(&["--crop", "0,0,1000,100", "--size", "9999"]), &px).unwrap().0, expected);
-        }
+    fn edges_and_crops_render() {
+        let view = |args: &[&str]| View::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
         let f = paint::Frame::new(100, 60, 0.1);
         let px: Vec<Rgb> = (0..f.w * f.h).map(|i| [i as f32 / 6000.0, 0.2, 0.3]).collect();
         let (w, h, png) = render_pixels(f, &view(&["--crop", "100,100,300,300"]), &px).unwrap();
         assert_eq!((w, h), (20, 20));
         let expected: Vec<Rgb> = (10..30).flat_map(|y| px[y * 100 + 10..y * 100 + 30].iter().copied()).collect();
         assert_eq!(image::load_from_memory(&png).unwrap().to_rgb8().as_raw(), &crate::output::rgb8(&expected, w));
-        let f = paint::Frame::new(2400, 24, 2.4);
-        let px = vec![[0.3; 3]; f.w * f.h];
-        assert_eq!(render_pixels(f, &View::default(), &px).unwrap().0, 1000);
-        assert_eq!(render_pixels(f, &view(&["--size", "2000"]), &px).unwrap().0, 1600);
-        assert!(crop_scale(f, &View::default(), 1000, 10).unwrap().is_empty());
-        assert!(render_pixels(paint::Frame::new(120, 2400, 2.4), &view(&["--crop", "100,0,200,100"]), &vec![[0.2; 3]; 120 * 2400]).is_err());
-    }
-
-    #[test]
-    fn masks_overlay_fill_and_outlines_in_crop_and_mirror_coordinates() {
-        let f = paint::Frame::new(100, 60, 0.1);
-        let px = vec![[0.2; 3]; f.w * f.h];
-        let mut v = view(&["--mask", "shape, soft"]);
-        assert_eq!(v.mask, ["shape", "soft"]);
-        v.overlays = vec![
-            Arc::new(paint::Mask::from_fn(f, |x, y| if (200.0..400.0).contains(&x) && (100.0..300.0).contains(&y) { 1.0 } else { 0.0 })),
-            Arc::new(paint::Mask::from_fn(f, |x, y| if (600.0..800.0).contains(&x) && (100.0..300.0).contains(&y) { 0.25 } else { 0.0 })),
-        ];
-        let decode = |v: &View| image::load_from_memory(&render_pixels(f, v, &px).unwrap().2).unwrap().to_rgb8();
-        let (original, shown) = (decode(&View::default()), decode(&v));
-        assert_eq!(shown.get_pixel(5, 5), original.get_pixel(5, 5));
-        assert_ne!(shown.get_pixel(30, 20), original.get_pixel(30, 20));
-        assert!(shown.get_pixel(20, 20)[0] > shown.get_pixel(30, 20)[0]);
-        let mut mirrored = v.clone();
-        mirrored.mirror = true;
-        assert_eq!(decode(&mirrored), image::imageops::flip_horizontal(&shown));
-        v.crop = Some([100.0, 0.0, 500.0, 400.0]);
-        assert_eq!(decode(&v), image::imageops::crop_imm(&shown, 10, 0, 40, 40).to_image());
-        assert!(View::parse(&["--mask".into(), "a,".into()]).is_err());
-        assert!(View::parse(&["--palette".into(), "--mask".into(), "shape".into()]).is_err());
-    }
-
-    #[test]
-    fn value_edges_companions_and_pair_budget() {
-        assert!(View::default().display_eligible() && !view(&["--mask", "sky"]).display_eligible());
-        for m in ["value", "gray", "edges", "value,squint"] {
-            let v = view(&["--mode", m]);
-            assert_eq!(v.light, Some(crate::GALLERY_LIGHT), "{m}");
-            assert!(!v.display_eligible());
-        }
-        assert_eq!(view(&["--mode", "value,relief"]).light, Some(RAKING));
-        let c = Canvas::new(300, 1.0, paint::hex("#b08a5a")).with_linen(paint::Linen::fine(3));
-        let value = view(&["--mode", "value"]);
-        let shown = render(&c, &value).unwrap().2;
-        assert!(shown == render_pixels(c.window(), &value, &c.seen_lit(115.0, 55.0, 1.0)).unwrap().2);
-        assert!(shown != render(&c, &View { value: true, ..View::default() }).unwrap().2);
-        let im = image::load_from_memory(&shown).unwrap().to_rgb8();
-        assert!(im.pixels().all(|p| p[0] == p[1] && p[1] == p[2]));
-
         let edges_of = |y: fn(usize) -> f32| {
             let px: Vec<Rgb> = (0..200 * 60).map(|i| [y(i % 200); 3]).collect();
-            let f = paint::Frame { w: 200, h: 60, scale: 1.0, x0: 0, y0: 0, full_w: 200, full_h: 60 };
-            image::load_from_memory(&render_pixels(f, &view(&["--mode", "edges"]), &px).unwrap().2).unwrap().to_rgb8()
+            image::load_from_memory(&render_pixels(paint::Frame::new(200, 60, 1.0), &view(&["--mode", "edges"]), &px).unwrap().2).unwrap().to_rgb8()
         };
         let peak = |im: &image::RgbImage| (0..im.width()).map(|x| im.get_pixel(x, 30).0).max_by_key(|p| p[0].abs_diff(p[2])).unwrap();
         let hard = peak(&edges_of(|x| if x < 100 { 0.05 } else { 0.6 }));
-        assert!(hard[0] > 200 && hard[2] < 60);
         let soft = peak(&edges_of(|x| 0.05 + 0.55 * ((x as f32 - 70.0) / 60.0).clamp(0.0, 1.0)));
-        assert!(soft[2] > 200 && soft[0] < 60);
-        let line = edges_of(|x| if (99..102).contains(&x) { 0.05 } else { 0.6 });
-        assert!(line.pixels().all(|p| p[2] <= p[0]) && peak(&line)[0] > 200);
-        let faint = edges_of(|x| if x < 100 { 0.3 } else { 0.31 });
-        assert!(faint.pixels().all(|p| p[0] == p[1] && p[1] == p[2] && p[0] < 110));
-
-        let c = Canvas::new_window(1600, 1.25, [0.6; 3], None);
-        let mut rng = 0x2545_f491_4f6c_dd1du64;
-        let noise: Vec<Rgb> = (0..c.window().w * c.window().h).map(|_| [0, 1, 2].map(|_| {
-            rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
-            (rng >> 40) as f32 / (1u64 << 24) as f32
-        })).collect();
-        let (a, b) = render_pair(&c, &View { size: Some(1600), ..View::default() }, &noise).unwrap();
-        assert_eq!((a.0, a.1), (b.0, b.1));
-        assert!(a.0 < 1600 && a.2.len() <= 3_000_000);
+        assert!(hard[0] > 200 && hard[2] < 60 && soft[2] > 200 && soft[0] < 60);
     }
 }

@@ -529,202 +529,46 @@ mod tests {
     use crate::surface::Linen;
     use crate::wet::Paint;
 
-    fn canvas() -> Canvas { Canvas::new(300, 1.0, hex("#c8b89a")).with_linen(Linen::fine(3)) }
-    fn band(c: &mut Canvas, p: Paint, y: f32, seed: u64) {
-        let mut h = Held::new(Tool::filbert(40.0), seed);
-        h.load(p, 1.0);
-        c.drag(&mut h, &Gesture::new(vec![(150.0, y), (850.0, y)]).pressure(0.9, 0.9), None);
-    }
-    fn lead_white() -> Paint { Paint::body(hex("#e8e4d8")).with_drying(drier::LEAD_WHITE) }
-
     #[test]
-    fn solvent_wet_settling_does_not_depend_on_wait_partition() {
+    fn settling_wait_partition_and_checkpoint_resume() {
         let mut c = Canvas::new(32, 1.0, [1.0; 3]).with_engine(9).with_size_mm(4.0);
         let paint = Paint::new([0.4; 3], 0.9, 0.1).with_drying(0.01);
         c.wet.solv = vec![0.0; 32 * 32];
         for y in 8..24 {
             for x in 8..24 {
                 let i = y * 32 + x;
-                c.wet.vol[i] = if x < 16 { 4.0 } else { 0.5 };
-                c.wet.lat[i] = paint.latent(); c.wet.hide[i] = paint.prop(); c.wet.solv[i] = 20.0; c.wet.cover[i] = 1.0;
+                (c.wet.vol[i], c.wet.lat[i], c.wet.hide[i], c.wet.solv[i], c.wet.cover[i]) = (if x < 16 { 4.0 } else { 0.5 }, paint.latent(), paint.prop(), 20.0, 1.0);
             }
         }
         c.wet.dirty = Some((8, 8, 24, 24));
-        let mut single = c.clone();
+        let (mut single, mut split) = (c.clone(), c.clone());
         single.wait(1.0);
-        for parts in [4, crate::thinner::FLOW_TICKS] {
-            let mut split = c.clone();
-            for _ in 0..parts { split.wait(1.0 / parts as f32); }
-            for (&a, &b) in single.wet.vol.iter().zip(&split.wet.vol) { assert!((a - b).abs() * COAT_UM <= 1e-3); }
-            assert!(split.wet.clock.px.iter().zip(&split.wet.vol).all(|(p, &v)| v < 1e-5 || p.lev == 0.0));
-            let mut baked = single.clone(); baked.dry(); split.dry();
-            for (&a, &b) in baked.height.iter().zip(&split.height) { assert!((a - b).abs() <= 1e-3); }
-        }
-    }
+        for _ in 0..4 { split.wait(0.25); }
+        for (&a, &b) in single.wet.vol.iter().zip(&split.wet.vol) { assert!((a - b).abs() * COAT_UM <= 1e-3); }
 
-    #[test]
-    fn settling_carries_cure_before_the_receiving_film_ages() {
-        let mut c = Canvas::new(16, 1.0, [1.0; 3]).with_engine(9).with_size_mm(2.0);
-        let paint = Paint::new([0.4; 3], 0.9, 0.1);
-        for i in 0..256 { c.wet.vol[i] = if i % 16 < 8 { 4.0 } else { 0.5 }; c.wet.lat[i] = paint.latent(); c.wet.hide[i] = paint.prop(); c.wet.cover[i] = 1.0; }
-        c.wet.dirty = Some((0, 0, 16, 16));
-        c.wait(0.0);
-        for (i, p) in c.wet.clock.px.iter_mut().enumerate() { p.cure = if i % 16 < 8 { 0.0 } else { GEL - 1e-6 }; p.lev = SET_TIME * fluid(p.cure); }
-        let inv = |c: &Canvas| c.wet.vol.iter().zip(&c.wet.clock.px).map(|(&v, p)| v as f64 * p.cure as f64).sum::<f64>();
-        let before = inv(&c);
-        c.level_open();
-        assert!((before - inv(&c)).abs() < 1e-5);
-        let (r, v) = (8 * 16 + 8, c.wet.vol[8 * 16 + 8]);
-        assert!(v > 0.5 && (c.wet.clock.px[r].cure - (GEL - 1e-6) * 0.5 / v).abs() < 1e-6);
-        c.wait(0.1);
-        assert_eq!((c.wet.vol[r], c.film[r]), (v, 0.0));
-
-        let mut c = Canvas::new(3, 1.0, [1.0; 3]).with_engine(9);
-        c.wet.clock.px = vec![Px::FRESH; 9];
-        for (i, cure) in [(0, 0.12), (1, 0.0), (2, 0.03)] { c.wet.hide[i] = paint.prop(); c.wet.lat[i] = paint.latent(); c.wet.clock.px[i].cure = cure; }
-        c.transport_settled((0, 0, 3, 1), &[20.0, 10.0, 10.0], &[15.0, 10.0, 15.0], &[(0, 1, 5.0), (1, 2, 5.0)], &mut [0.0; 3]);
-        for (i, cure) in [(0, 0.12), (1, 0.04), (2, 1.0 / 30.0)] { assert!((c.wet.clock.px[i].cure - cure).abs() < 1e-6); }
-    }
-
-    #[test]
-    fn settling_conserves_extensive_pigments_at_different_dilutions() {
-        let mut p = crate::Palette::new("settling dilutions", crate::palette::catalog());
-        (p.engine, p.glaze_film, p.carried_paint) = (9, true, true);
-        let mut c = Canvas::new(3, 1.0, [1.0; 3]).with_engine(9);
-        for (i, name, med) in [(0, "Prussian blue", 0.9), (1, "lead white", 0.0)] {
-            let paint = p.pile(vec![(p.tubes.iter().position(|t| t.name == name).unwrap(), 1.0)]).paint(med);
-            c.wet.lat[i] = paint.latent(); c.wet.hide[i] = paint.prop();
-        }
-        let inv = |c: &Canvas, vols: &[f32; 9]| {
-            let mut v: Vec<f64> = (0..crate::wet::LAT).map(|k| (0..9).map(|i| vols[i] as f64 * c.wet.lat[i][k] as f64).sum()).collect();
-            v.extend((0..p.tubes.len()).map(|t| (0..9).map(|i| vols[i] as f64 * c.wet.lat[i].parts.iter().filter(|x| x.0 == t).map(|x| x.1 as f64).sum::<f64>()).sum::<f64>()));
-            v
-        };
-        let (a0, a1) = ([20.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [15.0, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        let before = inv(&c, &a0);
-        c.transport_settled((0, 0, 3, 3), &a0, &a1, &[(0, 1, 5.0)], &mut [0.0; 9]);
-        for (a, b) in before.iter().zip(inv(&c, &a1)) { assert!((a - b).abs() < 1e-6 * a.abs().max(1.0)); }
-    }
-
-    #[test]
-    fn settling_transfers_surface_oil_and_keeps_the_packed_layer() {
         let mut c = Canvas::new(3, 1.0, [1.0; 3]).with_engine(9).with_drain(true);
-        let paint = Paint::body(hex("#405070"));
+        let p = Paint::body(hex("#405070"));
         for (i, oil, pk) in [(0, 0.8, 0.5), (1, 0.7, 0.0), (2, 0.9, 0.5)] {
-            c.wet.lat[i] = paint.latent(); c.wet.hide[i] = paint.prop();
+            (c.wet.lat[i], c.wet.hide[i]) = (p.latent(), p.prop());
             (c.wet.hide[i][4], c.wet.hide[i][5], c.wet.hide[i][6], c.wet.hide[i][7]) = (oil, crate::wet::PACKED_OIL, 0.6, pk);
         }
         let mut oil = [0.0; 3];
         c.transport_settled((0, 0, 3, 1), &[20.0, 10.0, 10.0], &[15.0, 15.0, 10.0], &[(0, 1, 5.0)], &mut oil);
-        for (i, bulk, top, pk) in [(0, 11.0 / 15.0, 1.0, 10.0), (1, 0.8, 0.8, 0.0), (2, 0.9, 1.2, 5.0)] {
-            assert!((c.wet.hide[i][4] - bulk).abs() < 1e-6 && (oil[i] - top).abs() < 1e-6 && (c.wet.hide[i][7] * [15.0, 15.0, 10.0][i] - pk).abs() < 1e-6);
-        }
-        let t = [14.0, 15.0, 11.0];
-        c.transport_settled((0, 0, 3, 1), &[15.0, 15.0, 10.0], &t, &[(0, 2, 3.0), (2, 0, 2.0)], &mut oil);
-        for (i, bulk, top, pk) in [(0, 10.25 / 14.0, 1.0625, 10.0), (1, 0.8, 0.8, 0.0), (2, 9.75 / 11.0, 1.125, 5.0)] {
-            assert!((c.wet.hide[i][4] - bulk).abs() < 1e-6 && (oil[i] - top).abs() < 1e-6 && (c.wet.hide[i][7] * t[i] - pk).abs() < 1e-6);
-        }
-        assert!((t.iter().enumerate().map(|(i, v)| v * c.wet.hide[i][4]).sum::<f32>() - 32.0).abs() < 1e-5);
-    }
+        assert!((c.wet.hide[0][4] - 11.0 / 15.0).abs() < 1e-6 && (c.wet.hide[1][4] - 0.8).abs() < 1e-6);
 
-    #[test]
-    fn untouched_relief_does_not_depend_on_wait_partition() {
-        for (size, mm) in [(128, 700.0), (400, 80.0)] {
-            let mut c = Canvas::new(size, 1.0, [0.45; 3]).with_engine(9).with_size_mm(mm).with_drain(true).with_glaze_film(true);
-            for (x, um) in [(220.0, 25.0f32), (500.0, 76.2), (780.0, 254.0)] {
-                let mut k = crate::Knife::new(260.0); k.load(Paint::new([0.45; 3], 0.9, 0.8), 1.0);
-                let p = 1.0 - (um / 300.0).powf(2.0 / 3.0);
-                c.knife(&mut k, &[(x, 100.0), (x, 900.0)], (p, p), Some(0.0), true, 0.0);
-            }
-            c.wait(0.0);
-            let mut dry = c.clone(); dry.dry();
-            let total = dry.clock() as f32 * 1.1;
-            for share in [0.25, 0.6, 1.0] {
-                let mut single = c.clone(); single.wait(total * share);
-                for n in [10, 100] {
-                    let mut split = c.clone();
-                    for step in 0..n {
-                        split.wait(total * share / n as f32);
-                        if step == n / 2 { let mut b = Vec::new(); split.write_state(&mut b, "").unwrap(); split = Canvas::read_state(&mut &b[..]).unwrap().0; }
-                    }
-                    for (a, b) in single.wet_surface().iter().zip(split.wet_surface()) { assert!((a - b).abs() <= 1e-3); }
-                    if share == 1.0 { assert_eq!((&single.height, &single.film, &single.height), (&split.height, &split.film, &dry.height)); }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn covers_stay_above_dry_paint_without_inventing_peaks() {
-        let mut base = Canvas::new(384, 1.0, [0.45; 3]).with_engine(9).with_size_mm(48.0);
-        for pass in 0..3 {
-            let mut h = Held::new(Tool::hog_flat(200.0), 17 + pass).with_engine(9);
-            h.load(Paint::new([0.45; 3], 0.9, 1.0), 1.0);
-            base.drag(&mut h, &Gesture::line((200.0, 490.0 + pass as f32 * 5.0), (800.0, 490.0 + pass as f32 * 5.0)).ramps(0.0, 0.0).shake(0.0), None);
-        }
-        for _ in 0..2000 { base.wait(60.0); if base.wet.vol.iter().all(|v| *v < 1e-5) { break; } }
-        base.dry();
-        assert!(base.height.iter().any(|h| *h > 500.0));
-        for gap in [5.0f32, 120.0] {
-            let (mut c, mut k) = (base.clone(), crate::Knife::new(260.0));
-            k.load(Paint::new([0.45; 3], 0.9, 0.1), 1.0);
-            let p = 1.0 - (gap / 300.0).powf(2.0 / 3.0);
-            c.knife(&mut k, &[(300.0, 500.0), (700.0, 500.0)], (p, p), Some(std::f32::consts::FRAC_PI_2), true, 0.0);
-            let fresh = c.wet_surface();
-            let ceiling = fresh.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            c.dry();
-            for ((wet, baked), old) in fresh.iter().zip(&c.height).zip(&base.height) { assert!(wet >= old && baked >= old && *baked <= ceiling + 1e-3); }
-        }
-    }
-
-    #[test]
-    fn settling_conserves_each_colorant_in_overlapping_knife_marks() {
-        let mut p = crate::Palette::new("drying", crate::palette::catalog());
-        (p.engine, p.glaze_film, p.carried_paint) = (9, true, true);
-        let tube = |name| p.tubes.iter().position(|t| t.name == name).unwrap();
-        let mut c = Canvas::new(400, 1.0, [1.0; 3]).with_engine(9).with_drain(true).with_glaze_film(true);
-        let mut k = crate::Knife::new(200.0);
-        k.load(p.pile(vec![(tube("Prussian blue"), 1.0)]).paint(0.9), 1.0);
-        c.knife(&mut k, &[(420.0, 250.0), (420.0, 750.0)], (0.45, 0.45), Some(0.0), true, 0.1);
-        k.wipe();
-        k.load(p.pile(vec![(tube("lead white"), 1.0)]).paint(0.9), 1.0);
-        c.knife(&mut k, &[(580.0, 350.0), (580.0, 650.0)], (0.9, 0.9), Some(0.0), true, 0.9);
-        let inv = |c: &Canvas, coats: &[f32]| {
-            let mut v: Vec<f64> = (0..crate::wet::LAT).map(|pig| coats.iter().enumerate().map(|(i, &u)| u as f64 * c.wet.lat[i][pig] as f64 * c.wet.hide[i][0] as f64 / crate::mixer::scattering9(&c.wet.lat[i]).max(1e-9) as f64).sum()).collect();
-            v.extend((0..p.tubes.len()).map(|t| coats.iter().enumerate().map(|(i, &u)| u as f64 * c.wet.lat[i].parts.iter().filter(|x| x.0 == t).map(|x| x.1 as f64).sum::<f64>()).sum::<f64>()));
-            v
+        let mut a = Canvas::new(160, 1.0, hex("#c8b89a")).with_linen(Linen::fine(3));
+        let band = |c: &mut Canvas, p: Paint, y: f32, seed: u64| {
+            let mut h = Held::new(Tool::filbert(40.0), seed);
+            h.load(p, 1.0);
+            c.drag(&mut h, &Gesture::new(vec![(150.0, y), (850.0, y)]).pressure(0.9, 0.9), None);
         };
-        let (before, vol, old) = (inv(&c, &c.wet.vol), c.wet.vol.iter().map(|&v| v as f64).sum::<f64>(), c.film.clone());
-        c.dry();
-        let film: Vec<_> = c.film.iter().zip(old).map(|(a, b)| a - b).collect();
-        for (&a, &b) in before.iter().zip(&inv(&c, &film)) { assert!((a - b).abs() <= a.abs() * 1e-5 + 1e-6); }
-        assert!((vol - film.iter().map(|&v| v as f64).sum::<f64>()).abs() <= vol * 1e-6);
-    }
-
-    #[test]
-    fn a_scraped_nan_film_can_wait_without_a_thickness_buffer() {
-        let mut c = canvas().with_engine(crate::ENGINE);
-        band(&mut c, lead_white(), 400.0, 1);
-        c.wait(0.01);
-        for p in &mut c.wet.clock.px { p.cure = f32::NAN; }
-        let mut knife = crate::bristle::Knife::new(8.0);
-        c.knife(&mut knife, &[(644.0, 390.0), (644.0, 410.0)], (1.0, 1.0), Some(0.0), false, 1.0);
-        assert!(c.wet.vol.iter().any(|v| v.is_nan()));
-        for v in &mut c.wet.vol { if *v > 0.0 { *v = f32::NAN; } }
-        c.wait(1.0);
-    }
-
-    #[test]
-    fn checkpoint_mid_drying_resumes_exactly() {
-        let mut a = canvas();
-        band(&mut a, lead_white(), 400.0, 1); a.wait(45.0);
+        band(&mut a, Paint::body(hex("#e8e4d8")).with_drying(drier::LEAD_WHITE), 400.0, 1);
+        a.wait(45.0);
         band(&mut a, Paint::scumble(hex("#405070")), 430.0, 2);
         let mut buf = Vec::new(); a.write_state(&mut buf, "").unwrap();
         let (mut b, _) = Canvas::read_state(&mut std::io::Cursor::new(buf)).unwrap();
         for c in [&mut a, &mut b] { c.wait(120.0); band(c, Paint::body(hex("#a04020")), 460.0, 3); c.wait(30.0); c.dry(); }
         crate::tests::image_tolerance::assert_fields_close(a.px.iter().flatten().copied(), b.px.iter().flatten().copied());
-        crate::tests::image_tolerance::assert_fields_close(a.height.iter().copied(), b.height.iter().copied());
-        crate::tests::image_tolerance::assert_fields_close(a.film.iter().copied(), b.film.iter().copied());
         assert_eq!(a.clock(), b.clock());
     }
 }

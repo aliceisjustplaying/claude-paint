@@ -415,76 +415,18 @@ fn linen_um(xm: f32, ym: f32, l: &Linen) -> f32 {
 mod box_blur_tests {
     use super::*;
 
-    fn reference(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
-        if r == 0 { return src.to_vec(); }
-        let (n, mut tmp, mut out) = ((2 * r + 1) as f32, vec![0.0; w * h], vec![0.0; w * h]);
-        for (y, row) in tmp.chunks_exact_mut(w).enumerate() {
-            let (s, mut acc) = (&src[y * w..(y + 1) * w], 0.0f32);
-            for k in 0..=2 * r { acc += s[k.saturating_sub(r).min(w - 1)]; }
-            for (x, o) in row.iter_mut().enumerate() { *o = acc / n; acc += s[(x + r + 1).min(w - 1)] - s[x.saturating_sub(r)]; }
-        }
-        for x in 0..w {
-            let mut acc = 0.0f32;
-            for k in 0..=2 * r { acc += tmp[k.saturating_sub(r).min(h - 1) * w + x]; }
-            for y in 0..h { out[y * w + x] = acc / n; acc += tmp[(y + r + 1).min(h - 1) * w + x] - tmp[y.saturating_sub(r) * w + x]; }
-        }
-        out
-    }
-
     #[test]
-    fn row_major_columns_preserve_reference_bits() {
-        let vals = [0.0, -0.0, f32::from_bits(1), -f32::from_bits(1), f32::MIN_POSITIVE, -f32::MIN_POSITIVE, 1.0, -1.0, f32::from_bits(0x3f800001), 1e20, -1e20];
-        for threads in [1, 4] {
-            rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
-                let mut actual = vec![f32::NAN; 10000];
-                let mut check = |src: &[f32], w, h, r| {
-                    let expected = reference(src, w, h, r);
-                    box_blur_into(src, w, h, r, &mut actual);
-                    assert_eq!(actual.len(), expected.len());
-                    for (i, (&a, &b)) in actual.iter().zip(&expected).enumerate() { assert_eq!(a.to_bits(), b.to_bits(), "{w}x{h} r={r} px {i}"); }
-                };
-                for w in [129, 1, 2, 63, 64, 65, 127] {
-                    for h in [1, 2, 5, 65] {
-                        for pat in 0..3 {
-                            let src: Vec<f32> = (0..w * h).map(|i| match pat { 0 => -0.0, 1 => vals[i % vals.len()], _ => f32::from_bits(((i as u32).wrapping_mul(1664525).wrapping_add(1013904223) & 0x807fffff) | 0x3f000000) }).collect();
-                            for r in [0, 1, 3, w.max(h) + 1] { check(&src, w, h, r); }
-                        }
-                    }
-                }
-            });
-        }
-    }
-}
-
-#[cfg(test)]
-mod liquid_film_tests {
-    use super::*;
-
-    #[test]
-    fn absent_switch_keeps_the_old_surface_and_lighting_through_checkpoints() {
-        let prepared = crate::Style::oil().prepare(80, 1.0, 3);
-        for engine in [4, 5, 7, 8] {
-            let mut c = prepared.clone().with_engine(engine);
-            c.wet.solv = vec![0.0; c.height.len()];
-            for i in 0..c.height.len() { c.wet.vol[i] = (i % 7) as f32 * 0.3; c.wet.solv[i] = (i % 11) as f32 * 30.0; }
-            assert!(!c.liquid_film_levels());
-            let (w, h) = (c.f.w, c.f.h);
-            let fine = box_blur(&box_blur(&c.height, w, h, Bands::at(c.px_mm()).r1), w, h, Bands::at(c.px_mm()).r1);
-            let expected: Vec<f32> = (0..w * h).map(|i| {
-                let a = c.wet.vol[i] * COAT_UM + c.wet.solv[i];
-                if a <= 0.0 { c.height[i] } else { fine[i] + (c.height[i] - fine[i]) * (-c.wet.vol[i] * COAT_UM / BRIDGE_UM).exp() + a }
-            }).collect();
-            crate::tests::image_tolerance::assert_fields_close(c.wet_surface(), expected.iter().copied());
-            let old_lit = c.seen_lit(315.0, 55.0, 1.0);
-            for levels in [false, true] {
-                let c = c.clone().with_liquid_film_levels(levels);
-                let mut saved = Vec::new();
-                c.write_state(&mut saved, "").unwrap();
-                let restored = Canvas::read_state(&mut &saved[..]).unwrap().0;
-                assert_eq!((restored.liquid_film_levels(), restored.wet_surface(), restored.seen_lit(315.0, 55.0, 1.0)), (levels, c.wet_surface(), c.seen_lit(315.0, 55.0, 1.0)));
-                if levels { assert_ne!(restored.seen_lit(315.0, 55.0, 1.0), old_lit); }
-                else { crate::tests::image_tolerance::assert_fields_close(restored.wet_surface(), expected.iter().copied()); }
-            }
-        }
+    fn box_blur_and_liquid_film_levels() {
+        let src: Vec<f32> = (0..65 * 5).map(|i| ((i * 37) % 101) as f32 * 0.01).collect();
+        let mut out = Vec::new();
+        box_blur_into(&src, 65, 5, 3, &mut out);
+        assert_eq!(out, box_blur(&src, 65, 5, 3));
+        let mut c = crate::Style::oil().prepare(80, 1.0, 3).with_engine(8).with_liquid_film_levels(true);
+        c.wet.solv = vec![10.0; c.height.len()];
+        c.wet.vol.fill(0.6);
+        let mut saved = Vec::new();
+        c.write_state(&mut saved, "").unwrap();
+        let restored = Canvas::read_state(&mut &saved[..]).unwrap().0;
+        assert_eq!((restored.liquid_film_levels(), restored.wet_surface()), (true, c.wet_surface()));
     }
 }

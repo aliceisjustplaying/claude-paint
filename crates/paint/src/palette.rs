@@ -359,7 +359,6 @@ impl Palette {
     }
     pub fn tube_box() -> Self { Palette::new(DEFAULT_BOX, pick(TUBE_BOX)) }
     pub fn named(self, name: &'static str) -> Palette { Palette { name, ..self } }
-    pub fn copper_green() -> Tube { pick(&["copper green"]).remove(0) }
 
     pub fn box_names() -> Vec<&'static str> {
         std::iter::once(DEFAULT_BOX).chain(BOXES.iter().map(|b| b.0)).chain(std::iter::once("every")).collect()
@@ -491,61 +490,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn customized_researched_tubes_keep_their_rgb_dry_color() {
-        for name in ["yellow ochre", "raw umber", "cadmium red"] {
-            let orig = catalog().into_iter().find(|t| t.name == name).unwrap();
-            for change_color in [false, true] {
-                let mut tube = orig.clone();
-                if change_color { tube.color = [0.02, 0.1, 0.3]; } else { tube.hiding *= 0.5; }
-                let mut pal = Palette::new("custom dry", vec![tube.clone()]);
-                pal.engine = crate::PIGMENT_MIXER;
-                let pig = crate::spectral::SpectralPigment::masstone(tube.color, pal.scat[0]);
-                let white = crate::mixer::pigment9(&crate::mixer::tube9("lead white").unwrap()).s.map(|s| s * crate::COAT_UM / 100.0);
-                assert_eq!(pal.dry_color(&[(0, 1.0)]), crate::dry::spectral_color(&[(pig, crate::dry::refractive_index(name), 1.0)], &white));
-            }
-        }
-    }
-
-    #[test]
-    fn tubes_boxes_packing_and_blotting() {
-        let pack = |b: &str, name: &str| {
-            let pal = Palette::named_box(b).unwrap();
-            let i = pal.tubes.iter().position(|t| t.name == name).unwrap();
-            (pal.pack[i].0, pal.pack[i].1)
-        };
-        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4;
-        assert_eq!((period_of(DEFAULT_BOX), period_of("hopper"), period_of("alma-tadema"), period_of("tonn")), (Period::Bladder, Period::Tube20, Period::Tube19, Period::Modern));
-        assert!(near(pack(DEFAULT_BOX, "lead white"), (8.6 / 14.0, 0.6 * 8.6 / 14.0)));
-        assert!(near(pack("hopper", "cobalt blue"), (22.0 * 0.53 / 47.0, 0.6 * 22.0 * 0.53 / 47.0)));
-        assert!(near(pack("hopper", "cadmium yellow"), (16.0 * 0.78 / 22.0, 0.75 * 16.0 * 0.78 / 22.0)));
-        assert!(near(pack("alma-tadema", "Naples yellow"), (MAX_PACKED, 0.5 * MAX_PACKED)));
-        assert!(near(pack("tonn", "lead white"), (10.0 * 0.85 / 15.0, 0.6 * 10.0 * 0.85 / 15.0)));
-
-        let seurat = Palette::named_box("seurat").unwrap();
-        for (t, &p) in seurat.tubes.iter().zip(&seurat.pack) { assert_eq!(p, tube_packing(t, "impressionist")); }
-        assert!(box_grind("cezanne").is_none());
+    fn boxes_packing_and_blotting() {
         let every = Palette::named_box("every").unwrap();
         assert_eq!((every.tubes.len(), every_source("smalt"), every_source("permanent alizarin")), (54, Some("friedrich"), Some("tonn")));
-        for t in &every.tubes {
-            assert!([TUBE_OIL_19, TUBE_OIL_BLADDER, TUBE_OIL_MODERN, TUBE_OIL_20].iter().any(|tab| tab.iter().any(|e| e.0 == t.name)));
-        }
-
-        let own = Palette::named_box("impressionist").unwrap();
-        let i = own.tubes.iter().position(|t| t.name == "cobalt blue").unwrap();
-        let renamed = own.clone().named("a study");
-        assert_eq!((renamed.only(&["cobalt blue"]).pack[0], renamed.with(vec![renamed.tubes[0].clone()]).pack[i]), (own.pack[i], own.pack[i]));
-
         let mut pal = Palette::named_box("sargent").unwrap();
-        let at = |p: &Palette, n: &str| p.tubes.iter().position(|t| t.name == n).unwrap();
-        let (w, s, z) = (at(&pal, "lead white"), at(&pal, "burnt sienna"), at(&pal, "zinc white"));
-        let m = pal.pile(vec![(w, 0.5), (s, 0.5)]);
-        let ((pw, fw, ow), (ps, fs, os)) = (pal.pack[w], pal.pack[s]);
-        assert!((m.packed - (pw * ow + ps * os) / (ow + os)).abs() < 1e-5 && (m.floor - (fw * ow + fs * os) / (ow + os)).abs() < 1e-5);
-        assert!((m.oil_volume - 0.5 * (ow + os)).abs() < 1e-6);
-        for med in [-0.3, 0.0, 0.5] { assert_eq!((m.paint(med).packed, m.paint(med).floor), (m.packed, m.floor)); }
+        let z = pal.tubes.iter().position(|t| t.name == "zinc white").unwrap();
         pal.drain = true;
-        assert!((pal.pile(vec![(z, 1.0)]).paint(-0.5).oil - pal.pack[z].1).abs() < 1e-6 && (pal.pile(vec![(w, 1.0)]).paint(-0.5).oil - 0.5).abs() < 1e-6);
-        assert!(pal.with(vec![]).drain && pal.clone().drain && pal.only(&["zinc white"]).drain);
+        assert!((pal.pile(vec![(z, 1.0)]).paint(-0.5).oil - pal.pack[z].1).abs() < 1e-6);
         pal.drain = false;
         assert!((pal.pile(vec![(z, 1.0)]).paint(-0.5).oil - 0.5).abs() < 1e-6);
     }

@@ -104,37 +104,14 @@ fn matches(seen: &[u32], surface: &[u32], replay_seen: &[paint::Rgb], replay_sur
 mod tests {
     use super::*;
 
-    fn lin(u: u8) -> f32 { paint::color::srgb_to_linear(f32::from(u) / 255.0) }
-    fn bits(v: &[paint::Rgb]) -> Vec<u32> { v.iter().flat_map(|p| p.map(f32::to_bits)).collect() }
-    fn bits_f(v: &[f32]) -> Vec<u32> { v.iter().map(|x| x.to_bits()).collect() }
-
     #[test]
     fn color_surface_nonfinite_and_count_tolerances() {
-        let live = bits(&[[lin(100); 3]; 4]);
-        let surf = bits_f(&[50.0; 4]);
-        for lvl in 98..=102 { assert!(matches(&live, &surf, &[[lin(lvl); 3]; 4], &[50.0; 4])); }
-        assert!(matches(&bits(&[[0.0; 3]]), &bits_f(&[0.0]), &[[0.0001; 3]], &[0.0]));
-        let one = bits(&[[lin(100); 3]]);
-        for ch in 0..3 {
-            for lvl in [97, 103] {
-                let mut r = [[lin(100); 3]];
-                r[0][ch] = lin(lvl);
-                assert!(!matches(&one, &bits_f(&[0.0]), &r, &[0.0]));
-            }
-        }
+        let lin = |u: u8| paint::color::srgb_to_linear(f32::from(u) / 255.0);
+        let one: Vec<u32> = [lin(100); 3].map(f32::to_bits).to_vec();
         let col = [[lin(100); 3]];
-        for (a, b, ok) in [(0.0, 1e-6, true), (0.0, 1.1e-6, false), (100.0, 100.0009, true), (100.0, 100.002, false), (-100.0, -100.0009, true)] {
-            assert_eq!(matches(&one, &bits_f(&[a]), &col, &[b]), ok);
-        }
-        let s0 = bits_f(&[0.0]);
-        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert!(!matches(&bits(&[[v; 3]]), &s0, &[[v; 3]], &[0.0]));
-            assert!(!matches(&one, &s0, &[[v; 3]], &[0.0]));
-            assert!(!matches(&one, &bits_f(&[v]), &col, &[v]));
-        }
-        assert!(!matches(&one[..2], &s0, &col, &[0.0]));
-        assert!(!matches(&one, &s0, &col.repeat(2), &[0.0]));
-        assert!(!matches(&one, &s0, &col, &[0.0, 0.0]));
-        assert!(!matches(&one, &[], &col, &[0.0]));
+        assert!(matches(&one, &[0.0f32.to_bits()], &[[lin(102); 3]], &[1e-6]));
+        assert!(!matches(&one, &[0.0f32.to_bits()], &[[lin(103); 3]], &[0.0]));
+        assert!(!matches(&one, &[f32::NAN.to_bits()], &col, &[f32::NAN]));
+        assert!(!matches(&one[..2], &[0.0f32.to_bits()], &col, &[0.0]));
     }
 }

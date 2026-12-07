@@ -1,7 +1,5 @@
 //! Legacy atmosphere: physically based sky, volumetric clouds, haze, and receding ranges.
 
-#![allow(dead_code)]
-
 use super::geom::{V3, dot3, fma3, len3};
 use paint::Frame;
 use paint::color::Rgb;
@@ -157,11 +155,6 @@ impl Sky {
         Some((z, tint))
     }
 
-    pub fn radiance(&self, d: V3) -> Rgb {
-        let fill = (self.fill > 0.0).then(|| scale(self.dome(), self.fill));
-        self.radiance_with(d, fill, self.overcast_params(fill))
-    }
-
     fn single(&self, d: V3, fill: Option<Rgb>) -> Rgb {
         let o = self.planet([0.0, self.alt, 0.0]);
         let Some((_, top)) = sphere(o, d, TOP_R) else { return [0.0; 3] };
@@ -236,7 +229,7 @@ fn bilinear<T: Copy>(v: &[T], x0: f32, y0: f32, cell: f32, nx: usize, ny: usize,
 pub struct SkyField {
     pub sky: Sky,
     pub exposure: Exposure,
-    cx: f32, horizon: f32, focal: f32,
+    horizon: f32, focal: f32,
     x0: f32, y0: f32, cell: f32, nx: usize, ny: usize,
     rad: Vec<Rgb>,
 }
@@ -257,7 +250,7 @@ impl SkyField {
         let mut ls: Vec<f32> = rad.iter().map(|&c| lum(c)).collect();
         ls.sort_by(f32::total_cmp);
         let white = ls[((ls.len() as f32 * 0.97) as usize).min(ls.len() - 1)].max(1e-9);
-        SkyField { sky, exposure: Exposure { white, top: 0.86, bleach: 0.6, balance: [1.0; 3] }, cx, horizon, focal, x0, y0, cell, nx, ny, rad }
+        SkyField { sky, exposure: Exposure { white, top: 0.86, bleach: 0.6, balance: [1.0; 3] }, horizon, focal, x0, y0, cell, nx, ny, rad }
     }
     pub fn exposure(mut self, k: f32) -> Self { self.exposure.white /= k.max(1e-6); self }
     pub fn balance(mut self, light: Rgb, amount: f32) -> Self {
@@ -496,7 +489,7 @@ impl Clouds {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CloudPoint { pub alpha: f32, pub lit: f32, pub glow: f32, pub ambient: f32, pub dist: f32 }
+pub struct CloudPoint { pub alpha: f32, pub lit: f32 }
 
 impl CloudField {
     fn get(&self, v: &[f32], x: f32, y: f32) -> f32 { bilinear(v, self.x0, self.y0, self.cell, self.nx, self.ny, x, y, |a, b, t| a + (b - a) * t) }
@@ -522,8 +515,7 @@ impl CloudField {
     pub fn mask(&self, f: Frame, g: impl Fn(&CloudPoint) -> f32 + Sync) -> Mask {
         Mask::from_fn(f, |x, y| {
             let a = self.alpha(x, y);
-            if a <= 0.0 { return g(&CloudPoint::default()); }
-            g(&CloudPoint { alpha: a, lit: self.lit(x, y), glow: self.glow(x, y), ambient: self.ambient(x, y), dist: self.dist(x, y) })
+            if a <= 0.0 { g(&CloudPoint::default()) } else { g(&CloudPoint { alpha: a, lit: self.lit(x, y) }) }
         })
     }
 }
@@ -590,7 +582,7 @@ impl Haze {
 
 #[derive(Clone)]
 pub struct RangeLayer {
-    pub k: usize, pub z: f32, pub skew: f32,
+    pub z: f32, pub skew: f32,
     pub masses: Vec<Mass>,
     pub floor: f32,
     detail: Octaves,
@@ -685,7 +677,7 @@ impl Ranges {
             let hm0 = masses.iter().map(|m| m.h).fold(0.0, f32::max).max(1.0);
             let seed = s + 100 + k as u32;
             out.push(RangeLayer {
-                k, z, skew: (r(7) * 2.0 - 1.0) * 0.25 * self.oblique * irr, masses,
+                z, skew: (r(7) * 2.0 - 1.0) * 0.25 * self.oblique * irr, masses,
                 floor: h_top * if irr <= 0.0 { 0.3 } else { 0.15 + 0.35 * r(8) },
                 detail: Octaves::ridged(s + 40 + k as u32, 6, (h_top * 3.0).max(200.0)),
                 floor_n: Fbm::new(seed + 21, 2, 4.0 * z.max(1000.0) * 0.4),

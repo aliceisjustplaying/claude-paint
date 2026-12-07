@@ -1,7 +1,5 @@
 //! Painter's layer over grown broadleaved wood: drawn limbs, banded wood strokes, twig mass.
 
-#![allow(dead_code)]
-
 use super::super::geom::{P, bounds_of, edge_dist, inside_poly};
 use super::{Limb, Tree};
 use paint::path::{dist, length};

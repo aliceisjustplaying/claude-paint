@@ -1,6 +1,6 @@
 //! Kubelka–Munk pigments (Curtis et al. 1997 §5.1).
 
-use crate::color::{Rgb, luminance};
+use crate::color::Rgb;
 
 #[inline]
 pub fn ks_of(r: f32) -> f32 { let r = r.clamp(0.002, 0.995); (1.0 - r) * (1.0 - r) / (2.0 * r) }
@@ -59,7 +59,6 @@ impl Pigment {
         let s = s.max(1e-6);
         Pigment { k: [s * ks_of(r[0]), s * ks_of(r[1]), s * ks_of(r[2])], s: [s; 3] }
     }
-    pub fn masstone_hiding(r: Rgb, hiding: f32) -> Self { Self::masstone(r, scatter_for(luminance(r), hiding)) }
     pub fn masstone_color(&self) -> Rgb {
         std::array::from_fn(|i| {
             if self.s[i] < 1e-9 { return 0.0; }

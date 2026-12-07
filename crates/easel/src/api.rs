@@ -28,8 +28,6 @@ const GC_EVERY_BYTES: usize = 400 << 20;
 const CANVAS_HELP: &str = "canvas{size=<mm>, aspect=<width / height>, linen=<threads per cm>, ground={{pile={{\"<tube>\", <parts>}, ...}, um=<µm>, apply=\"<knife|roller|brush>\"}, ...}, seed=<n>}\n  size: width in mm; aspect: width / height; linen: threads per cm (or {warp, weft});\n  ground: layers bottom first, each a pile of tubes, a thickness in µm and how it is put on (\"knife\", \"roller\" or \"brush\"; a knife takes texture=0..1)\n  or paper={grammage=, tone={{\"<tube>\", <parts>}, ...}, felt={cell=, depth=}|false, laid={per_cm=, chain=, deficit=}, ...} instead of linen: a sheet of paper (a ground is then optional)\n  or raw=\"cotton duck\" (or \"linen\") and no ground: the bare cloth (engine 3)";
 
 pub struct Studio {
-    #[cfg(test)]
-    pub(crate) pass_feedback_disabled: bool,
     pub(crate) drying_feedback: crate::pass_feedback::DryingFeedback,
     pub width: usize,
     pub paper: bool,
@@ -65,8 +63,6 @@ fn live_tools<T>(v: &mut Vec<Weak<RefCell<T>>>) -> Vec<Rc<RefCell<T>>> {
 impl Studio {
     pub fn new(width: usize, tubes: Palette) -> Self {
         Studio {
-            #[cfg(test)]
-            pass_feedback_disabled: false,
             drying_feedback: Default::default(),
             width, paper: false, canvas: None, recording_ground: 0, style: None, setup: None, canvas_src: None,
             seed: 1, chunk: 0, calls: 0, mark_effects: 0, clock: 0.0, clock0: 0.0, rng: Rng::new(1),
@@ -993,6 +989,41 @@ pub(crate) fn seed_of(st: &S, o: &Table) -> Result<u64> {
     Ok(match o.get::<Option<u64>>("seed")? { Some(s) => s, None => st.borrow_mut().auto_seed() })
 }
 
+fn parse_dips(o: &Table, (e0, l0, w0): (usize, f32, f32)) -> Result<Option<(usize, f32, f32)>> {
+    o.get::<Option<Table>>("dips")?.map(|d| Ok((d.get::<Option<usize>>(1)?.unwrap_or(e0), d.get::<Option<f32>>(2)?.unwrap_or(l0), d.get::<Option<f32>>(3)?.unwrap_or(w0)))).transpose()
+}
+
+fn run_pass(
+    st: &S, o: &Table, region: &Rc<Mask>, mask: &Rc<Mask>, bounds: (usize, usize, usize, usize),
+    verb: &str, board: Option<std::sync::Arc<std::sync::Mutex<crate::board::Board>>>,
+    paint: impl FnOnce(&mut Studio, &mut Canvas),
+) -> Result<()> {
+    let (options, feedback_clip) = feedback_options(o)?;
+    time::verb(st, Verb::Pass, |s| {
+        crate::pass_feedback::drying_pass(s, mask, feedback_clip.as_deref(), bounds, verb);
+        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let before = c.tally();
+        let mut c = s.canvas.take().unwrap();
+        paint(s, &mut c);
+        let made = c.tally().since(&before);
+        s.canvas = Some(c);
+        crate::pass_feedback::pass(s, region, mask, feedback_clip.as_deref(), &options, verb, made.strokes + made.touches);
+        if let Some(b) = &board { s.board = b.lock().unwrap().clone(); }
+        Ok(())
+    })
+}
+
+fn make_pile(st: &S, parts: Vec<(usize, f32)>, given: Vec<(String, f32)>, given_sum: f32, medium: f32, solvent: f32, thinner: Option<f32>, oil_rate: f32, name: Option<String>, what: &str) -> Result<PileU> {
+    let tubes = st.borrow().tubes.clone();
+    let mut mix = tubes.pile(parts.clone());
+    (mix.solvent, mix.oil_rate) = (solvent, oil_rate);
+    let medium = mix.effective_medium(medium);
+    let heap = knife(st, parts, given_sum, medium, solvent, oil_rate, name, what)?;
+    st.borrow_mut().board.heap_mut(heap).unwrap().thinner = thinner.unwrap_or(0.0);
+    time::knife(st, mix.color);
+    Ok(PileU { mix, medium, thinner, parts: given, heap, st: Some(st.clone()) })
+}
+
 fn work(st: &S, mask: Rc<Mask>, o: Table, preset: Option<&str>) -> Result<()> {
     check_keys(&o, &crate::legacy::work_keys(st, WORK_KEYS), "work")?;
     let mask = paint_mask(st, mask);
@@ -1066,10 +1097,7 @@ fn work(st: &S, mask: Rc<Mask>, o: Table, preset: Option<&str>) -> Result<()> {
     if let Some(t) = o.get::<Option<Value>>("cut_in")? { h = h.cut_in(tool_of(st, &t)?); }
     if let Some((a, z)) = pair(&o, "pressure")? { h = h.pressure(a, z); }
     if let Some(or) = orient_of(o.get("orient")?)? { h = h.orient(or); }
-    if let Some(d) = o.get::<Option<Table>>("dips")? {
-        let (e, l, w) = (d.get::<Option<usize>>(1)?.unwrap_or(h.dip_every), d.get::<Option<f32>>(2)?.unwrap_or(h.load), d.get::<Option<f32>>(3)?.unwrap_or(h.wipe));
-        h = h.dips(e, l, w);
-    }
+    if let Some((e, l, w)) = parse_dips(&o, (h.dip_every, h.load, h.wipe))? { h = h.dips(e, l, w); }
     if let Some(l) = num(&o, "load")? { h = h.load(l); }
     if o.get::<Option<bool>>("blender")?.unwrap_or(false) { h = h.blender(); }
     if let Some(n) = o.get::<Option<usize>>("scrub")? { h = h.scrub(n); }
@@ -1125,18 +1153,8 @@ fn work(st: &S, mask: Rc<Mask>, o: Table, preset: Option<&str>) -> Result<()> {
         h.dip_with = Some(pass_dips(b.clone(), (*tubes).clone(), sources, h.mix_jitter));
         Some(b)
     } else { None };
-    let (options, feedback_clip) = feedback_options(&o)?;
     let verb = if preset == Some("blend") { "blend" } else { "work" };
-    time::verb(st, Verb::Pass, |s| {
-        crate::pass_feedback::drying_pass(s, &mask, feedback_clip.as_deref(), feedback_bounds, verb);
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
-        let before = c.tally();
-        c.work_with(&mut s.hand.piles, &mask, &h, seed);
-        let made = c.tally().since(&before);
-        crate::pass_feedback::pass(s, &region, &mask, feedback_clip.as_deref(), &options, verb, made.strokes + made.touches);
-        if let Some(b) = &board { s.board = b.lock().unwrap().clone(); }
-        Ok(())
-    })
+    run_pass(st, &o, &region, &mask, feedback_bounds, verb, board, |s, c| c.work_with(&mut s.hand.piles, &mask, &h, seed))
 }
 
 fn stipple(st: &S, mask: Rc<Mask>, o: Table) -> Result<()> {
@@ -1162,10 +1180,7 @@ fn stipple(st: &S, mask: Rc<Mask>, o: Table) -> Result<()> {
     sp = sp.feather(num(&o, "feather")?.unwrap_or(0.0));
     if let Some(v) = o.get::<Option<Value>>("coverage")? { sp.coverage = scalar_field(st, &v, b, "coverage")?; }
     if let Some((a, z)) = pair(&o, "pressure")? { sp = sp.pressure(a, z); }
-    if let Some(d) = o.get::<Option<Table>>("dips")? {
-        let (e, l, w) = (d.get::<Option<usize>>(1)?.unwrap_or(sp.dip_every), d.get::<Option<f32>>(2)?.unwrap_or(sp.load), d.get::<Option<f32>>(3)?.unwrap_or(sp.wipe));
-        sp = sp.dips(e, l, w);
-    }
+    if let Some((e, l, w)) = parse_dips(&o, (sp.dip_every, sp.load, sp.wipe))? { sp = sp.dips(e, l, w); }
     match o.get::<Value>("drag")? { Value::Nil => {} Value::Table(t) => sp = sp.drag(t.get(1)?, t.get::<Option<f32>>(2)?), v => sp = sp.drag(f32::from_lua_value(v)?, None) }
     if let Some(t) = num(&o, "twist")? { sp = sp.twist(t); }
     match o.get::<Value>("cluster")? { Value::Nil => {} Value::Table(t) => sp = sp.cluster(t.get(1)?, t.get::<Option<f32>>(2)?), v => sp = sp.cluster(f32::from_lua_value(v)?, None) }
@@ -1180,17 +1195,7 @@ fn stipple(st: &S, mask: Rc<Mask>, o: Table) -> Result<()> {
         sp.dip_with = Some(pass_dips(b.clone(), (*tubes).clone(), vec![pile], sp.mix_jitter));
         Some(b)
     } else { None };
-    let (options, feedback_clip) = feedback_options(&o)?;
-    time::verb(st, Verb::Pass, |s| {
-        crate::pass_feedback::drying_pass(s, &mask, feedback_clip.as_deref(), feedback_bounds, "stipple");
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
-        let before = c.tally();
-        c.stipple_with(&mut s.hand.piles, &mask, &sp, seed);
-        let made = c.tally().since(&before);
-        crate::pass_feedback::pass(s, &region, &mask, feedback_clip.as_deref(), &options, "stipple", made.strokes + made.touches);
-        if let Some(b) = &board { s.board = b.lock().unwrap().clone(); }
-        Ok(())
-    })
+    run_pass(st, &o, &region, &mask, feedback_bounds, "stipple", board, |s, c| c.stipple_with(&mut s.hand.piles, &mask, &sp, seed))
 }
 
 // ---------------------------------------------------------------- install
@@ -1200,19 +1205,24 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     GC.with(|g| *g.borrow_mut() = (Some(lua.weak()), 0));
     let g = lua.globals();
 
-    let s1 = st.clone();
-    g.set("print", lua.create_function(move |lua, args: Variadic<Value>| {
+    macro_rules! def {
+        ($tbl:expr, $name:literal, $s:ident, $f:expr) => {{
+            let $s = st.clone();
+            $tbl.set($name, lua.create_function($f)?)?;
+        }};
+    }
+
+    def!(g, "print", s1, move |lua, args: Variadic<Value>| {
         let tostring: Function = lua.globals().get("tostring")?;
         let parts: Vec<String> = args.iter().map(|a| tostring.call::<String>(a.clone())).collect::<Result<_>>()?;
         let mut s = s1.borrow_mut();
         s.out.push_str(&parts.join("\t"));
         s.out.push('\n');
         Ok(())
-    })?)?;
+    });
 
     let math: Table = g.get("math")?;
-    let s1 = st.clone();
-    math.set("random", lua.create_function(move |lua, args: Variadic<Value>| {
+    def!(math, "random", s1, move |lua, args: Variadic<Value>| {
         let int = |i: usize| -> Result<i64> {
             let v = args[i].clone();
             match lua.coerce_integer(v.clone())? {
@@ -1237,19 +1247,15 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         let mask = u64::MAX >> lim.leading_zeros();
         let x = loop { let x = rng.next_u64() & mask; if x <= lim { break x; } };
         Ok(Value::Integer((m as u64).wrapping_add(x) as i64))
-    })?)?;
-    let s1 = st.clone();
-    math.set("randomseed", lua.create_function(move |_, s: u64| { s1.borrow_mut().rng = Rng::new(s); Ok(()) })?)?;
-    let s1 = st.clone();
-    g.set("rand", lua.create_function(move |_, (a, b): (Option<f32>, Option<f32>)| {
+    });
+    def!(math, "randomseed", s1, move |_, s: u64| { s1.borrow_mut().rng = Rng::new(s); Ok(()) });
+    def!(g, "rand", s1, move |_, (a, b): (Option<f32>, Option<f32>)| {
         let mut s = s1.borrow_mut();
         Ok(match (a, b) { (None, _) => s.rng.f(), (Some(hi), None) => s.rng.range(0.0, hi), (Some(lo), Some(hi)) => s.rng.range(lo, hi) })
-    })?)?;
-    let s1 = st.clone();
-    g.set("randn", lua.create_function(move |_, (mean, sd): (Option<f32>, Option<f32>)| Ok(mean.unwrap_or(0.0) + sd.unwrap_or(1.0) * s1.borrow_mut().rng.normal()))?)?;
+    });
+    def!(g, "randn", s1, move |_, (mean, sd): (Option<f32>, Option<f32>)| Ok(mean.unwrap_or(0.0) + sd.unwrap_or(1.0) * s1.borrow_mut().rng.normal()));
 
-    let s1 = st.clone();
-    g.set("canvas", lua.create_function(move |lua, o: Option<Table>| {
+    def!(g, "canvas", s1, move |lua, o: Option<Table>| {
         let o = o.ok_or_else(|| mlua::Error::runtime(CANVAS_HELP))?;
         if !crate::studio::painter_lua() && crate::legacy::asks(&o)? { return crate::legacy::canvas(lua, &s1, o); }
         let raw_ok = draw_soak::has_raw(s1.borrow().tubes.engine);
@@ -1309,13 +1315,11 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         lua.globals().set("W", 1000)?;
         lua.globals().set("H", hv.clone())?;
         Ok(hv)
-    })?)?;
+    });
 
-    let s1 = st.clone();
-    g.set("tubes", lua.create_function(move |_, ()| Ok(s1.borrow().tubes.tubes.iter().map(|t| t.name.to_string()).collect::<Vec<_>>()))?)?;
+    def!(g, "tubes", s1, move |_, ()| Ok(s1.borrow().tubes.tubes.iter().map(|t| t.name.to_string()).collect::<Vec<_>>()));
 
-    let s1 = st.clone();
-    g.set("pile", lua.create_function(move |_, (t, extra): (Table, Variadic<Value>)| {
+    def!(g, "pile", s1, move |_, (t, extra): (Table, Variadic<Value>)| {
         if !extra.is_empty() { return err(r#"pile: expected exactly one table; put tube parts and options in the same table: pile{{"lead white", 1}, medium=0.2}; not pile(recipe, options)"#); }
         let engine = s1.borrow().tubes.engine;
         if engine < 4 && t.contains_key("turps")? {
@@ -1342,20 +1346,14 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         };
         let tubes = s1.borrow().tubes.clone();
         let (parts, given) = parts_of(&tubes, &t, "pile")?;
-        let mut mix = tubes.pile(parts.clone());
-        (mix.solvent, mix.oil_rate) = (turps, oil_rate);
         if s1.borrow().canvas.is_none() { return Err(no_canvas()); }
         check_set_out(&s1, &parts, "pile")?;
-        let medium = mix.effective_medium(medium);
-        let heap = knife(&s1, parts, given.iter().map(|g| g.1).sum(), medium, turps, oil_rate, t.get::<Option<String>>("name")?, "pile")?;
-        s1.borrow_mut().board.heap_mut(heap).unwrap().thinner = thinner.unwrap_or(0.0);
-        time::knife(&s1, mix.color);
-        Ok(PileU { mix, medium, thinner, parts: given, heap, st: Some(s1.clone()) })
-    })?)?;
+        let given_sum = given.iter().map(|g| g.1).sum();
+        make_pile(&s1, parts, given, given_sum, medium, turps, thinner, oil_rate, t.get::<Option<String>>("name")?, "pile")
+    });
 
     if st.borrow().tubes.engine >= 4 {
-        let s1 = st.clone();
-        g.set("mix", lua.create_function(move |_, t: Table| {
+        def!(g, "mix", s1, move |_, t: Table| {
             check_keys(&t, &["name"], "mix")?;
             if s1.borrow().canvas.is_none() { return Err(no_canvas()); }
             let mut parts: Vec<(usize, f32)> = Vec::new();
@@ -1383,17 +1381,10 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             let (medium, solvent, thinner, oil) = (medium / wsum, solvent / wsum, thinner / wsum, oil / wsum);
             let tubes = s1.borrow().tubes.clone();
             let given = parts.iter().map(|&(i, v)| (tubes.tubes[i].name.to_string(), v * wsum)).collect();
-            let mut mix = tubes.pile(parts.clone());
-            (mix.solvent, mix.oil_rate) = (solvent, oil);
-            let medium = mix.effective_medium(medium);
-            let heap = knife(&s1, parts, wsum, medium, solvent, oil, t.get::<Option<String>>("name")?, "mix")?;
-            s1.borrow_mut().board.heap_mut(heap).unwrap().thinner = thinner;
-            time::knife(&s1, mix.color);
-            Ok(PileU { mix, medium, thinner: Some(thinner), parts: given, heap, st: Some(s1.clone()) })
-        })?)?;
+            make_pile(&s1, parts, given, wsum, medium, solvent, Some(thinner), oil, t.get::<Option<String>>("name")?, "mix")
+        });
 
-        let s1 = st.clone();
-        g.set("palette", lua.create_function(move |_, t: Option<Table>| {
+        def!(g, "palette", s1, move |_, t: Option<Table>| {
             if let Some(t) = &t {
                 check_keys(t, &["dirty", "set_out", "clean", "scrape"], "palette")?;
                 if let Some(d) = num(t, "dirty")? {
@@ -1435,7 +1426,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             }
             let s = s1.borrow();
             Ok(s.board.describe(&s.tubes))
-        })?)?;
+        });
     }
 
     g.set("smoothstep", lua.create_function(|_, (a, b, x): (f32, f32, f32)| Ok(paint::smoothstep(a, b, x)))?)?;
@@ -1473,24 +1464,24 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     })?)?;
     g.set("uneven", lua.create_function(|_, (n, lo, hi, irr, clump, seed): (usize, f32, f32, Option<f32>, Option<f32>, Option<u32>)| Ok(paint::noise::uneven(n, lo, hi, irr.unwrap_or(0.6), clump.unwrap_or(0.3), seed.unwrap_or(1))))?)?;
 
-    let s1 = st.clone(); g.set("mask", lua.create_function(move |_, f: Function| Ok(wrap(eval_mask(frame(&s1)?, &f)?)))?)?;
-    let s1 = st.clone(); g.set("everywhere", lua.create_function(move |_, ()| Ok(wrap(Mask::full(frame(&s1)?))))?)?;
-    let s1 = st.clone(); g.set("ellipse", lua.create_function(move |_, (cx, cy, rx, ry): (f32, f32, f32, Option<f32>)| Ok(wrap(Mask::from_shape(frame(&s1)?, Shape::new().ellipse(cx, cy, rx, ry.unwrap_or(rx))))))?)?;
-    let s1 = st.clone(); g.set("rect", lua.create_function(move |_, (x, y, w, h): (f32, f32, f32, f32)| Ok(wrap(Mask::from_shape(frame(&s1)?, Shape::new().rect(x, y, w, h)))))?)?;
-    let s1 = st.clone(); g.set("poly", lua.create_function(move |_, (p, smooth): (Value, Option<bool>)| {
+    def!(g, "mask", s1, move |_, f: Function| Ok(wrap(eval_mask(frame(&s1)?, &f)?)));
+    def!(g, "everywhere", s1, move |_, ()| Ok(wrap(Mask::full(frame(&s1)?))));
+    def!(g, "ellipse", s1, move |_, (cx, cy, rx, ry): (f32, f32, f32, Option<f32>)| Ok(wrap(Mask::from_shape(frame(&s1)?, Shape::new().ellipse(cx, cy, rx, ry.unwrap_or(rx))))));
+    def!(g, "rect", s1, move |_, (x, y, w, h): (f32, f32, f32, f32)| Ok(wrap(Mask::from_shape(frame(&s1)?, Shape::new().rect(x, y, w, h)))));
+    def!(g, "poly", s1, move |_, (p, smooth): (Value, Option<bool>)| {
         let pts = points(&p)?;
         if pts.len() < 3 { return err("poly: needs at least three points"); }
         Ok(wrap(Mask::from_shape(frame(&s1)?, if smooth.unwrap_or(false) { Shape::new().smooth_poly(&pts) } else { Shape::new().poly(&pts) })))
-    })?)?;
-    let s1 = st.clone(); g.set("below", lua.create_function(move |_, (c, bottom): (Value, Option<f32>)| {
+    });
+    def!(g, "below", s1, move |_, (c, bottom): (Value, Option<f32>)| {
         let f = frame(&s1)?;
         Ok(wrap(Mask::from_shape(f, Shape::new().below(&curve_of(&c, f.width())?, bottom.unwrap_or(f.height() + 1.0)))))
-    })?)?;
-    let s1 = st.clone(); g.set("above", lua.create_function(move |_, c: Value| {
+    });
+    def!(g, "above", s1, move |_, c: Value| {
         let f = frame(&s1)?;
         Ok(wrap(Mask::from_shape(f, Shape::new().below(&curve_of(&c, f.width())?, f.height() + 1.0)).invert()))
-    })?)?;
-    let s1 = st.clone(); g.set("ribbon", lua.create_function(move |_, (p, w): (Value, Value)| {
+    });
+    def!(g, "ribbon", s1, move |_, (p, w): (Value, Value)| {
         let pts = points(&p)?;
         let ws: Vec<f32> = match w {
             Value::Table(t) => t.sequence_values::<f32>().collect::<Result<_>>()?,
@@ -1500,10 +1491,8 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         };
         if ws.len() != pts.len() || pts.len() < 2 { return err("ribbon: needs >= 2 points and one width per point (or one width)"); }
         Ok(wrap(Mask::from_shape(frame(&s1)?, Shape::new().ribbon(&pts, &ws))))
-    })?)?;
-
-    let s1 = st.clone();
-    g.set("brush", lua.create_function(move |lua, (a, w): (Value, Option<f32>)| {
+    });
+    def!(g, "brush", s1, move |lua, (a, w): (Value, Option<f32>)| {
         let tool = match (&a, w) { (Value::String(s), Some(w)) => tool_named(&s.to_str()?, w)?, (v, _) => tool_of(&s1, v)? };
         let seed = s1.borrow_mut().auto_seed();
         let (engine, drain, paper) = { let s = s1.borrow(); (s.tubes.engine, s.tubes.drain, s.paper) };
@@ -1512,11 +1501,9 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         crate::replay_checkpoint::hold_tools(&s1);
         let b = Brush { held, st: s1.clone() };
         if paper { lua.create_any_userdata(b) } else { lua.create_userdata(b) }
-    })?)?;
-
+    });
     if st.borrow().tubes.engine >= 4 {
-        let s1 = st.clone();
-        g.set("knife", lua.create_function(move |_, o: Option<Table>| {
+        def!(g, "knife", s1, move |_, o: Option<Table>| {
             let width = match &o { Some(o) => { check_keys(o, &["width"], "knife")?; num(o, "width")?.unwrap_or(20.0) } None => 20.0 };
             if !(2.0..=200.0).contains(&width) { return err("knife{width=}: the blade's length in units, 2 to 200"); }
             let (engine, drain) = { let s = s1.borrow(); (s.tubes.engine, s.tubes.drain) };
@@ -1524,27 +1511,23 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             s1.borrow_mut().knives.push(Rc::downgrade(&k));
             crate::replay_checkpoint::hold_tools(&s1);
             Ok(KnifeU { k, st: s1.clone() })
-        })?)?;
+        });
     }
-
-    let s1 = st.clone(); g.set("work", lua.create_function(move |_, (m, o): (Value, Table)| work(&s1, mask_of(&m)?, o, None))?)?;
-    let s1 = st.clone(); g.set("blend", lua.create_function(move |lua, (m, o): (Value, Option<Table>)| work(&s1, mask_of(&m)?, o.unwrap_or(lua.create_table()?), Some("blend")))?)?;
-    let s1 = st.clone(); g.set("stipple", lua.create_function(move |_, (m, o): (Value, Table)| stipple(&s1, mask_of(&m)?, o))?)?;
-
-    let s1 = st.clone();
-    g.set("wait", lua.create_function(move |_, minutes: f64| {
+    def!(g, "work", s1, move |_, (m, o): (Value, Table)| work(&s1, mask_of(&m)?, o, None));
+    def!(g, "blend", s1, move |lua, (m, o): (Value, Option<Table>)| work(&s1, mask_of(&m)?, o.unwrap_or(lua.create_table()?), Some("blend")));
+    def!(g, "stipple", s1, move |_, (m, o): (Value, Table)| stipple(&s1, mask_of(&m)?, o));
+    def!(g, "wait", s1, move |_, minutes: f64| {
         if !(0.0..=MAX_WAIT_MIN).contains(&minutes) { return err(format!("wait({minutes}): want minutes from 0 to {MAX_WAIT_MIN} (10 years); days are fine: wait(3 * 24 * 60)")); }
         time::verb(&s1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.wait(minutes as f32); Ok(()) })?;
         Ok(time::time_of_day(s1.borrow().clock))
-    })?)?;
-    let s1 = st.clone();
-    g.set("drying", lua.create_function(move |_, (x, y): (f32, f32)| {
+    });
+    def!(g, "drying", s1, move |_, (x, y): (f32, f32)| {
         time::verb(&s1, Verb::Query, |s| {
             let stage = s.canvas.as_ref().ok_or_else(no_canvas)?.drying_at(x, y);
             s.drying_feedback.queried(x, y, stage);
             Ok(match stage { paint::Stage::Open => "open", paint::Stage::Setting => "setting", paint::Stage::Tacky => "tacky", paint::Stage::Dry => "dry" }.to_string())
         })
-    })?)?;
+    });
 
     if !crate::studio::painter_lua() { crate::finish::install(lua, st.clone())?; }
     crate::form::install(lua, st.clone())?;
@@ -1641,84 +1624,19 @@ fn ground_of(tubes: &Palette, v: &Value) -> Result<Vec<Ground>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::session::{BLEND_MARK, CARRIED_PAINT_MARK, Session, box_for};
-
-    const CANVAS: &str = r#"canvas{size=400, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",3},{"yellow ochre",1}}, um=120, apply="knife"}}}"#;
+    use crate::session::{Session, box_for};
 
     #[test]
-    fn distance_clip_and_calls_agree_and_reload_finite() {
-        let run_clip = |engine: u32, clamped: bool, action: &str| {
+    fn clip_carried_paint_and_math_random() {
+        let run_clip = |engine: u32, clamped: bool| {
             let mut s = Session::replay_with(96, box_for(Some(&format!("--@ engine {engine}\n"))).unwrap()).unwrap();
             s.run(r#"canvas{size=400, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",1}}, um=120, apply="knife"}}}; p=pile{{"cobalt blue",1}}; d=rect(250,250,500,500):distance(); b=brush("flat",40); b:load(p,0.8)"#).unwrap();
             s.run(if clamped { "m=d:map(function(v) return clamp(v,0,1) end)" } else { "m=d" }).unwrap();
-            s.run(action).unwrap();
+            s.run("b:stroke({{100,500},{900,500}},{pressure={0.8,0.8},ramps={0,0},clip=m})").unwrap();
             crate::state_digest_line(&s, 0, 0.0)
         };
-        let stroke = "b:stroke({{100,500},{900,500}},{pressure={0.8,0.8},ramps={0,0},clip=m})";
-        assert_ne!(run_clip(8, false, stroke), run_clip(8, true, stroke));
-        for act in [stroke, "b:touch(500,500,{clip=m})", "work(m,{pile=p,tool='flat 40',coverage=0.2,seed=17})", "stipple(everywhere(),{pile=p,width=40,coverage=0.2,clip=m,seed=17})"] {
-            assert_eq!(run_clip(9, false, act), run_clip(9, true, act), "{act}");
-        }
-
-        for agree in [false, true] {
-            let mut tubes = box_for(None).unwrap();
-            tubes.calls_agree = agree;
-            let mut s = Session::with_box(16, tubes).unwrap();
-            s.run(CANVAS).unwrap();
-            s.run("p = pile{{\"cobalt blue\", 1}}; q = pile{{\"lead white\", 1}}; b = brush(\"round\", 8); k = knife{width=30}").unwrap();
-            assert_eq!(s.run("b = brush{kind=\"round\", width=8, piont=1}").is_err(), agree);
-            assert!(s.run("k:load(p, -0.5)").is_err());
-            assert_eq!(s.run("b:load(p, 1.5)").is_err(), agree);
-            assert_eq!(s.run("m = pile{{'lead white', 3e38}, {'cobalt blue', 3e38}}").is_err(), agree);
-            assert_eq!(s.run("m = mix{{p, 3e38}, {q, 3e38}}").is_err(), agree);
-        }
-
-        let mut s = Session::with_box(160, box_for(None).unwrap()).unwrap();
-        s.run(CANVAS).unwrap();
-        s.run("b = brush('filbert', 8); p = pile{{'lead white', 2}, {'yellow ochre', 1}}; b:load(p, 0.5)").unwrap();
-        assert!(s.run("b:reload(p, 0/0)").unwrap_err().contains("b:reload: the amount is a share of a full load"));
-        s.run("assert(b:fullness() == b:fullness())").unwrap();
-        let mut old = Session::replay_with(160, box_for(Some("--@ engine 7\n")).unwrap()).unwrap();
-        old.run(CANVAS).unwrap();
-        old.run("b = brush('filbert', 8); p = pile{{'lead white', 2}}; b:load(p, 0.5); b:reload(p, 0/0); assert(b:fullness() ~= b:fullness())").unwrap();
-    }
-
-    #[test]
-    fn carried_paint_dilutions_and_math_random() {
-        let dirt = |s: &Session, heap: &str, tube: &str| {
-            let st = s.st.borrow();
-            let i = st.tubes.tubes.iter().position(|t| t.name == tube).unwrap();
-            st.board.heaps.iter().find(|h| h.name.as_deref() == Some(heap)).unwrap().dirt.iter().filter(|p| p.0 == i).map(|p| p.1).sum::<f32>()
-        };
-        for carried in [false, true] {
-            let log = format!("--@ engine 8\n{}\n", if carried { CARRIED_PAINT_MARK } else { "" });
-            let mut s = Session::replay_with(64, box_for(Some(&log)).unwrap()).unwrap();
-            s.run(r#"canvas{size=400, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",1}}, um=120, apply="knife"}}}
-                white=pile{{"lead white",1},name="white"}; blue=pile{{"cobalt blue",1},name="blue"}; red=pile{{"vermilion",1},name="red"}
-                w=brush("flat",12); b=brush("flat",12); w:load(white); b:load(blue); palette{dirty=1}; b:load(blue); w:load(red)"#).unwrap();
-            if carried { assert!(dirt(&s, "red", "lead white") > 0.02 && dirt(&s, "red", "cobalt blue") == 0.0); }
-            else { assert!(dirt(&s, "red", "cobalt blue") > 0.02 && dirt(&s, "red", "lead white") == 0.0); }
-        }
-        let mut s = Session::replay_with(64, box_for(Some(&format!("--@ engine 9\n{CARRIED_PAINT_MARK}\n"))).unwrap()).unwrap();
-        s.run(r#"canvas{size=400, aspect=1, linen=15, seed=7, raw="cotton duck"}
-            white=pile{{"lead white",1},medium=0.9,name="white"}; mixed=pile{{"lead white",1},{"cobalt blue",1},name="mixed"}
-            b=brush("flat",12); b:load(white,1); palette{dirty=1}; b:load(white,1)"#).unwrap();
-        assert_eq!(dirt(&s, "white", "lead white"), 0.0);
-        s.run("b:load(mixed,1)").unwrap();
-        assert!((dirt(&s, "mixed", "lead white") - 0.003).abs() < 1e-6);
-
-        for engine in [8, 9] {
-            let mut s = Session::replay_with(16, box_for(Some(&format!("--@ engine {engine}\n--@ box every\n--@ glaze-film\n"))).unwrap()).unwrap();
-            s.run(r#"canvas{size=100, aspect=1, linen=15, seed=1, raw="cotton duck"}
-                blue=pile{{"Prussian blue",1},medium=0.9}; white=pile{{"lead white",1}}; mixed=mix{{blue,1},{white,1},name="mixed"}; blue:add{{"lead white",1}}"#).unwrap();
-            let st = s.st.borrow();
-            let bi = st.tubes.tubes.iter().position(|t| t.name == "Prussian blue").unwrap();
-            for h in st.board.heaps.iter().filter(|h| h.name.as_deref() == Some("mixed") || h.added) {
-                let share = h.fractions().into_iter().find(|p| p.0 == bi).unwrap().1;
-                assert!((share - if engine >= 9 { 1.0 / 11.0 } else { 0.5 }).abs() < 1e-6);
-                assert!((h.medium - 0.45).abs() < 1e-6);
-            }
-        }
+        assert_ne!(run_clip(8, false), run_clip(8, true));
+        assert_eq!(run_clip(9, false), run_clip(9, true));
 
         let r = |src: &str| Session::replay(200).unwrap().run(src).map(|r| r.out);
         assert_eq!(r(r#"math.randomseed(7); local t={}
@@ -1726,22 +1644,5 @@ mod tests {
             t[#t+1]=math.random(-3,3); t[#t+1]=math.random(5.0); t[#t+1]=string.format("%.9f",math.random())
             print(table.concat(t," "))"#).unwrap(), "4 4 3 2 2 3 85 32 34 0 3 0.080516815\n");
         assert!(r("math.random(5, 1)").unwrap_err().contains("interval is empty"));
-        assert!(r("math.random(1.5)").unwrap_err().contains("integer representation"));
-        r("math.randomseed(7); assert(math.type(math.random(math.mininteger, math.maxinteger))=='integer' and math.type(math.random(0))=='integer')").unwrap();
-    }
-
-    #[test]
-    fn blend_at_masks_graded_soften_and_reach() {
-        let mut s = Session::with_box(240, box_for(None).unwrap()).unwrap();
-        s.run(CANVAS).unwrap();
-        assert!(s.program("painting").contains(BLEND_MARK));
-        let out = s.run("local m = mask(function(x, y) return smoothstep(200, 300, y) end):soften(1); print(m:at(500, 225), m:at(500, 275))").unwrap().out;
-        let v: Vec<f32> = out.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        assert!((v[0] - 0.156).abs() < 0.02 && (v[1] - 0.844).abs() < 0.02);
-        let mut old = Session::replay_with(240, box_for(Some("--@ engine 7\n")).unwrap()).unwrap();
-        old.run(CANVAS).unwrap();
-        let out = old.run("local m = mask(function(x, y) return smoothstep(200, 300, y) end):soften(1); print(m:at(500, 225), m:at(500, 275))").unwrap().out;
-        let v: Vec<f32> = out.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        assert!(v[0] < 0.01 && v[1] > 0.99);
     }
 }

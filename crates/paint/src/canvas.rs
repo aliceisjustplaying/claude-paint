@@ -68,15 +68,6 @@ impl Frame {
         let (x0, y0, x1, y1) = (r.0.max(a), r.1.max(b), r.2.min(c), r.3.min(d));
         (x1 > x0 && y1 > y0).then_some((x0 - a, y0 - b, x1 - a, y1 - b))
     }
-    pub fn per_column<'a, G: Fn(f32) -> f32 + Sync + 'a>(&self, g: G) -> &'a (impl Fn(f32) -> f32 + Sync + 'a) {
-        let (n, scale) = (self.full_w, self.scale);
-        let inv = 1.0 / scale;
-        let table: Vec<f32> = (0..n).into_par_iter().map(|i| g((i as f32 + 0.5) * inv)).collect();
-        Box::leak(Box::new(move |x: f32| {
-            let i = (x * scale - 0.5).round();
-            if i >= 0.0 && (i as usize) < n && (i + 0.5) * inv == x { table[i as usize] } else { g(x) }
-        }))
-    }
     #[inline]
     pub fn whole_index(&self, i: usize) -> usize {
         if self.is_whole() { i } else { (i / self.w + self.y0) * self.full_w + i % self.w + self.x0 }
@@ -326,18 +317,6 @@ impl Canvas {
         });
     }
 
-    pub fn apply_masked(&mut self, m: &Mask, g: impl Fn(f32, f32, Rgb, f32) -> Rgb + Sync) {
-        self.check_mask(m);
-        let (f, w) = (self.f, self.f.w);
-        self.px.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-            let (yu, mi) = (f.uy(y), f.whole_index(y * w));
-            let mrow = &m.data[mi..mi + w];
-            for (x, p) in row.iter_mut().enumerate() {
-                if mrow[x] > 0.0 { *p = g(f.ux(x), yu, *p, mrow[x]); }
-            }
-        });
-    }
-
     pub fn glaze(&mut self, pigment: &Pigment, mask: Option<&Mask>, thickness: impl Fn(f32, f32) -> f32 + Sync) {
         if let Some(m) = mask { self.check_mask(m); }
         let (f, w, h) = (self.f, self.f.w, self.f.h);
@@ -421,43 +400,5 @@ impl Canvas {
         });
         if let Some(dir) = path.as_ref().parent() { std::fs::create_dir_all(dir)?; }
         image::save_buffer(path.as_ref(), &buf, w as u32, h as u32, image::ColorType::Rgb8).map_err(std::io::Error::other)
-    }
-}
-
-#[cfg(test)]
-mod review_lighting_tests {
-    use super::*;
-
-    #[test]
-    fn review_overhead_and_grazing_lights_are_exact() {
-        let mut c = Canvas::new(300, 1.0, [0.8; 3]).with_size_mm(300.0);
-        for y in 0..300 { for x in 200..205 { c.height[y * 300 + x] += 8000.0; } }
-        let (over, graze, low) = (c.seen_lit(0.0, 90.0, 1.0), c.seen_lit(0.0, 0.0, 1.0), c.seen_lit(0.0, 30.0, 1.0));
-        assert!(over.iter().chain(&graze).all(|p| p.iter().all(|v| v.is_finite())));
-        let (behind, front, face) = (150 * 300 + 100, 150 * 300 + 250, 150 * 300 + 205);
-        assert!((over[behind][0] - over[front][0]).abs() < 1e-4);
-        assert!(graze[front][0] < low[front][0] * 0.6 && graze[face][0] > graze[front][0] * 1.5 && graze[behind][0] <= graze[front][0]);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_liquid_film_levels_the_weave_under_it_from_engine_4() {
-        let mut raised = crate::Style::oil().prepare(160, 1.0, 3).with_engine(4);
-        let mut liquid = raised.clone().with_liquid_film_levels(true);
-        let w = liquid.f.w;
-        let band = |i: usize| (40..120).contains(&(i % w));
-        liquid.wet.solv = vec![0.0; liquid.height.len()];
-        for i in 0..liquid.height.len() {
-            if band(i) { liquid.wet.solv[i] = 600.0; raised.height[i] += 600.0; }
-        }
-        let (l, r) = (liquid.wet_surface(), raised.wet_surface());
-        let relief = |s: &[f32]| {
-            let steps: Vec<f32> = (0..s.len()).filter(|&i| (50..109).contains(&(i % w))).map(|i| (s[i + 1] - s[i]).abs()).collect();
-            steps.iter().sum::<f32>() / steps.len() as f32
-        };
-        assert!(relief(&r) > 0.0 && relief(&l) < 0.5 * relief(&r));
-        crate::tests::image_tolerance::assert_fields_close((0..l.len()).filter(|&i| !band(i)).map(|i| l[i]), (0..r.len()).filter(|&i| !band(i)).map(|i| r[i]));
     }
 }

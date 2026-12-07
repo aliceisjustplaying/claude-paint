@@ -1,7 +1,5 @@
 //! Legacy rocks inferred from a drawn outline and optional crack/plane lines.
 
-#![allow(dead_code)]
-
 use super::geom::{P, bounds_of, edge_dist, inside_poly, seg_dist};
 use paint::form::{Light, Shade, V3, fall_angle, unit};
 use paint::noise::Fbm;

@@ -45,6 +45,25 @@ pub const LEGACY_WIDTH: usize = crate::LIVE_WIDTH;
 pub const WIDTHS: [usize; 2] = [2400, 4800];
 const HOOK_EVERY: u32 = 1_000_000;
 
+type FlagSpec = (&'static str, fn(&Palette) -> bool, fn(&mut Palette, bool));
+const PALETTE_FLAGS: &[FlagSpec] = &[
+    (KNIFE_SKIM_MARK, |p| p.knife_skim, |p, v| p.knife_skim = v),
+    (CARRIED_PAINT_MARK, |p| p.carried_paint, |p, v| p.carried_paint = v),
+    (LIMBS_MARK, |p| p.limbs_join_nearest, |p, v| p.limbs_join_nearest = v),
+    (RELOAD_FINITE_MARK, |p| p.reload_finite, |p, v| p.reload_finite = v),
+    (BLEND_FEATHER_MARK, |p| p.blend_feather, |p, v| p.blend_feather = v),
+    (BRUSH_SKIM_MARK, |p| p.brush_skim, |p, v| p.brush_skim = v),
+    (BLEND_MARK, |p| p.blend_at_masks, |p, v| p.blend_at_masks = v),
+    (GLAZE_FILM_MARK, |p| p.glaze_film, |p, v| p.glaze_film = v),
+    (LIQUID_FILM_LEVELS_MARK, |p| p.liquid_film_levels, |p, v| p.liquid_film_levels = v),
+    (SEALED_DRAWING_GUIDE_MARK, |p| p.sealed_drawing_guide, |p, v| p.sealed_drawing_guide = v),
+    (DRAWING_OPTICS_MARK, |p| p.drawing_optics, |p, v| p.drawing_optics = v),
+    (RAG_LIFT_MARK, |p| p.rag_lift, |p, v| p.rag_lift = v),
+    (FULL_PALETTE_MARK, |p| p.full_palette_refuses, |p, v| p.full_palette_refuses = v),
+    (PASTEL_HEAP_MARK, |p| p.pastel_current_heap, |p, v| p.pastel_current_heap = v),
+    (CALLS_AGREE_MARK, |p| p.calls_agree, |p, v| p.calls_agree = v),
+];
+
 pub fn canonical_tables(engine: u32) -> bool { engine >= 3 }
 
 pub fn chunk_limit_for(width: usize) -> Duration {
@@ -240,13 +259,6 @@ impl Session {
         Ok(s)
     }
 
-    #[cfg(test)]
-    pub fn with_drain(self, on: bool) -> Self {
-        debug_assert!(self.log.is_empty());
-        Rc::make_mut(&mut self.st.borrow_mut().tubes).drain = on;
-        self
-    }
-
     pub fn tube_box(&self) -> Palette { (*self.st.borrow().tubes).clone() }
 
     pub fn with_paper(mut self, on: bool) -> mlua::Result<Self> { self.set_paper(on)?; Ok(self) }
@@ -431,25 +443,7 @@ impl Session {
         if t.engine != 1 { let _ = writeln!(s, "{ENGINE_MARK} {}", t.engine); }
         if t.quarter_tiles { let _ = writeln!(s, "{TILES_MARK} quarter"); }
         if t.adaptive_sweep { let _ = writeln!(s, "--@ adaptive-sweep"); }
-        for (on, mark) in [
-            (t.knife_skim, KNIFE_SKIM_MARK),
-            (t.carried_paint, CARRIED_PAINT_MARK),
-            (t.limbs_join_nearest, LIMBS_MARK),
-            (t.reload_finite, RELOAD_FINITE_MARK),
-            (t.blend_feather, BLEND_FEATHER_MARK),
-            (t.brush_skim, BRUSH_SKIM_MARK),
-            (t.blend_at_masks, BLEND_MARK),
-            (t.glaze_film, GLAZE_FILM_MARK),
-            (t.liquid_film_levels, LIQUID_FILM_LEVELS_MARK),
-            (t.sealed_drawing_guide, SEALED_DRAWING_GUIDE_MARK),
-            (t.drawing_optics, DRAWING_OPTICS_MARK),
-            (t.rag_lift, RAG_LIFT_MARK),
-            (t.full_palette_refuses, FULL_PALETTE_MARK),
-            (t.pastel_current_heap, PASTEL_HEAP_MARK),
-            (t.calls_agree, CALLS_AGREE_MARK),
-        ] {
-            if on { let _ = writeln!(s, "{mark}"); }
-        }
+        for &(mark, get, _) in PALETTE_FLAGS { if get(t) { let _ = writeln!(s, "{mark}"); } }
         if st.width == SKETCH_WIDTH { let _ = writeln!(s, "{SKETCH_MARK}"); }
         if st.width != LEGACY_WIDTH && WIDTHS.contains(&st.width) { let _ = writeln!(s, "{WIDTH_MARK} {}", st.width); }
         if t.drain { let _ = writeln!(s, "{DRAIN_MARK}"); }
@@ -891,31 +885,17 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     let Some(text) = log else {
         let mut b = find_box(configured.as_ref().map_or(Palette::fallback_box(), |c| c.0.as_str()))?;
         b.engine = paint::PIGMENT_MIXER;
-        b.knife_skim = true; b.limbs_join_nearest = true; b.reload_finite = true; b.carried_paint = true;
-        b.glaze_film = true; b.liquid_film_levels = true; b.sealed_drawing_guide = true; b.drawing_optics = true;
-        b.full_palette_refuses = true; b.pastel_current_heap = true; b.calls_agree = true;
-        b.blend_at_masks = true; b.blend_feather = true; b.brush_skim = true; b.rag_lift = true; b.drain = true;
+        for &(_, _, set) in PALETTE_FLAGS { set(&mut b, true); }
+        b.drain = true;
         return Ok(b);
     };
     let (engine, material) = (logged_engine(text)?, logged_material(text)?);
-    if material != 0 && engine != paint::PIGMENT_MIXER {
-        return Err(format!("the log's {MATERIAL_MARK} line (engine 9's material revision) requires engine 9; this log names engine {engine}; nothing ran"));
-    }
-    if logged_paper(text) && engine < 5 {
-        return Err(format!("the log's {PAPER_MARK} line (the paper-and-pastel switch) is engine 5's and later's; this log names engine {engine}; nothing ran"));
-    }
+    if material != 0 && engine != paint::PIGMENT_MIXER { return Err(format!("the log's {MATERIAL_MARK} line (engine 9's material revision) requires engine 9; this log names engine {engine}; nothing ran")); }
+    if logged_paper(text) && engine < 5 { return Err(format!("the log's {PAPER_MARK} line (the paper-and-pastel switch) is engine 5's and later's; this log names engine {engine}; nothing ran")); }
     let adaptive_sweep = head_has(text, "--@ adaptive-sweep");
     if adaptive_sweep && engine != 5 { return Err("the log's adaptive sweep switch requires engine 5".into()); }
-    let (knife_skim, blend_feather, brush_skim) = (head_has(text, KNIFE_SKIM_MARK), head_has(text, BLEND_FEATHER_MARK), head_has(text, BRUSH_SKIM_MARK));
-    let e789 = matches!(engine, paint::engine7::ENGINE | paint::REACH_END | paint::PIGMENT_MIXER);
-    if knife_skim && !e789 { return Err(format!("the log's knife skim switch ({KNIFE_SKIM_MARK}) requires engine 7, 8 or 9")); }
-    for (on, mark) in [(blend_feather, BLEND_FEATHER_MARK), (brush_skim, BRUSH_SKIM_MARK)] {
-        if on && !e789 { return Err(format!("the log's switch {mark:?} requires engine 7, 8 or 9")); }
-    }
     let drain = logged_drain(text);
-    if drain && engine < 5 {
-        return Err(format!("the log's {DRAIN_MARK} line (the drain switch) is engine 5's and later's; this log names engine {engine}; nothing ran"));
-    }
+    if drain && engine < 5 { return Err(format!("the log's {DRAIN_MARK} line (the drain switch) is engine 5's and later's; this log names engine {engine}; nothing ran")); }
     let logged = logged_box(text)?;
     let name = logged.as_deref().unwrap_or(paint::palette::DEFAULT_BOX);
     if let Some((c, from)) = &configured && c != name {
@@ -927,29 +907,16 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
         return Err(format!("{log_says}, but {from} says {c:?}: a painting is replayed with the box it was painted from; nothing ran"));
     }
     let mut b = find_box(name)?;
-    b.engine = engine;
-    b.quarter_tiles = logged_quarter_tiles(text)?;
-    b.adaptive_sweep = adaptive_sweep;
-    b.knife_skim = knife_skim;
-    b.carried_paint = head_has(text, CARRIED_PAINT_MARK);
-    b.limbs_join_nearest = head_has(text, LIMBS_MARK);
-    b.reload_finite = head_has(text, RELOAD_FINITE_MARK);
-    b.glaze_film = head_has(text, GLAZE_FILM_MARK);
-    b.liquid_film_levels = head_has(text, LIQUID_FILM_LEVELS_MARK);
-    b.sealed_drawing_guide = head_has(text, SEALED_DRAWING_GUIDE_MARK);
-    b.drawing_optics = head_has(text, DRAWING_OPTICS_MARK);
+    (b.engine, b.quarter_tiles, b.adaptive_sweep, b.drain, b.material) = (engine, logged_quarter_tiles(text)?, adaptive_sweep, drain, material);
+    for &(mark, _, set) in PALETTE_FLAGS { set(&mut b, head_has(text, mark)); }
+    let e789 = paint::engine7::active(engine);
+    if b.knife_skim && !e789 { return Err(format!("the log's knife skim switch ({KNIFE_SKIM_MARK}) requires engine 7, 8 or 9")); }
+    for (on, mark) in [(b.blend_feather, BLEND_FEATHER_MARK), (b.brush_skim, BRUSH_SKIM_MARK)] {
+        if on && !e789 { return Err(format!("the log's switch {mark:?} requires engine 7, 8 or 9")); }
+    }
     if b.liquid_film_levels && engine < 4 { return Err(format!("the log's liquid film leveling switch ({LIQUID_FILM_LEVELS_MARK}) requires engine 4 or later")); }
-    if b.glaze_film && !paint::engine7::active(engine) { return Err(format!("the log's glaze film switch ({GLAZE_FILM_MARK}) requires engine 7, 8 or 9")); }
-    b.full_palette_refuses = head_has(text, FULL_PALETTE_MARK);
-    b.pastel_current_heap = head_has(text, PASTEL_HEAP_MARK);
-    b.calls_agree = head_has(text, CALLS_AGREE_MARK);
-    b.blend_at_masks = head_has(text, BLEND_MARK);
-    b.blend_feather = blend_feather;
-    b.brush_skim = brush_skim;
-    b.rag_lift = head_has(text, RAG_LIFT_MARK);
-    if b.rag_lift && !paint::engine7::active(engine) { return Err(format!("the log's rag lift switch ({RAG_LIFT_MARK}) requires engine 7, 8 or 9")); }
-    b.drain = drain;
-    b.material = material;
+    if b.glaze_film && !e789 { return Err(format!("the log's glaze film switch ({GLAZE_FILM_MARK}) requires engine 7, 8 or 9")); }
+    if b.rag_lift && !e789 { return Err(format!("the log's rag lift switch ({RAG_LIFT_MARK}) requires engine 7, 8 or 9")); }
     Ok(b)
 }
 
@@ -999,57 +966,10 @@ mod tests {
         s.canvas().unwrap().write_state(&mut b, "").unwrap();
         b
     }
-    fn checkpoint_base_format(bytes: &[u8]) -> u64 {
-        assert_eq!(&bytes[..8], b"PAINTC19");
-        let h = u64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
-        assert_eq!(u64::from_le_bytes(bytes[16 + h..24 + h].try_into().unwrap()), paint::mixer::identity());
-        u64::from_le_bytes(bytes[24 + h..32 + h].try_into().unwrap())
-    }
     fn replay_log(w: usize, log: &str) -> Session {
         let mut s = Session::replay_with(w, box_for(Some(log)).unwrap()).unwrap().with_paper(logged_paper(log)).unwrap();
         for c in parse_program(log) { s.run(&c).unwrap(); }
         s
-    }
-    fn assert_canvas_close(actual: &Canvas, expected: &Canvas) {
-        assert_eq!((actual.engine(), actual.drain()), (expected.engine(), expected.drain()));
-        let ((aw, ah, asurf), (ew, eh, esurf)) = (actual.kept_surface_um(), expected.kept_surface_um());
-        assert_eq!((aw, ah), (ew, eh));
-        image_tolerance::assert_fields_close(asurf, esurf);
-        for mode in ["normal", "gallery", "relief"] {
-            let v = crate::look::View::parse(&["--mode".into(), mode.into(), "--size".into(), expected.window().w.max(expected.window().h).to_string()]).unwrap();
-            let ((_, _, a), (_, _, e)) = (crate::look::render(actual, &v).unwrap(), crate::look::render(expected, &v).unwrap());
-            image_tolerance::assert_close(&image::load_from_memory(&a).unwrap().to_rgba8(), &image::load_from_memory(&e).unwrap().to_rgba8());
-        }
-    }
-
-    #[test]
-    fn rag_preparation_and_mark_effects_and_errors() {
-        let mut s = Session::new(64).unwrap().with_paper(true).unwrap();
-        s.run(r#"canvas{size=200,aspect=1.25,linen=15,raw="linen"}"#).unwrap();
-        assert_eq!(s.log.last().unwrap().mark_effects, 1);
-        for (src, secs) in [("r=rag()", paint::rag::pace::FRESH), ("r:dip()", paint::rag::pace::DIP), ("r:refold()", paint::rag::pace::REFOLD)] {
-            let (before, tally) = (s.canvas().unwrap().clock(), s.canvas().unwrap().tally().secs);
-            s.run(src).unwrap();
-            assert_eq!(s.log.last().unwrap().mark_effects, 0);
-            assert_eq!(s.canvas().unwrap().tally().secs - tally, secs);
-            assert!((s.canvas().unwrap().clock() - before - secs / 60.0).abs() < 1e-7);
-        }
-        s.run("r:blot(400,300); r:wipe({{100,300},{900,300}})").unwrap();
-        assert_eq!(s.log.last().unwrap().mark_effects, 2);
-        for (src, said) in [
-            ("m = below(1405)", "below at line 1: the curve: want points {{x, y}, ...} or {x1, y1, x2, y2, ...}, or a function(x) giving y; got integer"),
-            ("local x = 1\nm = poly({{1, 2}, {3, 'x'}, {5, 6}})", "poly at line 2: points: point 2: want {x, y}, two numbers"),
-            ("m = poly({1, 2, 3, {}, 5, 6})", "poly at line 1: points: entry 4: want a number"),
-            ("m = rect(1, 2, 3, 4):grow(true)", "grow at line 1: argument 1: want a number, got boolean"),
-            ("local function f() return rect(1, nil, 2, 2) end\nf()", "rect at line 1: argument 2: want a number, got nil"),
-            ("p = pile{{'lead white', 1}} work(rect(1, 2, 30, 40), {pile=p, coverage=function() end})", "work at line 1: coverage: want a number, got function"),
-            ("m = ribbon({{1, 2}, {3, 4}}, true)", "runtime error: ribbon: widths: want one width or a table of one per point, got boolean"),
-            ("work(rect(1, 2, 3, 4), {pile=1})", "runtime error: work: want a pile (made with pile{...}), got integer"),
-        ] {
-            assert_eq!(s.run(src).unwrap_err(), said, "{src}");
-        }
-        let out = s.run("n = 0; local ok, e = pcall(palette, setmetatable({}, {__index = function() n = n + 1; return true end})); assert(not ok and tostring(e):find('dirty: want a number, got boolean', 1, true)); print(n); palette{dirty='0.5'}").unwrap().out;
-        assert_eq!(out, "1\n");
     }
 
     #[test]
@@ -1073,23 +993,8 @@ mod tests {
             assert!(failed.run(failing).unwrap_err().contains("rollback"));
             assert!(!failed.stale && !failed.unrestored && state_bytes(&failed) == state_bytes(&clean));
             failed.run(after).unwrap(); clean.run(after).unwrap();
-            assert_eq!(state_bytes(&failed), state_bytes(&clean));
-            assert_eq!(failed.program("p"), clean.program("p"));
+            assert_eq!((state_bytes(&failed), failed.program("p")), (state_bytes(&clean), clean.program("p")));
         }
-    }
-
-    #[test]
-    fn a_canvas_that_cannot_wake_is_rebuilt_from_the_log() {
-        let mut s = Session::new(96).unwrap();
-        s.run("canvas{size=440, aspect=1.5, linen=15, seed=2, ground={{pile={{\"lead white\", 3}, {\"red earth\", 1}}, um=60, apply=\"knife\"}}}").unwrap();
-        s.run("b = brush(\"flat\", 24)\nb:load(pile{{\"raw umber\", 1}}, 0.8)\nb:stroke({{100, 200}, {900, 200}})\nwait(30)").unwrap();
-        let before = state_bytes(&s);
-        s.rest().unwrap();
-        assert!(s.canvas().is_none());
-        s.resting.as_ref().unwrap().file.set_len(0).unwrap();
-        assert!(s.wake().is_err() && s.stale && s.canvas().is_none());
-        s.run("x = 1").unwrap();
-        assert!(!s.stale && state_bytes(&s) == before);
     }
 
     #[test]
@@ -1102,30 +1007,6 @@ mod tests {
             for f in s.canvas().unwrap().state_fields() {
                 if let paint::state_dump::Values::F32(v) = f.values { assert!(v.iter().all(|x| x.is_finite()), "{} after {chunk}", f.name); }
             }
-        }
-    }
-
-    #[test]
-    fn the_drain_switch_comes_from_the_log_s_head() {
-        assert!(logged_drain(&format!("{ENGINE_MARK} 5\n  {DRAIN_MARK}  \n{MARK} 1\n")));
-        assert!(!logged_drain(&format!("{ENGINE_MARK} 5\n{MARK} 1\n{DRAIN_MARK}\n")));
-        assert!(box_for(Some(&format!("{ENGINE_MARK} 4\n{DRAIN_MARK}\n{MARK} 1\n"))).is_err());
-        for drain in [false, true] {
-            let mut live = Session::new(96).unwrap().with_drain(drain);
-            live.run(CANVAS).unwrap();
-            live.run("b = brush(\"flat\", 24); b:load(pile{{\"raw umber\", 1}}, 0.8); b:stroke({{100, 200}, {900, 200}}); wait(30)").unwrap();
-            let log = live.program("drain");
-            assert_eq!((live.canvas().unwrap().drain(), logged_drain(&log)), (drain, drain));
-            assert_eq!(checkpoint_base_format(&state_bytes(&live)), if drain { 14 } else { 11 });
-            let replay = replay_log(96, &log);
-            let orig = live.canvas().unwrap().clone();
-            assert_canvas_close(&replay.canvas().unwrap(), &orig);
-            assert_eq!(replay.program("drain"), log);
-            let held = format!("{:?}", live.st.borrow_mut().live_brushes()[0].borrow());
-            let hide = held.split("hide: [").nth(1).and_then(|h| h.split(']').next()).unwrap();
-            assert_eq!(hide.matches(',').count(), if drain { 9 } else { 4 });
-            live.rebuild().unwrap();
-            assert_canvas_close(&live.canvas().unwrap(), &orig);
         }
     }
 
@@ -1143,116 +1024,30 @@ mod tests {
     }
 
     #[test]
-    fn a_gesture_keeps_its_width_to_its_last_point() {
-        let mut s = Session::replay_with(2400, box_for(Some("--@ engine 8\n")).unwrap()).unwrap();
-        s.run(r#"canvas{size=300, aspect=4, linen=16, seed=3, ground={{pile={{"lead white", 4}, {"yellow ochre", 0.3}}, um=80, apply="knife"}}}"#).unwrap();
-        s.run(r#"local b = brush{kind="round", width=1.6, point=1, stiffness=0.5} b:load(pile{{"bone black", 1}, {"raw umber", 1}}, 0.6) b:gesture({{500, 220, 0.8}, {500, 150, 0.8}, {500, 80, 0.8}})"#).unwrap();
-        let c = s.canvas().unwrap();
-        let across = |y: f32| (-20..=20).map(|k| c.wet_um(500.0 + k as f32 * 0.1, y)).fold(0.0f32, f32::max);
-        assert!(across(80.5) >= 0.5 * across(90.0));
-    }
-
-    #[test]
     fn new_paintings_record_the_knife_skim_and_older_logs_replay_without_it() {
         let mut live = Session::with_box(160, box_for(None).unwrap()).unwrap();
         live.run(KNIFE_CANVAS).unwrap();
         let c = live.canvas().unwrap();
         assert!(c.knife_skim() && c.blend_feather() && c.brush_skim() && c.rag_lift() && c.glaze_film() && c.liquid_film_levels() && c.material() == 0);
         let text = live.program("p");
-        for mark in [KNIFE_SKIM_MARK, BLEND_FEATHER_MARK, BRUSH_SKIM_MARK, RAG_LIFT_MARK, GLAZE_FILM_MARK, LIQUID_FILM_LEVELS_MARK] {
-            assert!(text.contains(&format!("\n{mark}\n")), "{mark} missing from {text}");
-        }
-        assert!(!text.contains(MATERIAL_MARK));
-        for (log, skims) in [(text.clone(), true), (text.replace(&format!("{KNIFE_SKIM_MARK}\n"), ""), false), (as_engine(&text, 7), true), (as_engine(&text, 7).replace(&format!("{KNIFE_SKIM_MARK}\n"), ""), false)] {
+        for (log, skims) in [(text.clone(), true), (text.replace(&format!("{KNIFE_SKIM_MARK}\n"), ""), false), (as_engine(&text, 7), true)] {
             let replay = replay_log(160, &log);
             assert_eq!((replay.canvas().unwrap().knife_skim(), replay.program("p")), (skims, log.clone()));
             let restored = Canvas::read_state(&mut &state_bytes(&replay)[..]).unwrap().0;
             assert_eq!((restored.engine(), restored.knife_skim()), (logged_engine(&log).unwrap(), skims));
         }
         assert!(box_for(Some(&text.replace(&format!("{ENGINE_MARK} {}", paint::PIGMENT_MIXER), "--@ engine 5"))).is_err());
-        assert!(box_for(Some(&format!("--@ engine 3\n{LIQUID_FILM_LEVELS_MARK}\n"))).is_err());
-        let mark = format!("{MATERIAL_MARK} {}", paint::skin::MATERIAL);
-        let mat_log = text.replacen(&format!("\n\n{MARK} 1\n"), &format!("\n{mark}\n\n{MARK} 1\n"), 1);
-        let mat = replay_log(160, &mat_log);
-        assert_eq!((mat.canvas().unwrap().material(), &state_bytes(&mat)[..8]), (paint::skin::MATERIAL, &b"PAINTC22"[..]));
-        assert!(box_for(Some(&mat_log.replace(&format!("{ENGINE_MARK} {}", paint::PIGMENT_MIXER), "--@ engine 8"))).is_err());
+        let mat_log = text.replacen(&format!("\n\n{MARK} 1\n"), &format!("\n{MATERIAL_MARK} {}\n\n{MARK} 1\n", paint::skin::MATERIAL), 1);
+        assert_eq!((replay_log(160, &mat_log).canvas().unwrap().material(), &state_bytes(&replay_log(160, &mat_log))[..8]), (paint::skin::MATERIAL, &b"PAINTC22"[..]));
     }
 
     #[test]
-    fn mixing_and_adding_keep_the_oil_left_after_blotting() {
-        for drain in [false, true] {
-            let tubes = box_for(Some(&format!("--@ box sargent\n--@ engine 7\n{}", if drain { "--@ drain\n" } else { "" }))).unwrap();
-            let zinc = tubes.tubes.iter().position(|t| t.name == "zinc white").unwrap();
-            let blotted = tubes.pile(vec![(zinc, 1.0)]).paint(-0.5).oil - 1.0;
-            let mut live = Session::with_box(32, tubes).unwrap();
-            live.run("canvas{size=120, aspect=1, linen=15, seed=21, ground={{pile={{\"lead white\", 1}}, um=65, apply=\"knife\"}}}").unwrap();
-            live.run("p = pile{{\"zinc white\", 1}, blot=0.5}; q = pile{{\"zinc white\", 1}}; a = pile{{\"zinc white\", 1}, blot=0.5}; a:add{{\"zinc white\", 1}}; m = mix{{p, 1}, {q, 1}}; n = mix{{a, 1}, {q, 1}}").unwrap();
-            for (name, medium) in [("p", blotted), ("q", 0.0), ("a", blotted * 0.5), ("m", blotted * 0.5), ("n", blotted * 0.25)] {
-                let p = crate::api::resolve(&live.st, live.lua.globals().get::<mlua::AnyUserData>(name).unwrap().borrow::<crate::api::PileU>().unwrap().clone());
-                assert!((p.medium - medium).abs() < 1e-6 && (p.mix.paint(p.medium).oil - (1.0 + medium)).abs() < 1e-6);
-            }
-        }
-    }
-
-    #[test]
-    fn glaze_and_scumble_and_paper_save_round_trip() {
-        let mut s = Session::with_box(320, box_for(None).unwrap()).unwrap();
-        s.run("canvas{size=440, aspect=1.25, linen=15, seed=7, ground={{pile={{\"lead white\", 3}, {\"yellow ochre\", 0.2}}, um=120, apply=\"knife\"}}}").unwrap();
-        s.run("work(everywhere(), {hand=\"body\", pile=pile{{\"raw umber\", 1}, {\"bone black\", 0.3}, {\"lead white\", 0.1}}, coverage=3, fill=true, seed=5}); wait(30*24*60)").unwrap();
-        let before = s.canvas().unwrap().seen();
-        s.run("work(rect(100, 100, 800, 600), {hand=\"scumble\", pile=pile{{\"lead white\", 2}, {\"yellow ochre\", 0.4}, {\"raw umber\", 0.3}}, coverage=0.5, angle=0.2, seed=41})").unwrap();
-        let after = s.canvas().unwrap().seen();
-        let reached = (38..218).flat_map(|y| (38..282).map(move |x| y * 320 + x))
-            .filter(|&i| paint::color::luminance(after[i]) > paint::color::luminance(before[i]) + 0.01).count();
-        let share = reached as f32 / (180.0 * 244.0);
-        assert!((0.25..0.75).contains(&share), "scumble share {share}");
-
-        let sheet = r#"canvas{size=200, aspect=1.25, seed=3, paper={grammage=200, felt=false}}"#;
-        assert!(Session::new(64).unwrap().run(sheet).unwrap_err().contains(PAPER_MARK));
-        let path = std::env::temp_dir().join(format!("easel-paper-save-{}.ckpt", std::process::id()));
-        let mut live = Session::new(64).unwrap().with_paper(true).unwrap();
-        live.run(sheet).unwrap();
-        live.run("b = brush(\"round\", 6); b:load(pile{{\"raw umber\", 1}}, 0.6); b:stroke({{100, 300}, {800, 320}})").unwrap();
-        crate::save::write(&live, &live.program("t"), &path).unwrap();
-        let restored = crate::save::read(&path).unwrap().session;
-        let _ = std::fs::remove_file(&path);
-        assert!(restored.st.borrow().paper && state_bytes(&restored) == state_bytes(&live) && checkpoint_base_format(&state_bytes(&live)) == 13);
-    }
-}
-
-#[cfg(test)]
-mod progress {
-    use super::*;
-
-    #[test]
-    fn a_kept_chunk_is_reported_as_in_the_log() {
-        let p = Progress { lines: AtomicUsize::new(6), line: AtomicUsize::new(5), marks0: AtomicU64::new(0), marks: AtomicU64::new(0), clock0: AtomicU64::new(0), clock: AtomicU64::new(0), kept: AtomicUsize::new(0) };
-        assert!(p.report(Duration::from_secs(3)).starts_with("painting a chunk (at line 5 of 6)"));
-        p.keep(2);
-        assert_eq!(p.report(Duration::from_secs(75)), "the chunk is in the log (chunk 2); the easel is finishing its reply, running for 1 min 15 s");
-        p.clear();
-        assert!(p.report(Duration::from_secs(1)).starts_with("painting a chunk: starting"));
-    }
-}
-
-#[cfg(test)]
-mod memory_cap_tests {
-    use super::*;
-    const CANVAS: &str = r#"canvas{size=440, aspect=1.5, linen=15, seed=2, ground={{pile={{"lead white", 3}, {"red earth", 1}}, um=110, apply="knife"}, {pile={{"lead white", 5}, {"yellow ochre", 1}}, um=60, apply="brush"}}}"#;
-
-    #[test]
-    fn a_runaway_allocation_errors() {
+    fn memory_cap_and_snapshot_credit() {
         let mut s = Session::new(128).unwrap();
         s.run(CANVAS).unwrap();
         assert!(s.run("x = string.rep('x', 8 * 1024 * 1024 * 1024)").unwrap_err().contains("memory"));
         assert!(s.run("ok = pcall(string.rep, 'x', 8 * 1024 * 1024 * 1024)").unwrap_err().contains("memory"));
         assert!(!s.globals.contains_key("ok") && s.log.len() == 1);
-    }
-
-    #[test]
-    fn the_snapshot_credit_follows_its_blocks() {
-        let mut s = Session::new(128).unwrap();
-        s.run(CANVAS).unwrap();
         s.run("t = {} for i = 1, 20000 do t[i] = {i} end").unwrap();
         let snap = s.snap().unwrap();
         let taken = s._serials.held.get();

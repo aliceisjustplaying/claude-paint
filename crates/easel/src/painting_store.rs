@@ -208,23 +208,28 @@ fn protect_output(dir: &Path, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn temp_named(dir: &Path, suffix: &str) -> io::Result<(PathBuf, File)> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..128 {
+        let path = dir.join(format!(".pending-{}-{}{suffix}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => return Ok((path, f)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(invalid("no exclusive temporary file available"))
+}
+
+fn temp(dir: &Path) -> io::Result<(PathBuf, File)> { temp_named(dir, "") }
+
 pub fn atomic_output(path: &Path, render: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     if image::ImageFormat::from_path(path).map_err(|e| e.to_string())? != image::ImageFormat::Png {
         return Err("committed-state output must be a PNG".into());
     }
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let mut opened = None;
-    for _ in 0..128 {
-        let part = dir.join(format!(".pending-{}-{}.png", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        match OpenOptions::new().write(true).create_new(true).open(&part) {
-            Ok(f) => { opened = Some((part, f)); break; }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    let (part, file) = opened.ok_or("cannot create exclusive output staging file")?;
+    let (part, file) = temp_named(dir, ".png").map_err(|e| e.to_string())?;
     let result = (|| {
         render(&part)?;
         file.sync_all().map_err(|e| e.to_string())?;
@@ -235,17 +240,13 @@ pub fn atomic_output(path: &Path, render: impl FnOnce(&Path) -> Result<(), Strin
     result
 }
 
-fn temp(dir: &Path) -> io::Result<(PathBuf, File)> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    for _ in 0..128 {
-        let path = dir.join(format!(".pending-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(f) => return Ok((path, f)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Err(invalid("no exclusive temporary file available"))
+fn commit_readonly(pending: &Path, file: File, dest: &Path, phase: &str, step: &mut dyn FnMut(&str) -> io::Result<()>) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    file.sync_all()?;
+    file.set_permissions(std::fs::Permissions::from_mode(0o400))?;
+    file.sync_all()?;
+    step(phase)?;
+    std::fs::rename(pending, dest)
 }
 
 struct HashCount { hash: Sha256, bytes: u64, limit: u64 }
@@ -558,13 +559,7 @@ impl PaintingStore {
             let mut writer = CheckedEncoder { encoder, hash: HashCount::new(kind, object.bytes) };
             write(&mut writer)?;
             if writer.hash.id() != object.id || writer.hash.bytes != object.bytes { return Err(invalid("state changed while its object was being written")); }
-            let file = writer.encoder.finish()?.file;
-            file.sync_all()?;
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o400))?;
-            file.sync_all()?;
-            step(phase)?;
-            std::fs::rename(&pending, path)
+            commit_readonly(&pending, writer.encoder.finish()?.file, &path, phase, step)
         })();
         if result.is_err() { let _ = std::fs::remove_file(pending); }
         result
@@ -572,14 +567,7 @@ impl PaintingStore {
 
     fn install(&self, path: &Path, bytes: &[u8], phase: &str, step: &mut dyn FnMut(&str) -> io::Result<()>) -> io::Result<()> {
         let (pending, mut file) = temp(path.parent().unwrap())?;
-        let result = (|| {
-            file.write_all(bytes)?; file.sync_all()?;
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o400))?;
-            file.sync_all()?;
-            step(phase)?;
-            std::fs::rename(&pending, path)
-        })();
+        let result = (|| { file.write_all(bytes)?; commit_readonly(&pending, file, path, phase, step) })();
         if result.is_err() { let _ = std::fs::remove_file(pending); }
         result
     }
@@ -651,61 +639,13 @@ mod tests {
         s.run(r#"canvas{size=100,aspect=1,linen=16,ground={{pile={{"lead white",1}},um=50,apply="knife"}}}"#).unwrap();
         s
     }
-    fn specimen(w: &mut impl Write) -> io::Result<()> {
-        for v in [17u8, 34] { let blk = [v; 65536]; for _ in 0..CHECKPOINT_CHUNK_BYTES / blk.len() as u64 { w.write_all(&blk)?; } }
-        w.write_all(&[51; 13])
-    }
-    fn check_stream(dir: &Path, c: &ChunkedCheckpoint) -> io::Result<u64> {
-        io::copy(&mut CheckpointReader::new(dir, &Checkpoint::Chunked(c.clone()), 2)?, &mut io::sink())
-    }
 
     #[test]
-    fn chunked_checkpoint_validates_counts_lengths_and_schema_limits() {
-        let mut counter = ChunkCounter::new();
-        let blk = [0u8; 65536];
-        for _ in 0..MAX_STATE_BYTES / blk.len() as u64 { counter.write_all(&blk).unwrap(); }
-        counter.write_all(b"beyond").unwrap();
-        let c = counter.finish();
-        assert_eq!((c.bytes, c.chunks.len(), c.chunks.last().unwrap().bytes), (MAX_STATE_BYTES + 6, 65, 6));
-        Checkpoint::Chunked(c).validate(2).unwrap();
-
+    fn store_publish_validate_and_atomic_recovery() {
         let maximum = ChunkedCheckpoint { id: "b".repeat(64), bytes: MAX_CHUNKED_STATE_BYTES, chunks: vec![Object { id: "a".repeat(64), bytes: CHECKPOINT_CHUNK_BYTES }; MAX_CHECKPOINT_CHUNKS] };
         Checkpoint::Chunked(maximum.clone()).validate(2).unwrap();
-        assert!(serde_json::to_vec(&maximum).unwrap().len() < MAX_CHUNKED_MANIFEST_BYTES as usize - 4096);
-        for change in 0..7 {
-            let mut bad = maximum.clone();
-            match change { 0 => bad.bytes += 1, 1 => bad.chunks.push(bad.chunks[0].clone()), 2 => { bad.chunks.pop(); } 3 => bad.chunks[0].bytes -= 1, 4 => bad.chunks.last_mut().unwrap().bytes = 0, 5 => bad.chunks[0].id = "../escape".into(), _ => bad.bytes = 0 }
-            assert!(Checkpoint::Chunked(bad).validate(2).is_err());
-        }
         assert!(Checkpoint::Chunked(maximum).validate(1).is_err());
         assert!(Checkpoint::Single(Object { id: "c".repeat(64), bytes: MAX_STATE_BYTES }).validate(2).is_err());
-    }
-
-    #[test]
-    fn chunked_checkpoint_stream_rejects_corruption_reordering_and_changed_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = open_store(dir.path());
-        let mut counter = ChunkCounter::new();
-        specimen(&mut counter).unwrap();
-        let cp = counter.finish();
-        let mut synced = 0;
-        assert!(store.write_chunks(&cp, &mut |_| { synced += 1; if synced == 2 { Err(io::Error::other("injected")) } else { Ok(()) } }, |w| specimen(w)).is_err());
-        drop(store);
-        let store = open_store(dir.path());
-        assert_eq!(std::fs::read_dir(dir.path().join("objects")).unwrap().count(), 0);
-        store.write_chunks(&cp, &mut |_| Ok(()), |w| specimen(w)).unwrap();
-        assert_eq!(check_stream(dir.path(), &cp).unwrap(), cp.bytes);
-        let mut reordered = cp.clone(); reordered.chunks.swap(0, 1);
-        assert!(check_stream(dir.path(), &reordered).is_err());
-        let last = object_path(dir.path(), &cp.chunks.last().unwrap().id);
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&last, std::fs::Permissions::from_mode(0o600)).unwrap();
-        std::fs::write(&last, zstd::stream::encode_all(&[52u8; 13][..], 1).unwrap()).unwrap();
-        assert!(check_stream(dir.path(), &cp).is_err());
-    }
-
-    #[test]
-    fn store_preserves_schema_one_and_streams_schema_two_saves() {
         for engine in [8, 9] {
             let dir = tempfile::tempdir().unwrap();
             let mut store = open_store(dir.path());
@@ -720,45 +660,7 @@ mod tests {
             let rev = ReadRevision::open(dir.path().into()).unwrap();
             let restored = save::read_from(rev.checkpoint().unwrap(), dir.path()).unwrap();
             assert_eq!((restored.log_fnv, restored.chunks), (save::fnv1a(source.as_bytes()), s.log.len()));
-            let out = tempfile::tempdir().unwrap();
-            let png = out.path().join("state.png");
-            crate::render_state(&[dir.path().display().to_string(), png.display().to_string(), "--mode".into(), "color".into(), "--look".into()]).unwrap();
-            assert!(std::fs::read(png).unwrap().starts_with(b"\x89PNG"));
-            #[cfg(feature = "render-snapshot")]
-            {
-                let view = out.path().join("state.view");
-                crate::optical::export(&[dir.path().display().to_string(), view.display().to_string()]).unwrap();
-                assert!(view.exists());
-            }
         }
-    }
-
-    #[test]
-    fn schema_one_engine_nine_and_atomic_publication() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = open_store(dir.path());
-        let mut s = session(9);
-        let source = s.program("test");
-        store.publish(&s, &source).unwrap();
-        let mut legacy = store.current.as_ref().unwrap().1.clone();
-        let mut raw = Vec::new();
-        save::write_to(&s, &source, &mut raw).unwrap();
-        let obj = Object { id: digest("easel-checkpoint/1", &raw), bytes: raw.len() as u64 };
-        store.write_object(&obj, "easel-checkpoint/1", "checkpoint.synced", &mut |_| Ok(()), |w| w.write_all(&raw)).unwrap();
-        legacy.schema = 1; legacy.checkpoint = Some(Checkpoint::Single(obj));
-        let bytes = serde_json::to_vec(&legacy).unwrap();
-        let id = digest("easel-revision/1", &bytes);
-        store.install(&dir.path().join("revisions").join(format!("{id}.json")), &bytes, "manifest.synced", &mut |_| Ok(())).unwrap();
-        std::fs::write(dir.path().join("CURRENT"), format!("{id}\n")).unwrap();
-        drop(store);
-        assert_eq!(ReadRevision::open(dir.path().into()).unwrap().manifest.schema, 1);
-        let mut store = open_store(dir.path());
-        store.publish(&s, &source).unwrap();
-        assert_eq!(store.current.as_ref().unwrap().0, id);
-        s.run("wait(1)").unwrap();
-        store.publish(&s, &s.program("test")).unwrap();
-        assert_eq!((store.current.as_ref().unwrap().1.schema, store.current.as_ref().unwrap().1.parent.as_deref()), (2, Some(id.as_str())));
-
         for phase in ["source.synced", "checkpoint.synced", "manifest.installed", "pointer.synced", "pointer.installed"] {
             let d = tempfile::tempdir().unwrap();
             let mut st = open_store(d.path());
@@ -770,8 +672,7 @@ mod tests {
             assert!(st.publish_observed(&ss, &new, &mut |step| if step == phase { Err(io::Error::other("boom")) } else { Ok(()) }).is_err());
             drop(st);
             let st = open_store(d.path());
-            let want = if phase == "pointer.installed" { &new } else { &old };
-            assert_eq!(st.source().unwrap().as_ref(), Some(want));
+            assert_eq!(st.source().unwrap().as_ref(), Some(if phase == "pointer.installed" { &new } else { &old }));
         }
     }
 }

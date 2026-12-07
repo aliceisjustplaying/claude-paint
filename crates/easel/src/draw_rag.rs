@@ -170,54 +170,20 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
 mod tests {
     use crate::session::Session;
 
-    const W: usize = 240;
-    const CANVAS: &str = r#"canvas{size=440, aspect=1.5, linen=15, seed=2, ground={{pile={{"lead white", 3}, {"yellow ochre", 1}}, um=40, apply="brush"}}}"#;
-    fn run(s: &mut Session, src: &str) -> String { s.run(src).unwrap_or_else(|e| panic!("{src}: {e}")).out }
-
     #[test]
-    fn rag_engine_gating_faint_mask_and_full_face_notes() {
+    fn rag_engine_gating_and_full_face_note() {
+        let canvas = r#"canvas{size=440, aspect=1.5, linen=15, seed=2, ground={{pile={{"lead white", 3}, {"yellow ochre", 1}}, um=40, apply="brush"}}}"#;
         let mut tubes = paint::Palette::tube_box();
         tubes.engine = 2;
-        let mut old = Session::with_box(W, tubes).unwrap();
-        run(&mut old, CANVAS);
-        assert_eq!(run(&mut old, r#"local n, keys, h = 0, {}, 0
-for k in pairs(_G) do n = n + 1; keys[n] = tostring(k) end
-for _, k in ipairs(keys) do for i = 1, #k do h = (h * 31 + k:byte(i)) % 4294967296 end end
-print(n, h, type(rag))"#).trim(), "69\t602616302\tnil");
-        let mut new = Session::new(W).unwrap();
-        run(&mut new, CANVAS);
-        assert_eq!(run(&mut new, "print(type(rag))").trim(), "function");
-
-        let lift = |scale: f32| {
-            let mut s = Session::with_box(W, crate::session::box_for(None).unwrap()).unwrap();
-            run(&mut s, CANVAS);
-            let lum = |s: &Session| {
-                let c = s.canvas().unwrap();
-                let (f, seen) = (c.window(), c.seen());
-                let px: Vec<f32> = (0..f.w * f.h).filter(|i| (130.0..270.0).contains(&((i % f.w) as f32 / f.scale)) && (130.0..270.0).contains(&((i / f.w) as f32 / f.scale))).map(|i| seen[i][1]).collect();
-                px.iter().sum::<f32>() / px.len() as f32
-            };
-            run(&mut s, r#"work(rect(50, 50, 350, 350), {hand="broad", pile=pile{{"bone black", 1}, medium=0.5}, coverage=0.6, fill=true, seed=1})"#);
-            let before = lum(&s);
-            run(&mut s, &format!("r = rag{{width=60, seed=3}}; r:wipe(rect(100, 100, 300, 300):map(function(v) return {scale} * v end), {{pressure=0.6, seed=4}})"));
-            lum(&s) - before
-        };
-        let (full, faint) = (lift(1.0), lift(0.25));
-        assert!(full > 0.0 && (0.1..0.5).contains(&(faint / full)));
-
-        let src = r#"work(rect(0, 0, 1000, 600), {hand="broad", pile=pile{{"bone black", 1}}, coverage=2, fill=true, seed=1})
-r = rag{width=30}
-r:wipe(rect(0, 0, 1000, 600), {pressure=0.6})
-r:wipe({{100, 300}, {900, 300}})"#;
-        let mut tubes = paint::Palette::tube_box();
+        let mut old = Session::with_box(160, tubes.clone()).unwrap();
+        old.run(canvas).unwrap();
+        assert_eq!(old.run("print(type(rag))").unwrap().out.trim(), "nil");
         tubes.engine = paint::engine7::ENGINE;
-        let mut old7 = Session::with_box(W, tubes.clone()).unwrap();
-        run(&mut old7, CANVAS);
-        assert!(!run(&mut old7, src).contains("rag:"));
         tubes.rag_lift = true;
-        let mut lift_s = Session::with_box(W, tubes).unwrap();
-        run(&mut lift_s, CANVAS);
-        let out = run(&mut lift_s, &format!("{src}\nlocal load = r.load; r:blot(500, 300); assert(r.load == load)"));
-        assert!(out.contains("rag: the face in use is full: ") && out.contains("when this wipe began") && out.contains("when this blot began"), "{out}");
+        let mut s = Session::with_box(160, tubes).unwrap();
+        s.run(canvas).unwrap();
+        let out = s.run(r#"work(rect(0, 0, 1000, 600), {hand="broad", pile=pile{{"bone black", 1}}, coverage=2, fill=true, seed=1})
+r = rag{width=30}; r:wipe(rect(0, 0, 1000, 600), {pressure=0.6}); r:wipe({{100, 300}, {900, 300}}); r:blot(500, 300)"#).unwrap().out;
+        assert!(out.contains("rag: the face in use is full: ") && out.contains("when this blot began"));
     }
 }

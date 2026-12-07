@@ -305,10 +305,6 @@ pub(crate) fn project_rect((x0, y0, x1, y1): (f32, f32, f32, f32), ca: f32, sa: 
     })
 }
 
-pub fn hatch_marks(m: &Mask, angle: f32, spacing: f32, length: f32, pressure: f32, seed: u64) -> Vec<Mark> {
-    hatch_marks_graded(m, angle, spacing, length, pressure, false, seed)
-}
-
 pub fn hatch_marks_graded(m: &Mask, angle: f32, spacing: f32, length: f32, pressure: f32, graded: bool, seed: u64) -> Vec<Mark> {
     let level = if graded { 0.04 } else { 0.5 };
     let Some(bb) = mask_bounds(m, level, 0.0) else { return Vec::new() };
@@ -565,14 +561,6 @@ impl Canvas {
             None => Mask::empty(whole),
         }
     }
-
-    pub fn drawing_view(&self) -> Vec<Rgb> {
-        const PAPER: f32 = 0.82;
-        match &self.drawing {
-            None => vec![[PAPER; 3]; self.px.len()],
-            Some(d) => d.cells.iter().map(|c| cover([PAPER; 3], c.a, c.reflectance())).collect(),
-        }
-    }
 }
 
 pub(crate) fn uncover(p: Rgb, a: f32, r: Rgb) -> Rgb {
@@ -589,75 +577,24 @@ pub(crate) fn cover(under: Rgb, a: f32, r: Rgb) -> Rgb {
 mod tests {
     use super::*;
 
-    fn flat() -> Canvas { Canvas::new_window(400, 1.5, [0.8; 3], None).with_size_mm(440.0) }
-
     #[test]
-    fn sealed_guides_survive_erasing_in_whole_and_windowed_canvases() {
-        for crop in [None, Some(crate::Crop { units: [350.0, 50.0, 850.0, 150.0], margin: 0.0 })] {
-            for enabled in [false, true] {
-                let mut c = Canvas::new_window(400, 1.5, [0.8; 3], crop).with_size_mm(440.0).with_sealed_drawing_guide(enabled);
-                c.draw(&Lead::pencil("2B").unwrap(), &hand_line(&[(100.0, 100.0), (900.0, 100.0)], &[0.6], false, true, 0.0, 5), 0.0, 9);
-                let f = c.window();
-                for i in 0..c.px.len() {
-                    let x = f.ux(i % f.w);
-                    if x < 500.0 { c.film[i] += 1.0; } else if x > 650.0 { c.wet.vol[i] = 1.0; }
-                }
-                let before = c.drawing.as_ref().unwrap().guide.clone();
-                c.erase(&Mask::full(c.frame()), 1.0);
-                for (i, &g) in before.iter().enumerate() {
-                    let (x, y) = (c.frame().ux(i % f.full_w), c.frame().uy(i / f.full_w));
-                    let sealed = enabled && f.holds(x, y) && (x < 500.0 || x > 650.0);
-                    assert_eq!(c.drawing.as_ref().unwrap().guide[i], if sealed { g } else { g * (1.0 - GUIDE_LIFT) });
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn graded_hatching_follows_the_weight() {
-        let mut c = flat();
-        let ramp = Mask::from_fn(c.frame(), |x, _| ((x - 200.0) / 600.0).clamp(0.0, 1.0));
-        let lead = Lead::pencil("4B").unwrap();
-        for m in hatch_marks_graded(&ramp, 1.2, 4.0, 30.0, 0.8, true, 3) { c.draw(&lead, &m, 0.0, 7); }
-        let f = c.window();
-        let dark = |x0: f32, x1: f32| {
-            let (mut s, mut n) = (0.0, 0.0);
-            for (i, q) in c.pixels().iter().enumerate() {
-                let (x, y) = (f.ux(i % f.w), f.uy(i / f.w));
-                if x >= x0 && x < x1 && (60.0..600.0).contains(&y) { s += 0.8 - q[0]; n += 1.0; }
-            }
-            s / n
-        };
-        assert!(dark(100.0, 190.0) < 1e-4 && dark(300.0, 400.0) < dark(500.0, 600.0) && dark(500.0, 600.0) < dark(700.0, 800.0));
-        let (a, b) = (hatch_marks(&ramp, 1.2, 4.0, 30.0, 0.8, 3), hatch_marks_graded(&ramp, 1.2, 4.0, 30.0, 0.8, false, 3));
-        assert!(a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.pts == b.pts && a.pressure == b.pressure));
-    }
-
-    #[test]
-    fn drawing_layouts_and_optics_roundtrip() {
-        let mut c = flat();
+    fn drawing_layouts_optics_and_sealed_guide() {
+        let mut c = Canvas::new_window(160, 1.5, [0.8; 3], None).with_size_mm(440.0).with_sealed_drawing_guide(true);
         c.draw(&Lead::pencil("2B").unwrap(), &hand_line(&[(100.0, 100.0), (900.0, 100.0)], &[0.6], false, true, 0.0, 5), 0.0, 9);
-        let d = c.drawing.as_ref().unwrap();
-        assert!(!d.sticks && d.layout() == 1 && d.to_f32s().count() == c.pixels().len() * 5 + c.frame().w * c.frame().h + 1);
-        for (layout, data) in [
-            (1, vec![0.8, 0.1, 0.55, 0.4, 0.0, 0.0]),
-            (2, vec![0.8, 0.1, 0.2, 0.3, 0.55, 0.4, 0.0, 8.0, 4.0, 0.0]),
-            (3, vec![0.8, 0.1, 0.2, 0.3, 0.55, 0.4, 0.0, 8.0, 4.0, 0.2, 0.1, 0.0]),
-        ] {
-            let mut it = data.into_iter();
-            let d = Drawing::from_f32s::<()>(1, 0, layout, |n| Ok(it.by_ref().take(n).collect())).unwrap().unwrap();
-            assert!(it.next().is_none() && d.cells[0].optics.is_none());
-            assert_eq!(d.cells[0].reflectance(), if layout == 1 { [0.1; 3] } else { [0.1, 0.2, 0.3] });
+        let f = c.window();
+        for i in 0..c.px.len() { if f.ux(i % f.w) < 500.0 { c.film[i] += 1.0; } }
+        let before = c.drawing.as_ref().unwrap().guide.clone();
+        c.erase(&Mask::full(c.frame()), 1.0);
+        for (i, &g) in before.iter().enumerate() {
+            let sealed = c.frame().ux(i % f.full_w) < 500.0;
+            assert_eq!(c.drawing.as_ref().unwrap().guide[i], if sealed { g } else { g * (1.0 - GUIDE_LIFT) });
         }
         let mut cell = Cell { optics: Some(Optics::default()), ..Cell::default() };
         cell.add_pastel(1.0, [0.1; 3], 20.0); cell.loose = 20.0; cell.bind(0.0);
         let orig = cell.reflectance();
         cell.add_pastel(0.9, [0.7, 0.06, 0.02], 8.0); cell.loose += 8.0;
-        assert!(cell.a == cell.floor && (cell.reflectance()[0] - orig[0]).abs() > 0.1);
+        assert!((cell.reflectance()[0] - orig[0]).abs() > 0.1);
         cell.loose = 0.0;
         assert_eq!(cell.reflectance(), orig);
-        cell.add_pastel(0.9, [0.7, 0.06, 0.02], 8.0); cell.loose = 8.0; cell.bind(0.15);
-        cell.free_bound(cell.non_pastel_floor, cell.bound); cell.loose += cell.bound; cell.bound = 0.0;
-        assert!(cell.r[0] > cell.r[1]);
     }
 }

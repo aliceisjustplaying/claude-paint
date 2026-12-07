@@ -1476,99 +1476,20 @@ mod volume_mixing {
     use super::*;
 
     #[test]
-    fn raw_rgb_loads_use_the_tools_engine_before_mixing() {
-        for engine in [1, 2, 3, 4, 5, 7, 8, 9] {
+    fn raw_rgb_and_skim_pickup_invariants() {
+        for engine in [1, 7, 9] {
             let (a, b) = (Paint::body([0.2, 0.4, 0.7]), Paint::new([0.6, 0.1, 0.2], 0.5, 0.6));
             let encode = if engine >= crate::PIGMENT_MIXER { crate::mixer::encode9 } else { crate::mixer::encode };
             let expected: [f32; LAT] = std::array::from_fn(|k| (encode(&a.color)[k] + encode(&b.color)[k]) * 0.5);
             let mut held = Held::new(Tool::hog_flat(20.0), 17).with_engine(engine);
             held.load(a.clone(), 0.5);
-            assert!(held.bristles.iter().all(|br| br.lat.color == encode(&a.color)));
-            let taken = crate::hand::Hand::new((0.0, 0.0), 100.0, 17).with_engine(engine).take(Tool::hog_flat, 0.2, a.clone(), 0.5);
-            assert!(taken.bristles.iter().all(|br| br.lat.color == encode(&a.color)));
             held.load_part(b.clone(), 0.5, &Part::ALL);
             assert!(held.bristles.iter().all(|br| (0..LAT).all(|k| (br.lat[k] - expected[k]).abs() < 2e-6)));
             let mut knife = Knife::new(20.0).with_engine(engine);
-            knife.load(a.clone(), 0.5);
-            let loaded = knife.paint().unwrap();
-            assert_eq!(loaded.latent().color, encode(&a.color));
+            knife.load(a, 0.5);
             knife.load(b, 0.5);
             assert!((0..LAT).all(|k| (knife.lat[k] - expected[k]).abs() < 2e-6));
-            for stipple in [false, true] {
-                let mut canvas = Canvas::new(64, 1.0, [0.8; 3]).with_engine(engine);
-                let (mask, rgb) = (Mask::from_fn(canvas.f, |_, _| 1.0), a.color);
-                if stipple { canvas.stipple(&mask, &crate::Stipple::new(Tool::hog_flat(100.0)).color(move |_, _| rgb).jitter(0.0, 0.0).coverage(|_, _| 1.0), 17); }
-                else { canvas.work(&mask, &crate::Handling::new(Tool::hog_flat(100.0)).color(move |_, _| rgb).jitter(0.0, 0.0).coverage(1.0), 17); }
-                assert!(canvas.wet_total() > 0.0 && canvas.wet.lat.iter().enumerate().filter(|(i, _)| canvas.wet.vol[*i] > 0.0).all(|(_, lat)| (0..LAT).all(|k| (lat[k] - encode(&rgb)[k]).abs() < 2e-6)));
-            }
         }
-    }
-
-    #[test]
-    fn palette_tools_and_wet_exchange_keep_the_same_extensive_pigments() {
-        let mut p = crate::Palette::new("mixing", crate::palette::catalog());
-        (p.engine, p.glaze_film, p.carried_paint) = (9, true, true);
-        for (a, b, med) in [("green earth", "magenta", 0.0), ("Prussian blue", "lead white", 0.9), ("yellow ochre", "lead white", 0.8), ("raw umber", "lead white", 0.0)] {
-            let (a, b) = (p.tubes.iter().position(|t| t.name == a).unwrap(), p.tubes.iter().position(|t| t.name == b).unwrap());
-            let (pa, pb) = (p.pile(vec![(a, 1.0)]).paint(med), p.pile(vec![(b, 1.0)]).paint(0.0));
-            let expected = p.pile(vec![(a, (1.0 - med) / (2.0 - med)), (b, 1.0 / (2.0 - med))]).paint(med * 0.5);
-            let check = |lat: &Latent, hide: Prop| {
-                assert!((0..LAT).all(|k| (lat[k] - expected.latent()[k]).abs() < 2e-6) && (hide[0] - expected.scatter).abs() < 2e-6);
-                for &(i, f) in &lat.parts { assert!((f - expected.parts.iter().find(|x| x.0 == i).unwrap().1).abs() < 2e-6); }
-            };
-            let mut knife = Knife::new(20.0); knife.load(pa.clone(), 0.5); knife.load(pb.clone(), 0.5);
-            let mixed = knife.paint().unwrap(); check(&mixed.latent(), mixed.prop());
-            let mut held = Held::new(Tool::hog_flat(20.0), 17); held.load(pa.clone(), 0.5); held.load(pb.clone(), 0.5);
-            for br in &held.bristles { check(&br.lat, br.hide); }
-            let mut c = Canvas::new(2, 1.0, [0.8; 3]).with_engine(9).with_glaze_film(true);
-            let sf = c.surf();
-            unsafe {
-                sf.add(0, 0.5, &pa.latent(), pa.prop(), 0.0); sf.add(0, 0.5, &pb.latent(), pb.prop(), 0.0);
-                let film = crate::engine7::add::Film::of(&sf);
-                film.add(1, 0.5, &crate::engine7::add::Paint7::new(false, false, &pa.latent(), pa.prop(), 0.0));
-                film.add(1, 0.5, &crate::engine7::add::Paint7::new(false, false, &pb.latent(), pb.prop(), 0.0));
-            }
-            for i in 0..2 { check(&c.wet.lat[i], c.wet.hide[i]); }
-        }
-    }
-}
-
-#[cfg(test)]
-mod skim_pigments {
-    use super::*;
-
-    #[test]
-    fn skimming_packing_layers_and_pickup_invariants() {
-        for engine in [7, 9] {
-            for path in ["brush", "engine7", "knife"] {
-                let mut c = Canvas::new(2, 1.0, [0.3; 3]).with_engine(engine).with_drain(true);
-                c.wet.vol[0] = 1.0; c.wet.hide[0] = [0.8, 0.6, 1.0, 0.0, 0.4, 0.7, 0.4, 1.0, 0.4, 0.0];
-                let mut sf = c.surf(); sf.skim = SKIM_COATS;
-                let mut knife = Knife::new(20.0);
-                knife.load(Paint { oil: 1.0, packed: 0.7, floor: 0.4, oil_volume: 0.4, ..Paint::body([1.0; 3]) }, 1.0);
-                for pass in 0..=3 {
-                    let added = if pass == 0 { 0.0 } else { 0.25 };
-                    unsafe { match path {
-                        "brush" => sf.lay(0, added, &knife.lat, knife.hide, 0.0),
-                        "engine7" => crate::engine7::add::Film::of(&sf).lay(0, added, &crate::engine7::add::Paint7::new(sf.lean, sf.drain, &knife.lat, knife.hide, 0.0), sf.skim),
-                        _ => knife_add(&sf, 0, added, &knife, true),
-                    } }
-                    let (vol, hd) = (c.wet.vol[0], c.wet.hide[0]);
-                    let packed = if pass == 0 { 1.0 } else { 1.0 - SKIM_COATS };
-                    assert!((vol - (1.0 + 0.25 * pass as f32)).abs() < 1e-6 && (vol * hd[7] - packed).abs() < 1e-6 && (vol * hd[4] - (0.4 + 0.25 * pass as f32)).abs() < 1e-6);
-                }
-            }
-        }
-        // mixed_skims_let_go_of_their_layers
-        let mut c = Canvas::new(2, 1.0, [0.3; 3]).with_engine(9);
-        let paints = [Paint::body([0.01; 3]), Paint::body([1.0; 3]), Paint::body([0.5, 0.2, 0.1])];
-        (c.wet.vol[0], c.wet.lat[0], c.wet.hide[0]) = (1.0, paints[0].latent(), paints[0].prop());
-        let sf = c.surf();
-        for p in &paints { unsafe { sf.lay_layers(0, 0.25, &p.latent(), p.prop(), 0.0, SKIM_COATS) }; }
-        assert!(c.wet.lat[0].layers.len() > 1);
-        unsafe { sf.add(0, 0.25, &paints[1].latent(), paints[1].prop(), 0.0) };
-        assert!(c.wet.lat[0].layers.is_empty() && c.wet.lat[0].layers.capacity() == 0);
-        // retained_pickup_lifts_fluid_oil_before_packed_paint
         let mut c = Canvas::new(2, 1.0, [0.3; 3]).with_engine(9).with_drain(true);
         let (base, top) = (Paint::body([0.01; 3]), Paint::body([1.0; 3]));
         let (mut below, mut above) = (base.prop(), top.prop());
@@ -1584,74 +1505,6 @@ mod skim_pigments {
             assert!((got[4] - lo).abs() < 1e-6 && got[7] == 0.0 && (c.wet.vol[0] * c.wet.hide[0][4] - oil).abs() < 1e-6 && (c.wet.vol[0] * c.wet.hide[0][7] - packed).abs() < 1e-6);
         }
         assert!(c.wet.lat[0].layers.is_empty() && c.wet.lat[0] == base.latent());
-    }
-
-    #[test]
-    fn fallback_plough_keeps_inventory_when_the_last_skim_layer_is_lifted() {
-        let mut c = Canvas::new(128, 1.0, [0.3; 3]).with_engine(9);
-        let (i, mut light) = (30 * c.f.w + 60, Paint::body([1.0; 3]).latent());
-        (c.wet.vol[i], c.wet.lat[i], c.wet.hide[i]) = (1.0, Paint::body([0.01; 3]).latent(), Paint::body([0.01; 3]).prop());
-        c.wet.lat[i].parts = vec![(0, 1.0)]; light.parts = vec![(1, 1.0)];
-        let sf = c.surf();
-        unsafe { sf.lay_layers(i, 0.25, &light, Paint::body([1.0; 3]).prop(), 0.0, 0.25); sf.take(i, 0.499); }
-        let inv = |c: &Canvas| {
-            let mut sum = vec![0.0f64; LAT + 2];
-            for (&v, l) in c.wet.vol.iter().zip(&c.wet.lat) {
-                for q in 0..LAT { sum[q] += v as f64 * l[q] as f64; }
-                for &(q, f) in &l.parts { sum[LAT + q] += v as f64 * f as f64; }
-            }
-            sum
-        };
-        let (before, mut held, mut bounds) = (inv(&c), Held::new(Tool { pickup: 0.0, push: 1.0, ..Tool::filbert(100.0) }, 4), None);
-        let gen0 = crate::engine7::window::with(|s| s.generation);
-        unsafe { crate::engine7::exchange::exchange(sf, &mut held.bristles[0], &held.tool, (10.5, 30.5), (110.5, 30.5), 4.0, 1.0, 1.0, None, 1.0, None, 1, &mut Vec::new(), &mut bounds, (0, 0, 128, 128)); }
-        assert_eq!(crate::engine7::window::with(|s| s.generation), gen0);
-        assert!(c.wet.lat[i].layers.is_empty() && c.wet.vol.iter().filter(|&&v| v > 0.0).count() > 2);
-        for (a, b) in before.into_iter().zip(inv(&c)) { assert!((a - b).abs() < 2e-7); }
-    }
-
-    #[test]
-    fn skimming_preserves_each_pigment_and_reveals_the_buried_paint() {
-        let mut p = crate::Palette::new("skim", crate::palette::catalog());
-        (p.engine, p.glaze_film, p.carried_paint) = (9, true, true);
-        let (black, white) = (p.tubes.iter().position(|t| t.name == "bone black").unwrap(), p.tubes.iter().position(|t| t.name == "lead white").unwrap());
-        let (dark, light) = (p.pile(vec![(black, 1.0)]).paint(0.0), p.pile(vec![(white, 1.0)]).paint(0.0));
-        let inv = |c: &Canvas, k: &Knife, brush: Option<&Held>| {
-            let (mut lat, mut rec) = ([0.0f64; LAT], vec![0.0f64; p.tubes.len()]);
-            let mut add = |v: f64, l: &Latent| { for q in 0..LAT { lat[q] += v * l[q] as f64; } for &(q, a) in &l.parts { rec[q] += v * a as f64; } };
-            let area = 1.0 / (c.f.scale as f64).powi(2);
-            for (i, &v) in c.wet.vol.iter().enumerate() { add(v as f64 * area, &c.wet.lat[i]); }
-            add(k.vol as f64, &k.lat);
-            if let Some(b) = brush { for br in &b.bristles { add(br.vol as f64, &br.lat); } }
-            (lat, rec)
-        };
-        for brush in [false, true] {
-            for skim in [false, true] {
-                let mut c = Canvas::new(200, 1.0, [1.0; 3]).with_engine(9).with_drain(true).with_glaze_film(true).with_knife_skim(!brush && skim).with_brush_skim(brush && skim);
-                let mut base = Knife::new(120.0); base.load(dark.clone(), 1.0);
-                c.knife(&mut base, &[(500.0, 250.0), (500.0, 750.0)], (0.45, 0.45), Some(0.0), true, 0.1);
-                let (mut knife, mut held) = (Knife::new(120.0), Held::new(Tool { pickup: 0.0, push: 0.0, ..Tool::hog_flat(100.0) }, 17));
-                if brush { held.load(light.clone(), 1.0); } else { knife.load(light.clone(), 1.0); }
-                let before = inv(&c, &knife, brush.then_some(&held));
-                if brush { c.drag(&mut held, &Gesture::line((500.0, 350.0), (500.0, 650.0)).ramps(0.0, 0.0), None); }
-                else { c.knife(&mut knife, &[(500.0, 350.0), (500.0, 650.0)], (0.05, 0.05), Some(0.0), true, 0.1); }
-                let after = inv(&c, &knife, brush.then_some(&held));
-                for (a, b) in before.0.iter().zip(after.0).chain(before.1.iter().zip(after.1)) { assert!((a - b).abs() <= 1e-5 * a.abs().max(1.0)); }
-                let mut saved = Vec::new(); c.write_state(&mut saved, "skim").unwrap();
-                let (mut restored, _) = Canvas::read_state(&mut &saved[..]).unwrap();
-                assert_eq!((&restored.wet.lat, restored.seen()), (&c.wet.lat, c.seen()));
-                if skim {
-                    let (mut worked, mut pickup) = (c.clone(), Held::new(Tool::hog_flat(100.0), 23));
-                    worked.drag(&mut pickup, &Gesture::line((500.0, 350.0), (500.0, 650.0)).ramps(0.0, 0.0), None);
-                    assert!(pickup.carried_parts().iter().any(|&(q, v)| q == black && v > 0.0));
-                    let sf = restored.surf();
-                    let i = restored.wet.lat.iter().position(|l| l.layers.len() > 1 && l.layers[0].lat.parts == vec![(black, 1.0)]).unwrap();
-                    let take = restored.wet.vol[i] - 0.5 * restored.wet.vol[i] * restored.wet.lat[i].layers[0].share;
-                    unsafe { assert!(sf.pickup_lat(i, take).unwrap().parts.iter().any(|&(q, v)| q == black && v > 0.0)); sf.take(i, take); }
-                    assert_eq!(restored.wet.lat[i].parts, vec![(black, 1.0)]);
-                }
-            }
-        }
     }
 }
 

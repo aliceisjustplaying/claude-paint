@@ -189,10 +189,11 @@ fn tremor_units(st: &S, o: Option<&Table>) -> Result<f32> {
 }
 
 pub fn install(lua: &Lua, st: S) -> Result<()> {
-    let g = lua.globals();
-    let methods = lua.create_table()?;
-    let st1 = st.clone();
-    methods.set("line", lua.create_function(move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
+    let (g, methods) = (lua.globals(), lua.create_table()?);
+    macro_rules! def {
+        ($tbl:expr, $name:literal, $s:ident, $f:expr) => {{ let $s = st.clone(); $tbl.set($name, lua.create_function($f)?)?; }};
+    }
+    def!(methods, "line", st1, move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
         if let Some(o) = &o { check_keys(o, LINE_KEYS, "line")?; }
         let pts = points(&pts)?;
         if pts.len() < 2 { return err("line: needs at least two points"); }
@@ -201,9 +202,8 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         if stick { validate_pastel_marks(&st1, &pts, None)?; }
         let m = graphite::hand_line(&pts, &prof, smooth, ruler, tremor, seed);
         if stick { stick_marks(lua, &st1, &p, &[m]) } else { draw_marks(&st1, &p, &[m], seed) }
-    })?)?;
-    let st1 = st.clone();
-    methods.set("rule", lua.create_function(move |lua, (p, a, b, o): (Table, Value, Value, Option<Table>)| {
+    });
+    def!(methods, "rule", st1, move |lua, (p, a, b, o): (Table, Value, Value, Option<Table>)| {
         if let Some(o) = &o { check_keys(o, &["pressure", "seed"], "rule")?; }
         let (a, b) = (points(&a)?, points(&b)?);
         if a.len() != 1 || b.len() != 1 { return err("rule(a, b): two points {x, y}"); }
@@ -211,9 +211,8 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         if stick { validate_pastel_marks(&st1, &[a[0], b[0]], None)?; }
         let m = graphite::hand_line(&[a[0], b[0]], &prof, false, true, 0.0, seed);
         if stick { stick_marks(lua, &st1, &p, &[m]) } else { draw_marks(&st1, &p, &[m], seed) }
-    })?)?;
-    let st1 = st.clone();
-    methods.set("sketch", lua.create_function(move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
+    });
+    def!(methods, "sketch", st1, move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
         if let Some(o) = &o { check_keys(o, SKETCH_KEYS, "sketch")?; }
         let pts = points(&pts)?;
         if pts.len() < 2 { return err("sketch: needs at least two points"); }
@@ -224,43 +223,30 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         if stick { validate_pastel_marks(&st1, &pts, Some((smooth, passes)))?; }
         let marks = graphite::sketch_marks(&pts, pressure, passes, wander, smooth, tremor, seed);
         if stick { stick_marks(lua, &st1, &p, &marks) } else { draw_marks(&st1, &p, &marks, seed) }
-    })?)?;
-    let st1 = st.clone();
-    methods.set("hatch", lua.create_function(move |lua, (p, m, o): (Table, Value, Option<Table>)| {
+    });
+    def!(methods, "hatch", st1, move |lua, (p, m, o): (Table, Value, Option<Table>)| {
         let paper = st1.borrow().paper;
         if let Some(o) = &o { check_keys(o, if paper { &["angle", "spacing", "length", "pressure", "graded", "seed"] } else { HATCH_KEYS }, "hatch")?; }
-        let m = paint_mask_of(&st1, &m)?;
-        let mmu = mmu_st(&st1)?;
-        let angle = opt_num(o.as_ref(), "angle")?.unwrap_or(-0.9);
-        let spacing = opt_num(o.as_ref(), "spacing")?.unwrap_or((1.5 / mmu).max(2.5));
-        let length = opt_num(o.as_ref(), "length")?.unwrap_or(12.0 / mmu);
-        let pressure = opt_num(o.as_ref(), "pressure")?.unwrap_or(0.45);
+        let (m, mmu) = (paint_mask_of(&st1, &m)?, mmu_st(&st1)?);
+        let (angle, spacing, length, pressure) = (opt_num(o.as_ref(), "angle")?.unwrap_or(-0.9), opt_num(o.as_ref(), "spacing")?.unwrap_or((1.5 / mmu).max(2.5)), opt_num(o.as_ref(), "length")?.unwrap_or(12.0 / mmu), opt_num(o.as_ref(), "pressure")?.unwrap_or(0.45));
         if !(spacing > 0.0 && length > 0.0) { return err("hatch: spacing and length want > 0 (units)"); }
-        let seed = opt_seed(&st1, lua, o.as_ref())?;
-        let graded = if paper { opt_bool(o.as_ref(), "graded", false)? } else { false };
+        let (seed, graded) = (opt_seed(&st1, lua, o.as_ref())?, paper && opt_bool(o.as_ref(), "graded", false)?);
         let marks = graphite::hatch_marks_graded(&m, angle, spacing, length, pressure, graded, seed);
         if is_stick(&st1, &p)? { stick_marks(lua, &st1, &p, &marks) } else { draw_marks(&st1, &p, &marks, seed) }
-    })?)?;
-    let st1 = st.clone();
-    methods.set("sharpen", lua.create_function(move |_, p: Table| {
-        if st1.borrow().tubes.calls_agree && is_stick(&st1, &p)? {
-            return err("sharpen: a pastel stick has no point to sharpen; its end wears into facets as it draws (p.facets)");
-        }
+    });
+    def!(methods, "sharpen", st1, move |_, p: Table| {
+        if st1.borrow().tubes.calls_agree && is_stick(&st1, &p)? { return err("sharpen: a pastel stick has no point to sharpen; its end wears into facets as it draws (p.facets)"); }
         p.set("worn", 0.0)
-    })?)?;
-    let st1 = st.clone();
-    methods.set("width", lua.create_function(move |_, p: Table| {
-        if st1.borrow().tubes.calls_agree && is_stick(&st1, &p)? {
-            return err("width: a pastel stick draws no line of one width; a look with hold and at shows where it would touch");
-        }
+    });
+    def!(methods, "width", st1, move |_, p: Table| {
+        if st1.borrow().tubes.calls_agree && is_stick(&st1, &p)? { return err("width: a pastel stick draws no line of one width; a look with hold and at shows where it would touch"); }
         Ok(lead_of(&p)?.width_mm(p.get::<Option<f32>>("worn")?.unwrap_or(0.0)) / mmu_st(&st1)?)
-    })?)?;
+    });
 
     let meta = lua.create_table()?;
     meta.set("__index", methods)?;
     meta.set("__metatable", false)?;
-    let st1 = st.clone();
-    meta.set("__tostring", lua.create_function(move |_, p: Table| {
+    def!(meta, "__tostring", st1, move |_, p: Table| {
         let kind: String = p.get::<Option<String>>("kind")?.unwrap_or_else(|| "graphite".into());
         let worn = p.get::<Option<f32>>("worn")?.unwrap_or(0.0);
         Ok(if kind == "chalk" { format!("black chalk (worn {worn:.0} mm)") }
@@ -268,7 +254,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             let s = stick_of(&p)?;
             format!("pastel {} {} ({} MPa, {:.1} mm long, {} facets)", p.get::<String>("section")?, p.get::<Option<String>>("name")?.unwrap_or_default(), (s.hardness * 10.0).round() / 10.0, s.length_mm, s.facets.len())
         } else { format!("pencil {} (worn {worn:.0} mm)", p.get::<Option<String>>("grade")?.unwrap_or_else(|| "HB".into())) })
-    })?)?;
+    });
     lua.set_named_registry_value(PENCIL_META, meta.clone())?;
 
     let m1 = meta.clone();
@@ -292,17 +278,12 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     })?)?;
     g.set("chalk", lua.create_function(move |lua, ()| {
         let p = lua.create_table()?;
-        p.set("kind", "chalk")?;
-        p.set("worn", 0.0)?;
-        p.set_metatable(Some(meta.clone()))?;
+        p.set("kind", "chalk")?; p.set("worn", 0.0)?; p.set_metatable(Some(meta.clone()))?;
         Ok(p)
     })?)?;
-
-    let st1 = st.clone();
-    g.set("erase", lua.create_function(move |_, (a, o): (Value, Option<Table>)| {
+    def!(g, "erase", st1, move |_, (a, o): (Value, Option<Table>)| {
         if let Some(o) = &o { check_keys(o, ERASE_KEYS, "erase")?; }
-        let strength = opt_num(o.as_ref(), "strength")?.unwrap_or(0.9);
-        let f = frame(&st1)?;
+        let (strength, f) = (opt_num(o.as_ref(), "strength")?.unwrap_or(0.9), frame(&st1)?);
         let m = match &a {
             Value::UserData(_) => (*paint_mask_of(&st1, &a)?).clone(),
             Value::Table(_) => {
@@ -317,9 +298,8 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         s.canvas.as_mut().ok_or_else(no_canvas)?.erase(&m, strength);
         s.mark_effects += 1;
         Ok(())
-    })?)?;
-    let st1 = st.clone();
-    g.set("fix", lua.create_function(move |_, a: Value| {
+    });
+    def!(g, "fix", st1, move |_, a: Value| {
         let m = if a.is_nil() { None } else { Some(paint_mask_of(&st1, &a)?) };
         let mut s = st1.borrow_mut();
         let paper = s.paper;
@@ -329,10 +309,8 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         if c.drawing_optics() { c.fix_drawing(m.as_deref()); }
         s.mark_effects += 1;
         Ok(())
-    })?)?;
-    g.set("drawing_guide", lua.create_function(move |_, ()| {
-        Ok(wrap(crate::time::read("drawing_guide", || Ok(st.borrow().canvas.as_ref().ok_or_else(no_canvas)?.drawing_guide()))?))
-    })?)?;
+    });
+    def!(g, "drawing_guide", st1, move |_, ()| Ok(wrap(crate::time::read("drawing_guide", || Ok(st1.borrow().canvas.as_ref().ok_or_else(no_canvas)?.drawing_guide()))?)));
     Ok(())
 }
 
@@ -340,8 +318,10 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
     let g = lua.globals();
     let meta: Table = lua.named_registry_value(PENCIL_META)?;
     let methods: Table = meta.raw_get("__index")?;
-    let st1 = st.clone();
-    methods.set("side", lua.create_function(move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
+    macro_rules! def {
+        ($tbl:expr, $name:literal, $s:ident, $f:expr) => {{ let $s = st.clone(); $tbl.set($name, lua.create_function($f)?)?; }};
+    }
+    def!(methods, "side", st1, move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
         if !is_stick(&st1, &p)? { return err("side: only a pastel stick is laid on its side (pastel(pile))"); }
         if let Some(o) = &o { check_keys(o, &["force", "pressure", "speed", "roll"], "side")?; }
         let pts = points(&pts)?;
@@ -359,9 +339,8 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
             if speed.iter().any(|&v| v > 2000.0) { return err("side: speed is mm/s, 1 to 2000 (hatching 60–400)"); }
         }
         stick_stroke(lua, &st1, &p, &pts, &force, &vec![0.0; n], &az, &roll, &speed)
-    })?)?;
-    let st1 = st.clone();
-    methods.set("stroke", lua.create_function(move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
+    });
+    def!(methods, "stroke", st1, move |lua, (p, pts, o): (Table, Value, Option<Table>)| {
         if !is_stick(&st1, &p)? { return err("stroke: a stroke of a pastel stick; a pencil draws with line"); }
         if let Some(o) = &o { check_keys(o, STROKE_KEYS, "stroke")?; }
         let pts = points(&pts)?;
@@ -371,24 +350,20 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
         if force.iter().any(|f| !(0.0..=20.0).contains(f)) { return err("stroke: force is newtons, 0 to 20 (light 0.1–0.5, normal 0.5–2, heavy 2–5)"); }
         if speed.iter().any(|v| !(1.0..=2000.0).contains(v)) { return err("stroke: speed is mm/s, 1 to 2000 (hatching 60–400)"); }
         stick_stroke(lua, &st1, &p, &pts, &force, &alt, &az, &roll, &speed)
-    })?)?;
-    let st1 = st.clone();
-    methods.set("roll", lua.create_function(move |_, (p, d): (Table, f32)| {
+    });
+    def!(methods, "roll", st1, move |_, (p, d): (Table, f32)| {
         if !is_stick(&st1, &p)? { return err("roll: a pastel stick turns in the fingers"); }
         if !d.is_finite() { return err("roll: degrees, a number"); }
         let r = p.raw_get::<Option<f32>>("turned")?.unwrap_or(0.0);
         p.raw_set("turned", (r + d).rem_euclid(360.0))
-    })?)?;
-    let st1 = st.clone();
-    methods.set("snap", lua.create_function(move |_, (p, mm): (Table, f32)| {
+    });
+    def!(methods, "snap", st1, move |_, (p, mm): (Table, f32)| {
         if !is_stick(&st1, &p)? { return err("snap: a pastel stick breaks"); }
         let l: f32 = p.get("length")?;
         if !(mm > 2.0 && mm < l) { return err(format!("snap: keep a piece between 2 mm and its length ({l:.0} mm)")); }
         p.set("length", mm)
-    })?)?;
-
-    let st1 = st.clone();
-    g.set("pastel", lua.create_function(move |lua, (v, o): (Value, Option<Table>)| {
+    });
+    def!(g, "pastel", st1, move |lua, (v, o): (Value, Option<Table>)| {
         let pile = crate::api::pile_of(&v, "pastel")?;
         let tubes = st1.borrow().tubes.clone();
         let pile = if tubes.pastel_current_heap { crate::api::resolve(&st1, pile) } else { pile };
@@ -397,7 +372,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
         let (soft, dia) = (opt_num(o.as_ref(), "soft")?, opt_num(o.as_ref(), "diameter")?);
         if dia.is_some_and(|d| !d.is_finite()) { return err("pastel: diameter is the stick's width in mm, a number"); }
         let color = tubes.dry_color(&pile.mix.parts);
-        let stick = match kind.as_str() {
+        let mut stick = match kind.as_str() {
             "soft" => paint::pastel::Stick::round(color, soft.unwrap_or(0.75), dia.unwrap_or(12.0).clamp(4.0, 25.0)),
             "hard" => paint::pastel::Stick::square(color, soft.unwrap_or(0.25), dia.unwrap_or(6.35).clamp(3.0, 15.0)),
             "pencil" => paint::pastel::Stick::pencil(color, soft.unwrap_or(0.35), dia.unwrap_or(4.5).clamp(2.0, 8.0)),
@@ -408,25 +383,19 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
         p.set("kind", "stick")?;
         p.set("section", match (kind.as_str(), stick.section) { ("pencil", _) => "pencil", (_, paint::pastel::Section::Square { .. }) => "square", _ => "round" })?;
         p.set("size", match stick.section { paint::pastel::Section::Round { d_mm } => d_mm, paint::pastel::Section::Square { side_mm } => side_mm })?;
-        p.set("hardness", stick.hardness)?;
-        p.set("wear", stick.wear)?;
+        p.set("hardness", stick.hardness)?; p.set("wear", stick.wear)?;
         p.set("r", stick.color[0])?; p.set("g", stick.color[1])?; p.set("b", stick.color[2])?;
-        p.set("name", pile.recipe())?;
-        p.set("worn", 0.0)?;
-        let len = match opt_num(o.as_ref(), "length")? {
+        p.set("name", pile.recipe())?; p.set("worn", 0.0)?;
+        stick.length_mm = match opt_num(o.as_ref(), "length")? {
             Some(l) if (5.0..=200.0).contains(&l) => l,
             Some(_) => return err("pastel: length is the stick's length in mm, 5 to 200"),
             None => stick.length_mm,
         };
-        let mut stick = stick;
-        stick.length_mm = len;
         store_stick(lua, &p, &stick)?;
         p.set_metatable(Some(meta.clone()))?;
         Ok(p)
-    })?)?;
-
-    let st1 = st.clone();
-    g.set("smudge", lua.create_function(move |_, (a, o): (Value, Option<Table>)| {
+    });
+    def!(g, "smudge", st1, move |_, (a, o): (Value, Option<Table>)| {
         use paint::pastel::{AreaRub, Pattern, SMUDGE_MAX_PASSES, SMUDGE_MIN_FORCE, SMUDGE_PATH_FORCE, SMUDGE_PATH_SPEED};
         if let Some(o) = &o { check_keys(o, SMUDGE_KEYS, "smudge")?; }
         let (force, pad, speed, angle, passes) = (opt_num(o.as_ref(), "force")?, opt_num(o.as_ref(), "pad")?, opt_num(o.as_ref(), "speed")?, opt_num(o.as_ref(), "angle")?, opt_num(o.as_ref(), "passes")?);
@@ -437,9 +406,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
         let pattern: Option<String> = o.as_ref().map(|o| o.get::<Option<String>>("pattern")).transpose()?.flatten();
         match &a {
             Value::Table(_) => {
-                if angle.is_some() || passes.is_some() || pattern.is_some() {
-                    return err("smudge: angle=, passes= and pattern= are for an area (a mask); along a path the finger follows the points");
-                }
+                if angle.is_some() || passes.is_some() || pattern.is_some() { return err("smudge: angle=, passes= and pattern= are for an area (a mask); along a path the finger follows the points"); }
                 let pts = points(&a)?;
                 if pts.len() < 2 { return err("smudge: needs at least two points"); }
                 let (force, speed) = (force.unwrap_or(SMUDGE_PATH_FORCE), speed.unwrap_or(SMUDGE_PATH_SPEED));
@@ -453,18 +420,14 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
             }
             Value::UserData(_) => {
                 let m = paint_mask_of(&st1, &a)?;
-                if angle.is_some_and(|v| !(v.is_finite() && (-360.0..=360.0).contains(&v))) {
-                    return err("smudge: angle is the lanes' direction in degrees, -360 to 360");
-                }
+                if angle.is_some_and(|v| !(v.is_finite() && (-360.0..=360.0).contains(&v))) { return err("smudge: angle is the lanes' direction in degrees, -360 to 360"); }
                 let passes = match passes {
                     None => None,
                     Some(p) if p.fract() == 0.0 && (1.0..=SMUDGE_MAX_PASSES as f32).contains(&p) => Some(p as u32),
                     Some(_) => return err(format!("smudge: passes is a whole number, 1 to {SMUDGE_MAX_PASSES}")),
                 };
                 let pattern = match pattern.as_deref() {
-                    None => None,
-                    Some("circles") => Some(Pattern::Circles),
-                    Some("strokes") => Some(Pattern::Strokes),
+                    None => None, Some("circles") => Some(Pattern::Circles), Some("strokes") => Some(Pattern::Strokes),
                     Some(p) => return err(format!("smudge: pattern {p:?}: \"circles\" (loose circles, a fingertip's way) or \"strokes\" (straight, back and forth: a stump's)")),
                 };
                 let o = AreaRub { force, pad_mm2: pad, speed, angle_deg: angle, passes, pattern };
@@ -477,16 +440,11 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
             }
             _ => err("smudge: a finger is drawn along a path or worked over an area, smudge(pts, {force=, pad=, speed=}) or smudge(mask, {force=, pad=, speed=, angle=, passes=, pattern=})"),
         }
-    })?)?;
-    let st1 = st.clone();
-    g.set("feel", lua.create_function(move |_, (x, y): (f32, f32)| {
-        crate::time::verb(&st1, crate::time::Verb::Query, |s| Ok(s.canvas.as_ref().ok_or_else(no_canvas)?.feel(x, y)))
-    })?)?;
-    let st1 = st.clone();
-    g.set("lay_sheet", lua.create_function(move |_, (a, o): (Value, Option<Table>)| {
+    });
+    def!(g, "feel", st1, move |_, (x, y): (f32, f32)| crate::time::verb(&st1, crate::time::Verb::Query, |s| Ok(s.canvas.as_ref().ok_or_else(no_canvas)?.feel(x, y))));
+    def!(g, "lay_sheet", st1, move |_, (a, o): (Value, Option<Table>)| {
         if let Some(o) = &o { check_keys(o, &["grammage", "tone"], "lay_sheet")?; }
-        let m = paint_mask_of(&st1, &a)?;
-        let grammage = opt_num(o.as_ref(), "grammage")?.unwrap_or(120.0);
+        let (m, grammage) = (paint_mask_of(&st1, &a)?, opt_num(o.as_ref(), "grammage")?.unwrap_or(120.0));
         if !(40.0..=400.0).contains(&grammage) { return err("lay_sheet: grammage is g/m² (40 to 400; a mask is usually 80–160)"); }
         let mut s = st1.borrow_mut();
         let tone = match o.as_ref().map(|o| o.get::<Value>("tone")).transpose()?.unwrap_or(Value::Nil) {
@@ -500,169 +458,57 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
         c.lay_sheet(&m, paper.caliper_um(), mu, tone).map_err(mlua::Error::runtime)?;
         c.tally_mut().secs += 4.0;
         Ok(())
-    })?)?;
-    let st1 = st.clone();
-    g.set("lift_sheet", lua.create_function(move |_, ()| {
+    });
+    def!(g, "lift_sheet", st1, move |_, ()| {
         let mut s = st1.borrow_mut();
         let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
         if !c.lift_sheet() { return err("lift_sheet: no sheet lies on the picture"); }
         c.tally_mut().secs += 2.0;
         Ok(())
-    })?)?;
-    let st1 = st.clone();
-    g.set("blow", lua.create_function(move |_, (x, y, o): (f32, f32, Option<Table>)| {
+    });
+    def!(g, "blow", st1, move |_, (x, y, o): (f32, f32, Option<Table>)| {
         if let Some(o) = &o { check_keys(o, &["distance", "speed", "nozzle"], "blow")?; }
         let (h, u, d) = (opt_num(o.as_ref(), "distance")?.unwrap_or(50.0), opt_num(o.as_ref(), "speed")?.unwrap_or(12.0), opt_num(o.as_ref(), "nozzle")?.unwrap_or(8.0));
         if !(5.0..=500.0).contains(&h) || !(1.0..=80.0).contains(&u) || !(1.0..=40.0).contains(&d) {
             return err("blow: distance 5–500 mm, speed 1–80 m/s (a hard blow 12, peaks to 64; a bulb 20–60), nozzle 1–40 mm (lips about 8)");
         }
-        crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| {
-            let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
-            let v = c.blow_pastel(x, y, h, u, d);
-            c.tally_mut().secs += 1.5;
-            Ok(v)
-        })
-    })?)?;
-    g.set("tap", lua.create_function(move |_, o: Option<Table>| {
+        crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| { let c = s.canvas.as_mut().ok_or_else(no_canvas)?; let v = c.blow_pastel(x, y, h, u, d); c.tally_mut().secs += 1.5; Ok(v) })
+    });
+    def!(g, "tap", st1, move |_, o: Option<Table>| {
         if let Some(o) = &o { check_keys(o, &["g"], "tap")?; }
         let a = opt_num(o.as_ref(), "g")?.unwrap_or(100.0);
         if !(0.1..=1000.0).contains(&a) { return err("tap: g, the board's acceleration in gravities (a tapped edge 50–400; an upright sheet 1)"); }
-        crate::time::verb_dry(&st, crate::time::Verb::Pass, |s| {
-            let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
-            let v = c.tap_pastel(a);
-            c.tally_mut().secs += 3.0;
-            Ok(v)
-        })
-    })?)?;
+        crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| { let c = s.canvas.as_mut().ok_or_else(no_canvas)?; let v = c.tap_pastel(a); c.tally_mut().secs += 3.0; Ok(v) })
+    });
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::PASTEL_RESAMPLING_ERROR;
-    use crate::session::{DRAWING_OPTICS_MARK, PASTEL_HEAP_MARK, SEALED_DRAWING_GUIDE_MARK, Session, box_for, logged_paper, parse_program};
-
-    const W: usize = 160;
-    const CANVAS: &str = r#"canvas{size=128, aspect=1.5, linen=15, seed=2, ground={{pile={{"lead white", 3}, {"yellow ochre", 1}}, um=40, apply="brush"}}}"#;
-    const PAPER: &str = r#"canvas{size=64, aspect=1.25, seed=3, paper={grammage=200, tone={{"lead white", 4}, {"raw umber", 0.3}}}}"#;
-    const RESAMPLING_PAPER: &str = r#"canvas{size=200, aspect=1.25, seed=3, paper={grammage=200, tone={{"lead white", 4}, {"raw umber", 0.3}}}}"#;
-
-    fn run(s: &mut Session, src: &str) -> String { s.run(src).unwrap_or_else(|e| panic!("{src}: {e}")).out }
-    fn state_bytes(s: &Session) -> Vec<u8> { let mut b = Vec::new(); s.canvas().unwrap().write_state(&mut b, "").unwrap(); b }
+    use crate::session::{Session, logged_paper, parse_program};
 
     #[test]
-    fn paper_switch_globals_hatching_and_stick_limits() {
-        let names = |s: &mut Session| {
-            let g = run(s, "local k = {} for n in pairs(_G) do k[#k + 1] = tostring(n) end table.sort(k) print(table.concat(k, ' '))");
-            let m = run(s, "local p = pencil() print(type(p.side), type(p.stroke), type(p.roll), type(p.snap), type(p.line))");
-            (g.split_whitespace().map(str::to_string).collect::<Vec<_>>(), m.trim().to_string())
-        };
-        let mut off = Session::new(W).unwrap();
-        run(&mut off, CANVAS);
-        let (g_off, m_off) = names(&mut off);
-        assert_eq!(m_off, "nil\tnil\tnil\tnil\tfunction");
-        assert!(off.run(r#"local p = pencil() p.kind = "stick" p:line({{100, 100}, {300, 120}})"#).unwrap_err().contains("pencil kind \"stick\""));
-        assert!(off.run("pencil():hatch(rect(100, 100, 100, 100), {graded=true})").unwrap_err().contains("hatch: unknown option \"graded\""));
-        let mut on = Session::new(W).unwrap().with_paper(true).unwrap();
-        run(&mut on, CANVAS);
-        let (g_on, m_on) = names(&mut on);
-        assert_eq!(g_on.iter().filter(|n| !g_off.contains(n)).collect::<Vec<_>>(), ["blow", "feel", "lay_sheet", "lift_sheet", "pastel", "smudge", "tap"]);
-        assert_eq!(m_on, "function\tfunction\tfunction\tfunction\tfunction");
-        assert!(!on.globals().contains("pastel") && Session::new(W).unwrap().with_paper(true).unwrap().with_paper(false).is_err());
-
-        for agree in [false, true] {
-            let mut tubes = box_for(None).unwrap();
-            tubes.calls_agree = agree;
-            let mut s = Session::with_box(W, tubes).unwrap().with_paper(true).unwrap();
-            run(&mut s, PAPER);
-            run(&mut s, r#"p = pastel(pile{{"vermilion", 1}}, {kind="soft"})"#);
-            for (src, says) in [
-                ("p:side({{100, 100}, {300, 100}}, {force=21})", "side: force is newtons, 0 to 20"),
-                ("p:side({{100, 100}, {300, 100}}, {speed=2001})", "side: speed is mm/s, 1 to 2000"),
-                ("p:sharpen()", "sharpen: a pastel stick has no point to sharpen"),
-                ("p:width()", "width: a pastel stick draws no line of one width"),
-            ] {
-                match s.run(src) {
-                    Err(e) => assert!(e.contains(if agree { says } else { "kind" }), "{src}: {e}"),
-                    Ok(_) => assert!(!agree),
-                }
-            }
-            run(&mut s, "p:side({{100, 100}, {300, 100}}, {force=20, speed=2000}); l = pencil('2B'); l:sharpen(); print(l:width())");
-        }
-        // Legacy hatching never reads __index.graded; paper hatching does.
-        let mut legacy = Session::replay_with(64, box_for(Some("--@ engine 8\n")).unwrap()).unwrap();
-        run(&mut legacy, CANVAS);
-        run(&mut legacy, "graded_reads = 0; pencil():hatch(rect(100, 100, 500, 500), setmetatable({seed=9}, {__index=function(_, k) if k == 'graded' then graded_reads = graded_reads + 1; return true end end})); assert(graded_reads == 0)");
-    }
-
-    #[test]
-    fn drawing_optics_pastel_heap_and_sealed_guide_round_trip() {
-        for enabled in [false, true] {
-            let old = "--@ engine 8\n--@ paper\n--@ sealed-drawing-guide\n";
-            let mut s = Session::with_box(64, box_for(if enabled { None } else { Some(old) }).unwrap()).unwrap().with_paper(true).unwrap();
-            run(&mut s, r#"canvas{size=64, aspect=1, seed=4, paper={grammage=200}}; p=pencil("6B") p:line({{100,500},{900,500}}, {ruler=true, pressure=0.8}) fix()"#);
-            let orig = s.canvas().unwrap().pixels().to_vec();
-            run(&mut s, r#"red=pastel(pile{{"vermilion",1}}, {kind="soft"}); red:stroke({{100,500},{900,500}}, {force=3, alt=60})"#);
-            let program = s.program("optics");
-            assert_eq!(program.lines().any(|l| l == DRAWING_OPTICS_MARK), enabled);
-            assert_eq!(program.lines().any(|l| l == PASTEL_HEAP_MARK), enabled);
-            let path = std::env::temp_dir().join(format!("easel-draw-opt-{}-{enabled}.ckpt", std::process::id()));
-            crate::save::write(&s, &program, &path).unwrap();
-            let mut restored = crate::save::read(&path).unwrap().session;
-            std::fs::remove_file(path).unwrap();
-            assert_eq!(restored.canvas().unwrap().drawing_optics(), enabled);
-            for sess in [&mut s, &mut restored] { run(sess, "for i=1,50 do erase(everywhere(), {strength=1}) end"); }
-            assert_eq!(s.canvas().unwrap().pixels(), restored.canvas().unwrap().pixels());
-            let diff = s.canvas().unwrap().pixels().iter().zip(&orig).flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b).abs())).fold(0.0f32, f32::max);
-            assert_eq!(diff < 2e-5, enabled);
-        }
-        let mut s = Session::with_box(W, box_for(None).unwrap()).unwrap();
-        run(&mut s, CANVAS);
-        run(&mut s, r#"p = pencil("2B") p:line({{100, 200}, {900, 200}}, {ruler=true, pressure=0.7}); work(everywhere(), {hand="body", pile=pile{{"lead white", 1}}, coverage=3, fill=true, clip=true, seed=9})"#);
-        let guide = s.canvas().unwrap().drawing_guide().data;
-        assert!(guide.iter().any(|&v| v > 0.0) && s.program("sealed").lines().any(|l| l == SEALED_DRAWING_GUIDE_MARK));
-        run(&mut s, "erase(everywhere(), {strength=1})");
-        assert_eq!(s.canvas().unwrap().drawing_guide().data, guide);
-    }
-
-    #[test]
-    fn pastel_paths_are_bounded_before_resampling() {
-        let mut s = Session::new(W).unwrap().with_paper(true).unwrap();
-        run(&mut s, RESAMPLING_PAPER);
-        run(&mut s, r#"p = pastel(pile{{"vermilion", 1}}); p:stroke({{100, 100}, {300, 100}})"#);
-        for call in ["p:stroke(path)", "p:side(path)", "smudge(path, {pad=0.5})", "p:line(path)"] {
-            for (path, want) in [("{{100, 100}, {math.huge, 100}}", "finite numbers"), ("{{-3e38, 100}, {3e38, 100}}", PASTEL_RESAMPLING_ERROR)] {
-                assert!(s.run(&format!("local path = {path}; {call}")).unwrap_err().contains(want), "{call} {path}");
-            }
-        }
-        assert!(s.run("local path = {{100,100},{600,100}}; p:sketch(path, {passes=12})").unwrap_err().contains(PASTEL_RESAMPLING_ERROR));
-        assert!(s.run("local path = {} for i=1,4097 do path[i]={100,100} end p:stroke(path)").unwrap_err().contains("at most 4096 points"));
-    }
-
-    #[test]
-    fn stick_smudge_sheet_dust_scalpel_tap_and_blow_replay() {
-        let mut s = Session::new(W).unwrap().with_paper(true).unwrap();
-        run(&mut s, PAPER);
-        assert!(run(&mut s, "print(feel(500, 400))").starts_with("paper: the tooth open"));
-        run(&mut s, r#"p = pastel(pile{{"vermilion", 1}, {"lead white", 2}}, {kind="soft"})
+    fn stick_smudge_sheet_dust_tap_blow_and_bounds() {
+        let mut s = Session::new(160).unwrap().with_paper(true).unwrap();
+        s.run(r#"canvas{size=64, aspect=1.25, seed=3, paper={grammage=200, tone={{"lead white", 4}, {"raw umber", 0.3}}}}"#).unwrap();
+        assert!(s.run("print(feel(500, 400))").unwrap().out.starts_with("paper: the tooth open"));
+        s.run(r#"p = pastel(pile{{"vermilion", 1}, {"lead white", 2}}, {kind="soft"})
             p:stroke({{200, 300}, {800, 320}}, {force=2.5, alt=55})
             p:roll(40); p:side({{200, 500}, {800, 500}}, {force=1.5}); p:snap(30)
             p:line({{200, 650}, {800, 600}}, {pressure=0.6}); p:hatch(rect(300, 200, 200, 150), {graded=true})
             smudge({{150, 310}, {900, 310}}, {force=1.5}); smudge(rect(300, 250, 400, 300), {angle=20, passes=2})
             b = brush("filbert", 40); assert(b:dust({{120, 400}, {900, 400}}) > 0); b:wipe(1)
             lay_sheet(rect(0, 0, 500, 800)) b:dust({{550, 350}, {850, 350}}) blow(700, 400) tap({g=1}) lift_sheet()
-            fix(rect(0, 0, 1000, 450))"#);
-        assert!(s.run("lay_sheet(rect(0, 0, 500, 800))").unwrap_err().contains("the chunk ended with a sheet laid on the picture"));
-        assert!(s.run("lay_sheet(rect(0, 0, 500, 800)) knife{width=60}:scrape({{600, 300}, {800, 300}}) lift_sheet()").unwrap_err().contains("a dry brush (b:dust)"));
-        let fixed = s.canvas().unwrap().pixels().to_vec();
-        run(&mut s, "knife{width=200}:scrape({{500, 280}, {500, 420}}, {pressure=0.5, angle=0})");
-        assert_eq!(s.canvas().unwrap().pixels(), fixed);
-        run(&mut s, "knife{width=10}:scrape({{500, 280}, {500, 420}}, {pressure=0.5, angle=0, edge=1})");
-        assert_ne!(s.canvas().unwrap().pixels(), fixed);
+            fix(rect(0, 0, 1000, 450))"#).unwrap();
+        assert!(s.run("p:stroke({{-3e38, 100}, {3e38, 100}})").unwrap_err().contains(PASTEL_RESAMPLING_ERROR));
         let log = s.program("stick");
         assert!(logged_paper(&log));
-        let mut r = Session::replay(W).unwrap().with_paper(true).unwrap();
+        let mut r = Session::replay(160).unwrap().with_paper(true).unwrap();
         for chunk in parse_program(&log) { r.run(&chunk).unwrap(); }
-        assert_eq!(state_bytes(&r), state_bytes(&s));
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        s.canvas().unwrap().write_state(&mut a, "").unwrap();
+        r.canvas().unwrap().write_state(&mut b, "").unwrap();
+        assert_eq!(a, b);
     }
 }

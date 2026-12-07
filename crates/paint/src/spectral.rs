@@ -29,19 +29,22 @@ pub fn from_rgb(c: Rgb) -> Spectrum {
     std::array::from_fn(|i| (wts.iter().enumerate().map(|(k, &wk)| wk * BASE[k][i]).sum::<f64>() as f32).max(R_MIN))
 }
 
+#[inline]
 pub fn to_xyz(r: &Spectrum) -> [f32; 3] {
-    std::array::from_fn(|k| (0..N).map(|i| CMF[k][i] * r[i] as f64).sum::<f64>() as f32)
+    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+    for i in 0..N {
+        let ri = r[i] as f64;
+        x += CMF[0][i] * ri;
+        y += CMF[1][i] * ri;
+        z += CMF[2][i] * ri;
+    }
+    [x as f32, y as f32, z as f32]
 }
 
 #[inline]
 pub fn to_rgb(r: &Spectrum) -> Rgb {
-    static MAT: std::sync::OnceLock<[[f32; N]; 3]> = std::sync::OnceLock::new();
-    let m = MAT.get_or_init(|| std::array::from_fn(|k| std::array::from_fn(|i| {
-        (XYZ_RGB[k][0] * CMF[0][i] + XYZ_RGB[k][1] * CMF[1][i] + XYZ_RGB[k][2] * CMF[2][i]) as f32
-    })));
-    let (mut c0, mut c1, mut c2) = (0.0f32, 0.0f32, 0.0f32);
-    for i in 0..N { let ri = r[i]; c0 += m[0][i] * ri; c1 += m[1][i] * ri; c2 += m[2][i] * ri; }
-    [c0.max(0.0), c1.max(0.0), c2.max(0.0)]
+    let xyz = to_xyz(r).map(|v| v as f64);
+    std::array::from_fn(|k| ((XYZ_RGB[k][0] * xyz[0] + XYZ_RGB[k][1] * xyz[1] + XYZ_RGB[k][2] * xyz[2]) as f32).max(0.0))
 }
 
 fn luminance_y(c: Rgb) -> f32 {

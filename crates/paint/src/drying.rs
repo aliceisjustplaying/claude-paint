@@ -229,7 +229,7 @@ impl Canvas {
         n.map(|k| k as f64 / t)
     }
 
-    fn stage_at_index(&self, i: usize) -> Stage {
+    pub(crate) fn stage_at_index(&self, i: usize) -> Stage {
         let p = self.wet.clock.px.get(i).copied().unwrap_or(Px::FRESH);
         if self.wet.vol[i] >= 1e-3 { if p.cure < 0.5 * GEL { Stage::Open } else { Stage::Setting } }
         else if p.sub < 1.0 { Stage::Tacky } else { Stage::Dry }

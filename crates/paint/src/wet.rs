@@ -285,19 +285,19 @@ impl Canvas {
         over_latent(&self.wet.lat[i], self.wet.hide[i][0], self.px[i], v, cover, false, self.engine >= crate::PIGMENT_MIXER)
     }
 
+    #[inline]
+    pub(crate) fn seen_at(&self, i: usize) -> Rgb {
+        if self.engine < 4 { return self.look_px(i); }
+        if let Some(c) = self.sheet_seen(i) { return c; }
+        let v = self.wet.vol[i];
+        let cover = bead_cover(self.wet.cover[i], v, self.px_mm() * 1000.0);
+        let gs = if cover > 0.0 { cover * crate::smoothstep(0.0, 0.1, v / cover) } else { 0.0 };
+        crate::canvas::haze(self.look_px(i), crate::lerp(self.gloss[i], 1.0, gs))
+    }
+
     pub fn seen(&self) -> Vec<Rgb> {
         use rayon::prelude::*;
-        if self.engine >= 4 {
-            let px_um = self.px_mm() * 1000.0;
-            return (0..self.px.len()).into_par_iter().map(|i| {
-                if let Some(c) = self.sheet_seen(i) { return c; }
-                let v = self.wet.vol[i];
-                let cover = bead_cover(self.wet.cover[i], v, px_um);
-                let gs = if cover > 0.0 { cover * crate::smoothstep(0.0, 0.1, v / cover) } else { 0.0 };
-                crate::canvas::haze(self.look_px(i), crate::lerp(self.gloss[i], 1.0, gs))
-            }).collect();
-        }
-        (0..self.px.len()).into_par_iter().map(|i| self.look_px(i)).collect()
+        (0..self.px.len()).into_par_iter().map(|i| self.seen_at(i)).collect()
     }
 
     pub fn under(&self, x: f32, y: f32, r: f32) -> Rgb {

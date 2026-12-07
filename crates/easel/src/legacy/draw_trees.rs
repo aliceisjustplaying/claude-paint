@@ -1,15 +1,14 @@
 //! Broadleaved trees in Lua (`tree_in{}`, `tree_group{}`) over `legacy::broadleaf`.
 
 use super::broadleaf::{Clump, Group, GroupSpec, Limb, Season, Species, Touch, Tree, WoodStroke};
-use super::geom::{P, line_of, pt, pts_table, range_of, sun_vec};
-use crate::api::{S, check_keys, err, frame, mask_of, num, seed_of, wrap};
+use super::geom::{P, bounds_tbl, line_of, pt, pts_table, range_of, seq_f32, set_f32s, sun_vec};
+use crate::api::{S, check_keys, err, frame, mask_of, num, num_or, opt_keys, seed_of, wrap};
 use mlua::{AnyUserData, Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use paint::Mask;
 use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct TreeU { t: Rc<Tree>, season: String, haze: f32, scale: f32, detail: f32, st: S }
-
 fn detail_for(season: &Season) -> f32 { 0.35 + 0.65 * season.leaf.clamp(0.0, 1.0) }
 
 const SPECIES: &str = "oak, beech, lime (or linden), birch";
@@ -39,26 +38,20 @@ fn season_of(o: &Table) -> Result<(String, Season)> {
 }
 
 fn trunk_of(v: Value) -> Result<Option<Vec<P>>> {
-    match v {
-        Value::Nil => Ok(None),
-        v => {
-            let p = line_of(&v, "trunk")?;
-            if p.is_empty() { return err("trunk: want the foot first, then up to where it forks: {{x, y}, ...}"); }
-            Ok(Some(p))
-        }
-    }
+    if v.is_nil() { return Ok(None); }
+    let p = line_of(&v, "trunk")?;
+    if p.is_empty() { return err("trunk: want the foot first, then up to where it forks: {{x, y}, ...}"); }
+    Ok(Some(p))
 }
 
 fn tree_in(st: &S, o: Table) -> Result<TreeU> {
     let keys: Vec<&str> = TREE_KEYS.iter().chain(SPECIES_KEYS).copied().collect();
     check_keys(&o, &keys, "tree_in")?;
-    let sp = species_of(&o, &o.get::<Option<String>>("species")?.unwrap_or_else(|| "oak".into()))?;
-    let (sname, season) = season_of(&o)?;
+    let (sp, (sname, season)) = (species_of(&o, &o.get::<Option<String>>("species")?.unwrap_or_else(|| "oak".into()))?, season_of(&o)?);
     let crown = line_of(&o.get::<Value>("crown")?, "tree_in crown")?;
     if crown.len() < 3 { return err("tree_in crown: needs at least three points (a closed shape round the crown)"); }
     let t = Tree::grow(&crown, trunk_of(o.get::<Value>("trunk")?)?.as_deref(), &sp, &season, sun_vec(&o)?, seed_of(st, &o)?);
-    let detail = num(&o, "detail")?.unwrap_or(detail_for(&season)).clamp(0.0, 1.0);
-    Ok(TreeU { t: Rc::new(t), season: sname, haze: 0.0, scale: 1.0, detail, st: st.clone() })
+    Ok(TreeU { t: Rc::new(t), season: sname, haze: 0.0, scale: 1.0, detail: num_or(&o, "detail", detail_for(&season))?.clamp(0.0, 1.0), st: st.clone() })
 }
 
 struct Pick { depth: (f32, f32), lit: (f32, f32), turn: (f32, f32), dead: Option<bool> }
@@ -77,18 +70,27 @@ impl Pick {
 
 fn touch_table(lua: &Lua, t: &Tree, s: &Touch) -> Result<Table> {
     let o = lua.create_table()?;
-    o.set("pts", pts_table(lua, &s.pts)?)?; o.set("w", s.w)?; o.set("lit", s.lit)?; o.set("z", s.z)?;
-    o.set("depth", t.clumps[s.clump].depth)?; o.set("turn", s.turn)?; o.set("dead", s.dead)?; o.set("clump", s.clump + 1)?;
+    o.set("pts", pts_table(lua, &s.pts)?)?;
+    set_f32s(&o, &[("w", s.w), ("lit", s.lit), ("z", s.z), ("depth", t.clumps[s.clump].depth), ("turn", s.turn)])?;
+    o.set("dead", s.dead)?; o.set("clump", s.clump + 1)?;
     Ok(o)
 }
 
 fn limb_table(lua: &Lua, i: usize, l: &Limb) -> Result<Table> {
     let t = lua.create_table()?;
-    t.set("i", i + 1)?; t.set("pts", pts_table(lua, &l.pts)?)?;
-    t.set("w", lua.create_sequence_from(l.w.iter().copied())?)?;
-    t.set("z", lua.create_sequence_from(l.z.iter().copied())?)?;
+    t.set("i", i + 1)?; t.set("pts", pts_table(lua, &l.pts)?)?; t.set("w", seq_f32(lua, &l.w)?)?; t.set("z", seq_f32(lua, &l.z)?)?;
     t.set("order", l.order)?; t.set("parent", l.parent.map(|p| p + 1))?; t.set("twig", l.twig)?;
     Ok(t)
+}
+
+fn stroke_opts(lua: &Lua, press: (f32, f32), ramps: (f32, f32), shake: f32, clip: &Value, swell: Option<Vec<f32>>) -> Result<Table> {
+    let so = lua.create_table()?;
+    so.set("pressure", lua.create_sequence_from([press.0, press.1])?)?;
+    if let Some(sw) = swell { so.set("swell", lua.create_sequence_from(sw)?)?; }
+    so.set("ramps", lua.create_sequence_from([ramps.0, ramps.1])?)?;
+    so.set("shake", shake)?;
+    if !clip.is_nil() { so.set("clip", clip.clone())?; }
+    Ok(so)
 }
 
 fn lay(lua: &Lua, trees: &[Rc<Tree>], b: &AnyUserData, opts: Option<Table>) -> Result<usize> {
@@ -96,9 +98,9 @@ fn lay(lua: &Lua, trees: &[Rc<Tree>], b: &AnyUserData, opts: Option<Table>) -> R
     check_keys(&opts, PAINT_KEYS, "tree:paint")?;
     let (pick, color) = (Pick::of(Some(&opts))?, opts.get::<Value>("color")?);
     if color.is_nil() { return err("tree:paint: needs color= (a color, or function(touch) returning one)"); }
-    let (load, every) = (num(&opts, "load")?.unwrap_or(0.8), opts.get::<Option<usize>>("every")?.unwrap_or(10).max(1));
+    let (load, every) = (num_or(&opts, "load", 0.8)?, opts.get::<Option<usize>>("every")?.unwrap_or(10).max(1));
     let (press, ramps) = (range_of(&opts, "pressure", (0.75, 0.05))?, range_of(&opts, "ramps", (0.1, 0.55))?);
-    let (shake, share, fit, clip) = (num(&opts, "shake")?.unwrap_or(0.4), num(&opts, "share")?.unwrap_or(1.0).clamp(0.0, 1.0), opts.get::<Option<bool>>("fit")?.unwrap_or(true), opts.get::<Value>("clip")?);
+    let (shake, share, fit, clip) = (num_or(&opts, "shake", 0.4)?, num_or(&opts, "share", 1.0)?.clamp(0.0, 1.0), opts.get::<Option<bool>>("fit")?.unwrap_or(true), opts.get::<Value>("clip")?);
     if !clip.is_nil() { mask_of(&clip)?; }
     let (bw, mut n, mut seen) = (b.get::<f32>("width")?, 0, 0usize);
     for t in trees {
@@ -109,13 +111,8 @@ fn lay(lua: &Lua, trees: &[Rc<Tree>], b: &AnyUserData, opts: Option<Table>) -> R
                 let c = match &color { Value::Function(g) => g.call::<Value>(touch_table(lua, t, s)?)?, c => c.clone() };
                 b.call_method::<()>("reload", (c, load))?;
             }
-            let so = lua.create_table()?;
             let p0 = if fit { (b.call_method::<f32>("pressure_for", s.w.min(bw))? * press.0 / 0.75).clamp(0.05, 1.0) } else { press.0 };
-            so.set("pressure", lua.create_sequence_from([p0, press.1])?)?;
-            so.set("ramps", lua.create_sequence_from([ramps.0, ramps.1])?)?;
-            so.set("shake", shake)?;
-            if !clip.is_nil() { so.set("clip", clip.clone())?; }
-            b.call_method::<()>("stroke", (pts_table(lua, &s.pts)?, so))?;
+            b.call_method::<()>("stroke", (pts_table(lua, &s.pts)?, stroke_opts(lua, (p0, press.1), ramps, shake, &clip, None)?))?;
             n += 1;
         }
     }
@@ -125,8 +122,7 @@ fn lay(lua: &Lua, trees: &[Rc<Tree>], b: &AnyUserData, opts: Option<Table>) -> R
 fn plan_stroke(s: &WoodStroke, twigs: bool, bw: f32, end: Option<f32>, ramps: Option<(f32, f32)>, press: &dyn Fn(f32) -> Result<f32>) -> Result<Option<(usize, Vec<f32>, (f32, f32))>> {
     let m = if twigs { s.pts.len() } else { s.own };
     if m < 2 { return Ok(None); }
-    let (pts, w) = (&s.pts[..m], &s.w[..m]);
-    let arc = paint::path::arclen(pts);
+    let (arc, w) = (paint::path::arclen(&s.pts[..m]), &s.w[..m]);
     let total = arc[m - 1].max(1e-6);
     let nk = ((total / (0.75 * bw).max(0.5)).ceil() as usize + 1).clamp(2, 24);
     let (mut knots, mut j) = (Vec::with_capacity(nk), 0);
@@ -146,29 +142,20 @@ fn lay_wood(lua: &Lua, t: &Tree, b: &AnyUserData, opts: Option<Table>, detail: f
     check_keys(&opts, WOOD_KEYS, "tree:paint_wood")?;
     let color = opts.get::<Value>("color")?;
     if color.is_nil() { return err("tree:paint_wood: needs color= (a color, or function(limb) returning one)"); }
-    let (load, every) = (num(&opts, "load")?.unwrap_or(0.85), opts.get::<Option<usize>>("every")?.unwrap_or(5).max(1));
-    let (lo, hi) = (num(&opts, "min")?.unwrap_or(0.0), num(&opts, "max")?.unwrap_or(f32::MAX));
-    let (twigs, detail) = (opts.get::<Option<bool>>("twigs")?.unwrap_or(true), num(&opts, "detail")?.unwrap_or(detail).clamp(0.0, 1.0));
+    let (load, every, lo, hi) = (num_or(&opts, "load", 0.85)?, opts.get::<Option<usize>>("every")?.unwrap_or(5).max(1), num_or(&opts, "min", 0.0)?, num_or(&opts, "max", f32::MAX)?);
+    let (twigs, detail) = (opts.get::<Option<bool>>("twigs")?.unwrap_or(true), num_or(&opts, "detail", detail)?.clamp(0.0, 1.0));
     let ramps = if opts.get::<Value>("ramps")?.is_nil() { None } else { Some(range_of(&opts, "ramps", (0.0, 0.12))?) };
-    let (shake, end, clip) = (num(&opts, "shake")?.unwrap_or(0.3), num(&opts, "pressure")?, opts.get::<Value>("clip")?);
-    let bw: f32 = b.call_method("mark_width", 1.0f32)?;
-    let press = |w: f32| -> Result<f32> { b.call_method::<f32>("pressure_for", w.min(bw)) };
-    let mut n = 0;
+    let (shake, end, clip, bw) = (num_or(&opts, "shake", 0.3)?, num(&opts, "pressure")?, opts.get::<Value>("clip")?, b.call_method::<f32>("mark_width", 1.0f32)?);
+    let (press, mut n) = (|w: f32| b.call_method::<f32>("pressure_for", w.min(bw)), 0);
     for s in t.wood_strokes(lo, hi, detail) {
         let l = &t.limbs[s.limb];
         if !twigs && l.twig { continue; }
-        let Some((m, pressure, (ra, rr))) = plan_stroke(&s, twigs, bw, end, ramps, &press)? else { continue };
+        let Some((m, pressure, rmp)) = plan_stroke(&s, twigs, bw, end, ramps, &press)? else { continue };
         if n % every == 0 || b.call_method::<f32>("fullness", ())? < 0.3 {
             let c = match &color { Value::Function(g) => g.call::<Value>(limb_table(lua, s.limb, l)?)?, c => c.clone() };
             b.call_method::<()>("reload", (c, load))?;
         }
-        let so = lua.create_table()?;
-        so.set("pressure", lua.create_sequence_from([1.0f32, 1.0])?)?;
-        so.set("swell", lua.create_sequence_from(pressure)?)?;
-        so.set("ramps", lua.create_sequence_from([ra, rr])?)?;
-        so.set("shake", shake)?;
-        if !clip.is_nil() { so.set("clip", clip.clone())?; }
-        b.call_method::<()>("stroke", (pts_table(lua, &s.pts[..m])?, so))?;
+        b.call_method::<()>("stroke", (pts_table(lua, &s.pts[..m])?, stroke_opts(lua, (1.0, 1.0), rmp, shake, &clip, Some(pressure))?))?;
         n += 1;
     }
     Ok(n)
@@ -176,19 +163,15 @@ fn lay_wood(lua: &Lua, t: &Tree, b: &AnyUserData, opts: Option<Table>, detail: f
 
 impl UserData for TreeU {
     fn add_fields<F: UserDataFields<Self>>(f: &mut F) {
-        f.add_field_method_get("species", |_, o| Ok(o.t.species.clone()));
-        f.add_field_method_get("season", |_, o| Ok(o.season.clone()));
-        f.add_field_method_get("foot", |lua, o| pt(lua, o.t.foot));
-        f.add_field_method_get("fork", |lua, o| pt(lua, o.t.fork));
-        f.add_field_method_get("height", |_, o| Ok(o.t.height));
-        f.add_field_method_get("step", |_, o| Ok(o.t.step));
-        f.add_field_method_get("grain", |_, o| Ok(o.t.grain));
-        f.add_field_method_get("touch_w", |_, o| Ok(o.t.touch_w));
-        f.add_field_method_get("haze", |_, o| Ok(o.haze));
-        f.add_field_method_get("scale", |_, o| Ok(o.scale));
-        f.add_field_method_get("detail", |_, o| Ok(o.detail));
-        f.add_field_method_get("crown", |lua, o| pts_table(lua, &o.t.crown));
-        f.add_field_method_get("bounds", |lua, o| { let b = o.t.bounds(); lua.create_sequence_from([b.0, b.1, b.2, b.3]) });
+        macro_rules! fld { ($($name:literal => |$l:pat_param, $o:ident| $e:expr;)*) => { $( f.add_field_method_get($name, |$l, $o| $e); )* }; }
+        fld! {
+            "species" => |_, o| Ok(o.t.species.clone()); "season" => |_, o| Ok(o.season.clone());
+            "foot" => |lua, o| pt(lua, o.t.foot); "fork" => |lua, o| pt(lua, o.t.fork);
+            "height" => |_, o| Ok(o.t.height); "step" => |_, o| Ok(o.t.step);
+            "grain" => |_, o| Ok(o.t.grain); "touch_w" => |_, o| Ok(o.t.touch_w);
+            "haze" => |_, o| Ok(o.haze); "scale" => |_, o| Ok(o.scale); "detail" => |_, o| Ok(o.detail);
+            "crown" => |lua, o| pts_table(lua, &o.t.crown); "bounds" => |lua, o| bounds_tbl(lua, o.t.bounds());
+        }
         f.add_field_method_get("limbs", |lua, o| {
             let out = lua.create_table()?;
             for (i, l) in o.t.limbs.iter().enumerate() { out.raw_set(i + 1, limb_table(lua, i, l)?)?; }
@@ -198,9 +181,8 @@ impl UserData for TreeU {
             let out = lua.create_table()?;
             for (i, c) in o.t.clumps.iter().enumerate() {
                 let t = lua.create_table()?;
-                t.set("x", c.at.0)?; t.set("y", c.at.1)?; t.set("z", c.z)?; t.set("depth", c.depth)?;
-                t.set("r", c.r)?; t.set("squash", c.squash)?; t.set("tilt", c.tilt)?; t.set("fill", c.fill)?;
-                t.set("lit", c.lit)?; t.set("shade", c.shade)?; t.set("turn", c.turn)?; t.set("dead", c.dead)?; t.set("limb", c.limb + 1)?;
+                set_f32s(&t, &[("x", c.at.0), ("y", c.at.1), ("z", c.z), ("depth", c.depth), ("r", c.r), ("squash", c.squash), ("tilt", c.tilt), ("fill", c.fill), ("lit", c.lit), ("shade", c.shade), ("turn", c.turn)])?;
+                t.set("dead", c.dead)?; t.set("limb", c.limb + 1)?;
                 out.raw_set(i + 1, t)?;
             }
             Ok(out)
@@ -208,7 +190,7 @@ impl UserData for TreeU {
     }
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_method("leaves", |_, o, opts: Option<Table>| {
-            if let Some(t) = &opts { check_keys(t, &["depth", "lit", "turn", "dead"], "tree:leaves")?; }
+            opt_keys(opts.as_ref(), &["depth", "lit", "turn", "dead"], "tree:leaves")?;
             let p = Pick::of(opts.as_ref())?;
             Ok(wrap(o.t.leaves_where(frame(&o.st)?, |c| p.clump(c))))
         });
@@ -228,7 +210,7 @@ impl UserData for TreeU {
         m.add_method("mask", |_, o, ()| Ok(wrap(o.t.mask(frame(&o.st)?))));
         m.add_method("crown_mask", |_, o, ()| Ok(wrap(o.t.crown_mask(frame(&o.st)?))));
         m.add_method("touches", |lua, o, opts: Option<Table>| {
-            if let Some(t) = &opts { check_keys(t, &["depth", "lit", "turn", "dead"], "tree:touches")?; }
+            opt_keys(opts.as_ref(), &["depth", "lit", "turn", "dead"], "tree:touches")?;
             let (p, out) = (Pick::of(opts.as_ref())?, lua.create_table()?);
             for (i, s) in o.t.touches.iter().filter(|s| p.touch(&o.t, s)).enumerate() { out.raw_set(i + 1, touch_table(lua, &o.t, s)?)?; }
             Ok(out)
@@ -236,14 +218,12 @@ impl UserData for TreeU {
         m.add_method("paint", |lua, o, (b, opts): (AnyUserData, Option<Table>)| lay(lua, std::slice::from_ref(&o.t), &b, opts));
         m.add_method("paint_wood", |lua, o, (b, opts): (AnyUserData, Option<Table>)| lay_wood(lua, &o.t, &b, opts, o.detail));
         m.add_method("wood_strokes", |lua, o, opts: Option<Table>| {
-            let (lo, hi, detail) = match &opts {
-                Some(t) => { check_keys(t, &["min", "max", "detail"], "tree:wood_strokes")?; (num(t, "min")?.unwrap_or(0.0), num(t, "max")?.unwrap_or(f32::MAX), num(t, "detail")?.unwrap_or(o.detail).clamp(0.0, 1.0)) }
-                None => (0.0, f32::MAX, o.detail),
-            };
+            opt_keys(opts.as_ref(), &["min", "max", "detail"], "tree:wood_strokes")?;
+            let (lo, hi, detail) = match &opts { Some(t) => (num_or(t, "min", 0.0)?, num_or(t, "max", f32::MAX)?, num_or(t, "detail", o.detail)?.clamp(0.0, 1.0)), None => (0.0, f32::MAX, o.detail) };
             let out = lua.create_table()?;
             for (i, s) in o.t.wood_strokes(lo, hi, detail).iter().enumerate() {
                 let t = lua.create_table()?;
-                t.set("pts", pts_table(lua, &s.pts)?)?; t.set("w", lua.create_sequence_from(s.w.iter().copied())?)?;
+                t.set("pts", pts_table(lua, &s.pts)?)?; t.set("w", seq_f32(lua, &s.w)?)?;
                 t.set("tip", s.tip)?; t.set("fine", s.fine)?; t.set("limb", s.limb + 1)?;
                 out.raw_set(i + 1, t)?;
             }
@@ -284,20 +264,19 @@ fn tree_group(lua: &Lua, st: &S, o: Table) -> Result<GroupU> {
     let mut spec = GroupSpec { sun: sun_vec(&o)?, ..GroupSpec::default() };
     if let Some(c) = o.get::<Option<usize>>("count")? { spec.extra = c.min(60); }
     spec.horizon = num(&o, "horizon")?;
-    spec.recede = num(&o, "recede")?.unwrap_or(spec.recede).max(0.0);
-    spec.air = num(&o, "air")?.unwrap_or(spec.air).max(0.0);
-    spec.spread = num(&o, "spread")?.unwrap_or(spec.spread).max(0.0);
-    spec.narrow = num(&o, "narrow")?.unwrap_or(spec.narrow).clamp(0.0, 1.0);
+    spec.recede = num_or(&o, "recede", spec.recede)?.max(0.0);
+    spec.air = num_or(&o, "air", spec.air)?.max(0.0);
+    spec.spread = num_or(&o, "spread", spec.spread)?.max(0.0);
+    spec.narrow = num_or(&o, "narrow", spec.narrow)?.clamp(0.0, 1.0);
     let g = Group::grow(&crowns, &trunks, &species, &season, num(&o, "foot")?, &spec, seed_of(st, &o)?);
     let trees = g.trees.iter().cloned().map(Rc::new).collect();
-    let detail = num(&o, "detail")?.unwrap_or(detail_for(&season)).clamp(0.0, 1.0);
-    Ok(GroupU { g: Rc::new(g), trees, season: sname, detail, st: st.clone() })
+    Ok(GroupU { g: Rc::new(g), trees, season: sname, detail: num_or(&o, "detail", detail_for(&season))?.clamp(0.0, 1.0), st: st.clone() })
 }
 
 impl GroupU {
     fn idx(&self, i: Option<usize>) -> Result<usize> {
         let n = self.trees.len();
-        match i { Some(i) if i >= 1 && i <= n => Ok(i - 1), Some(i) => err(format!("group: tree {i} out of 1..{n} (1 is the farthest)")), None => err(format!("group: which tree? 1 (farthest) .. {n} (nearest)")) }
+        match i { Some(i) if (1..=n).contains(&i) => Ok(i - 1), Some(i) => err(format!("group: tree {i} out of 1..{n} (1 is the farthest)")), None => err(format!("group: which tree? 1 (farthest) .. {n} (nearest)")) }
     }
     fn tree(&self, i: usize) -> TreeU { TreeU { t: self.trees[i].clone(), season: self.season.clone(), haze: self.g.haze[i], scale: self.g.scale[i], detail: self.detail, st: self.st.clone() } }
 }
@@ -322,8 +301,7 @@ impl UserData for GroupU {
 }
 
 pub fn install(lua: &Lua, st: S) -> Result<()> {
-    let g = lua.globals();
-    let s1 = st.clone();
+    let (g, s1) = (lua.globals(), st.clone());
     g.set("tree_in", lua.create_function(move |_, o: Table| tree_in(&s1, o))?)?;
     g.set("tree_group", lua.create_function(move |lua, o: Table| tree_group(lua, &st, o))?)
 }

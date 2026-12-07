@@ -51,29 +51,22 @@ fn conserve_total(add: &[f32], out: &mut [f32], lo: impl Fn(usize) -> f32 + Sync
     let (sa, so): (f64, f64) = (add.iter().map(|&v| v as f64).sum(), out.iter().map(|&v| v as f64).sum());
     debug_assert!(so.is_finite(), "settle: non-finite film");
     if !(so > 0.0 && so.is_finite()) { return; }
-    let mut k = (sa / so) as f32;
+    let (mut k, mut pinned) = ((sa / so) as f32, vec![false; out.len()]);
     let down = k < 1.0;
     let stop = |i: usize, v: f32| if down { v.min(lo(i)) } else { v.max(hi(i)) };
     let past = |i: usize, v: f32, k: f32| if down { v * k < lo(i) } else { v * k > hi(i) };
-    let mut pinned = vec![false; out.len()];
     loop {
         let mut more = false;
-        for (i, p) in pinned.iter_mut().enumerate() {
-            if !*p && past(i, out[i], k) { *p = true; more = true; }
-        }
+        for (i, p) in pinned.iter_mut().enumerate() { if !*p && past(i, out[i], k) { *p = true; more = true; } }
         if !more { break; }
         let (mut fixed, mut free) = (0.0f64, 0.0f64);
-        for (i, &v) in out.iter().enumerate() {
-            if pinned[i] { fixed += stop(i, v) as f64; } else { free += v as f64; }
-        }
+        for (i, &v) in out.iter().enumerate() { if pinned[i] { fixed += stop(i, v) as f64; } else { free += v as f64; } }
         if free <= 0.0 { break; }
         k = ((sa - fixed) / free) as f32;
     }
-    if out.len() >= PAR_MIN {
-        out.par_iter_mut().zip(&pinned).enumerate().for_each(|(i, (o, &p))| *o = if p { stop(i, *o) } else { *o * k });
-    } else {
-        for (i, (o, &p)) in out.iter_mut().zip(&pinned).enumerate() { *o = if p { stop(i, *o) } else { *o * k }; }
-    }
+    let apply = |(i, (o, &p)): (usize, (&mut f32, &bool))| *o = if p { stop(i, *o) } else { *o * k };
+    if out.len() >= PAR_MIN { out.par_iter_mut().zip(&pinned).enumerate().for_each(apply); }
+    else { out.iter_mut().zip(&pinned).enumerate().for_each(apply); }
 }
 
 #[derive(Default)]
@@ -88,6 +81,32 @@ pub(crate) fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut out = Vec::new();
     box_blur_into(src, w, h, r, &mut out);
     out
+}
+
+fn blur2(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let (mut mid, mut out) = (Vec::new(), Vec::new());
+    blur2_into(src, w, h, r, &mut mid, &mut out);
+    out
+}
+
+fn blur2_into(src: &[f32], w: usize, h: usize, r: usize, mid: &mut Vec<f32>, out: &mut Vec<f32>) {
+    box_blur_into(src, w, h, r, mid);
+    box_blur_into(mid, w, h, r, out);
+}
+
+#[inline(always)]
+fn vblur_slab(tmp: &[f32], w: usize, h: usize, r: usize, x0: usize, nc: usize, mut write_row: impl FnMut(usize, &[f32; 64])) {
+    let mut sums = [0.0f32; 64];
+    for k in 0..=2 * r {
+        let row = &tmp[k.saturating_sub(r).min(h - 1) * w + x0..][..nc];
+        for ci in 0..nc { sums[ci] += row[ci]; }
+    }
+    for y in 0..h {
+        write_row(y, &sums);
+        let top = &tmp[y.saturating_sub(r) * w + x0..][..nc];
+        let bot = &tmp[(y + r + 1).min(h - 1) * w + x0..][..nc];
+        for ci in 0..nc { sums[ci] += bot[ci] - top[ci]; }
+    }
 }
 
 pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut Vec<f32>) {
@@ -111,16 +130,10 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
         columns.par_iter_mut().enumerate().for_each(|(bi, res)| {
             let (x0, nc) = (bi * 64, (w - bi * 64).min(64));
             res.resize(nc * h, 0.0);
-            let mut sums = [0.0f32; 64];
-            for k in 0..=2 * r {
-                let row = &tmp[k.saturating_sub(r).min(h - 1) * w + x0..][..nc];
-                for ci in 0..nc { sums[ci] += row[ci]; }
-            }
-            for (y, row) in res.chunks_exact_mut(nc).enumerate() {
-                let top = &tmp[y.saturating_sub(r) * w + x0..][..nc];
-                let bot = &tmp[(y + r + 1).min(h - 1) * w + x0..][..nc];
-                for ci in 0..nc { row[ci] = sums[ci] / n; sums[ci] += bot[ci] - top[ci]; }
-            }
+            vblur_slab(&tmp, w, h, r, x0, nc, |y, sums| {
+                let dst = &mut res[y * nc..(y + 1) * nc];
+                for ci in 0..nc { dst[ci] = sums[ci] / n; }
+            });
         });
         out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
             for (bi, block) in columns.iter().enumerate() {
@@ -133,17 +146,10 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
         let mut x0 = 0;
         while x0 < w {
             let nc = (w - x0).min(64);
-            let mut sums = [0.0f32; 64];
-            for k in 0..=2 * r {
-                let row = &tmp[k.saturating_sub(r).min(h - 1) * w + x0..][..nc];
-                for ci in 0..nc { sums[ci] += row[ci]; }
-            }
-            for y in 0..h {
-                let top = &tmp[y.saturating_sub(r) * w + x0..][..nc];
-                let bot = &tmp[(y + r + 1).min(h - 1) * w + x0..][..nc];
+            vblur_slab(&tmp, w, h, r, x0, nc, |y, sums| {
                 let dst = &mut out[y * w + x0..][..nc];
-                for ci in 0..nc { dst[ci] = sums[ci] / n; sums[ci] += bot[ci] - top[ci]; }
-            }
+                for ci in 0..nc { dst[ci] = sums[ci] / n; }
+            });
             x0 += nc;
         }
     }
@@ -157,8 +163,7 @@ impl Canvas {
         if let Some(p) = self.paper {
             let f = self.f;
             let s = crate::paper::lay(&p, f.x0, f.y0, f.w, f.h, self.px_mm());
-            self.height = s.height;
-            self.micro = s.micro;
+            (self.height, self.micro) = (s.height, s.micro);
             self.surf_gen += 1;
             return;
         }
@@ -170,9 +175,7 @@ impl Canvas {
                 let mut acc = 0.0;
                 for j in 0..ss {
                     let ym = ((y + oy) as f32 + (j as f32 + 0.5) / ss as f32) * px;
-                    for i in 0..ss {
-                        acc += linen_um(((x + ox) as f32 + (i as f32 + 0.5) / ss as f32) * px, ym, &l);
-                    }
+                    for i in 0..ss { acc += linen_um(((x + ox) as f32 + (i as f32 + 0.5) / ss as f32) * px, ym, &l); }
                 }
                 *v = acc / (ss * ss) as f32;
             }
@@ -191,14 +194,14 @@ impl Canvas {
         }
         let wet: Vec<f32> = self.wet.vol.par_iter().enumerate().map(|(i, v)| v * COAT_UM + self.wet.solv.get(i).copied().unwrap_or(0.0)).collect();
         if wet.par_iter().all(|&a| a <= 0.0) { return self.height.clone(); }
-        let Bands { r1, .. } = Bands::at(self.px_mm());
-        let fine = box_blur(&box_blur(&self.height, w, h, r1), w, h, r1);
+        let fine = blur2(&self.height, w, h, Bands::at(self.px_mm()).r1);
+        let levels = self.liquid_film_levels();
         (0..w * h).into_par_iter().map(|i| {
             let a = wet[i];
             if a <= 0.0 { return self.height[i]; }
             let paint = self.wet.vol[i] * COAT_UM;
             let liq = if self.drain { paint - paint * self.wet.hide[i][7].clamp(0.0, 1.0) } else { paint };
-            let bridge = if self.liquid_film_levels { liq + self.wet.solv.get(i).copied().unwrap_or(0.0) } else { liq };
+            let bridge = if levels { liq + self.wet.solv.get(i).copied().unwrap_or(0.0) } else { liq };
             fine[i] + (self.height[i] - fine[i]) * (-bridge / BRIDGE_UM).exp() + a
         }).collect()
     }
@@ -235,10 +238,8 @@ impl Canvas {
                 s[i] = old[i] + add[i];
             }
         }
-        box_blur_into(s, rw, rh, r1, mid);
-        box_blur_into(mid, rw, rh, r1, l1);
-        box_blur_into(l1, rw, rh, r2, mid);
-        box_blur_into(mid, rw, rh, r2, l2);
+        blur2_into(s, rw, rh, r1, mid, l1);
+        blur2_into(l1, rw, rh, r2, mid, l2);
         let mut out = vec![0.0f32; rw * rh];
         let eval_row = |y: usize, row: &mut [f32]| {
             for x in 0..rw {
@@ -253,10 +254,8 @@ impl Canvas {
         };
         if par { out.par_chunks_mut(rw).enumerate().for_each(|(y, r)| eval_row(y, r)); }
         else { for (y, r) in out.chunks_exact_mut(rw).enumerate() { eval_row(y, r); } }
-        box_blur_into(liq, rw, rh, r2, mid);
-        box_blur_into(mid, rw, rh, r2, laid);
-        box_blur_into(&out, rw, rh, r2, mid);
-        box_blur_into(mid, rw, rh, r2, kept);
+        blur2_into(liq, rw, rh, r2, mid, laid);
+        blur2_into(&out, rw, rh, r2, mid, kept);
         let rescale = |(i, o): (usize, &mut f32)| {
             let r = laid[i] / kept[i];
             if liq[i] <= 0.0 { *o = 0.0; }
@@ -313,8 +312,7 @@ impl Canvas {
         if raise {
             self.raise(rect, old, add, &out);
             if bridge && self.engine < 9 {
-                box_blur_into(old, rw, rh, r1, mid);
-                box_blur_into(mid, rw, rh, r1, fine);
+                blur2_into(old, rw, rh, r1, mid, fine);
                 for y in 0..rh {
                     for x in 0..rw {
                         let i = y * rw + x;
@@ -348,8 +346,8 @@ impl Canvas {
         let add: Vec<f32> = add.iter().map(|&a| if a.is_finite() && a >= ADD_EPS_UM { a } else { 0.0 }).collect();
         let Bands { r1, r2, lam1, lam2 } = Bands::at(self.px_mm());
         let old = self.height.clone();
-        let l1 = box_blur(&box_blur(&old, w, h, r1), w, h, r1);
-        let l2 = box_blur(&box_blur(&l1, w, h, r2), w, h, r2);
+        let l1 = blur2(&old, w, h, r1);
+        let l2 = blur2(&l1, w, h, r2);
         let (eta, ty) = rheology_at(self.engine, stiff);
         let (rate, gather): (Vec<f32>, Vec<f32>) = (0..n).into_par_iter().map(|i| {
             let a = add[i];
@@ -366,14 +364,13 @@ impl Canvas {
         let drain: Vec<f32> = (0..n).map(|i| if add[i] <= 0.0 { 0.0 } else { add[i] - (add[i] / (1.0 + rate[i]).sqrt()).max(add[i].min(PEAK_FILM_UM)) }).collect();
         let wgt: Vec<f32> = (0..n).map(|i| add[i] * gather[i]).collect();
         let rd = 2 * r1;
-        let bd = box_blur(&box_blur(&drain, w, h, rd), w, h, rd);
-        let bw = box_blur(&box_blur(&wgt, w, h, rd), w, h, rd);
+        let (bd, bw) = (blur2(&drain, w, h, rd), blur2(&wgt, w, h, rd));
         let gain: Vec<f32> = (0..n).map(|i| {
             if wgt[i] <= 0.0 || bw[i] <= 0.0 { return 0.0; }
             let g = wgt[i] * bd[i] / bw[i];
             if g.is_finite() { g.min((POOL_MAX - 1.0) * add[i]) } else { 0.0 }
         }).collect();
-        let bg = box_blur(&box_blur(&gain, w, h, rd), w, h, rd);
+        let bg = blur2(&gain, w, h, rd);
         let mut out: Vec<f32> = (0..n).map(|i| {
             let a = add[i];
             if a <= 0.0 { return 0.0; }

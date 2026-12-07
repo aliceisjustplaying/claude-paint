@@ -12,24 +12,13 @@ pub enum Medium { Graphite, Chalk }
 
 #[derive(Clone, Debug)]
 pub struct Lead {
-    pub medium: Medium,
-    pub soft: f32,
-    pub flake: f32,
-    pub rate: f32,
-    pub cap: f32,
-    pub point_mm: f32,
-    pub blunt_mm: f32,
-    pub bite_um: f32,
-    pub crumble: f32,
+    pub medium: Medium, pub soft: f32, pub flake: f32, pub rate: f32, pub cap: f32,
+    pub point_mm: f32, pub blunt_mm: f32, pub bite_um: f32, pub crumble: f32,
 }
 
 pub fn softness(grade: &str) -> Option<f32> {
     let g = grade.trim().to_ascii_uppercase();
-    match g.as_str() {
-        "HB" => return Some(0.0),
-        "F" => return Some(-0.5),
-        _ => {}
-    }
+    match g.as_str() { "HB" => return Some(0.0), "F" => return Some(-0.5), _ => {} }
     let (num, sign) = match g.strip_suffix('H') { Some(n) => (n, -1.0), None => (g.strip_suffix('B')?, 1.0) };
     if !num.bytes().all(|b| b.is_ascii_digit()) { return None; }
     let n: f32 = if num.is_empty() { 1.0 } else { num.parse().ok()? };
@@ -57,25 +46,13 @@ impl Lead {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Cell {
-    pub(crate) a: f32,
-    pub(crate) r: Rgb,
-    pub(crate) lift: f32,
-    pub(crate) floor: f32,
-    pub(crate) film: f32,
-    pub(crate) loose: f32,
-    pub(crate) bound: f32,
-    pub(crate) non_pastel: f32,
-    pub(crate) non_pastel_floor: f32,
+    pub(crate) a: f32, pub(crate) r: Rgb, pub(crate) lift: f32, pub(crate) floor: f32, pub(crate) film: f32,
+    pub(crate) loose: f32, pub(crate) bound: f32, pub(crate) non_pastel: f32, pub(crate) non_pastel_floor: f32,
     pub(crate) optics: Option<Optics>,
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Optics {
-    pub(crate) fixed: f32,
-    pub(crate) graphite: f32,
-    pub(crate) bound: Rgb,
-    pub(crate) under: Rgb,
-}
+pub(crate) struct Optics { pub(crate) fixed: f32, pub(crate) graphite: f32, pub(crate) bound: Rgb, pub(crate) under: Rgb }
 
 #[inline]
 pub(crate) fn resin_darken(rgb: Rgb, wet: f32) -> Rgb {
@@ -97,20 +74,14 @@ pub(crate) fn blend_into(acc_w: &mut f32, acc_c: &mut Rgb, w: f32, c: Rgb) {
 }
 
 impl Cell {
-    #[inline]
-    pub(crate) fn is_sealed(&self, film: f32) -> bool { self.film < 0.0 || film > self.film + 1e-4 }
-    #[inline]
-    pub(crate) fn ensure_open(&mut self, film: f32, pixel: Rgb) { if self.is_sealed(film) { self.restart(film, pixel); } }
-
+    #[inline] pub(crate) fn is_sealed(&self, film: f32) -> bool { self.film < 0.0 || film > self.film + 1e-4 }
+    #[inline] pub(crate) fn ensure_open(&mut self, film: f32, pixel: Rgb) { if self.is_sealed(film) { self.restart(film, pixel); } }
     pub(crate) fn restart(&mut self, film: f32, pixel: Rgb) {
         *self = Cell { film, optics: self.optics.map(|_| Optics { under: pixel, ..Optics::default() }), ..Cell::default() };
     }
-
     pub(crate) fn repaint(&self, pixel: Rgb, before: (f32, Rgb)) -> Rgb {
-        let r = self.reflectance();
-        cover(self.optics.map_or_else(|| uncover(pixel, before.0, before.1), |o| o.under), self.a, r)
+        cover(self.optics.map_or_else(|| uncover(pixel, before.0, before.1), |o| o.under), self.a, self.reflectance())
     }
-
     pub(crate) fn reflectance(&self) -> Rgb {
         let Some(optics) = self.optics else { return self.r };
         let g = (self.non_pastel - self.non_pastel_floor).max(0.0);
@@ -121,7 +92,6 @@ impl Cell {
         if total <= 0.0 { return [0.0; 3]; }
         [0, 1, 2].map(|k| ((optics.fixed * self.non_pastel_floor + optics.graphite * g) * base + optics.bound[k] * b * (1.0 - l) + self.r[k] * l) / total)
     }
-
     pub(crate) fn add_pastel(&mut self, q: f32, color: Rgb, volume: f32) {
         let a1 = (self.a + (1.0 - self.a) * q).min(0.995);
         let (old, added) = if self.optics.is_some() { (self.loose, volume) } else { (self.a * (1.0 - q), q) };
@@ -133,7 +103,6 @@ impl Cell {
         self.lift = (self.a * (1.0 - q) * self.lift + q * 0.55) / (self.a * (1.0 - q) + q).max(1e-6);
         self.a = a1;
     }
-
     pub(crate) fn deposit_pastel(&mut self, px: &mut Rgb, film: f32, dv: f32, q: f32, color: Rgb) {
         self.ensure_open(film, *px);
         let before = (self.a, self.reflectance());
@@ -141,23 +110,16 @@ impl Cell {
         self.loose += dv;
         *px = self.repaint(*px, before);
     }
-
     pub(crate) fn bind(&mut self, wet: f32) {
         let Some(mut optics) = self.optics else { return };
         let (g, b, l, dark) = ((self.non_pastel - self.non_pastel_floor).max(0.0), self.bound, self.loose, resin_darken(self.r, wet));
-        if self.non_pastel > 0.0 {
-            optics.fixed = (optics.fixed * self.non_pastel_floor + optics.graphite * g) / self.non_pastel;
-        }
-        if b + l > 0.0 {
-            for k in 0..3 { optics.bound[k] = (optics.bound[k] * b + dark[k] * l) / (b + l); }
-        }
+        if self.non_pastel > 0.0 { optics.fixed = (optics.fixed * self.non_pastel_floor + optics.graphite * g) / self.non_pastel; }
+        if b + l > 0.0 { for k in 0..3 { optics.bound[k] = (optics.bound[k] * b + dark[k] * l) / (b + l); } }
         self.optics = Some(optics);
-        self.floor = self.a;
-        self.non_pastel_floor = self.non_pastel;
+        (self.floor, self.non_pastel_floor) = (self.a, self.non_pastel);
         self.bound += self.loose;
         self.loose = 0.0;
     }
-
     pub(crate) fn free_bound(&mut self, floor: f32, freed: f32) {
         if let Some(optics) = self.optics && self.loose + freed > 0.0 {
             let l = self.loose;
@@ -168,18 +130,9 @@ impl Cell {
 }
 
 #[derive(Clone)]
-pub struct Drawing {
-    pub(crate) cells: Vec<Cell>,
-    guide: Vec<f32>,
-    guide_floor: Option<Vec<f32>>,
-    pub(crate) sticks: bool,
-    optics: bool,
-}
+pub struct Drawing { pub(crate) cells: Vec<Cell>, guide: Vec<f32>, guide_floor: Option<Vec<f32>>, pub(crate) sticks: bool, optics: bool }
 
-pub fn touch(p: f32) -> f32 {
-    let t = (p / 0.12).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+pub fn touch(p: f32) -> f32 { let t = (p / 0.12).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
 const GUIDE_LIFT: f32 = 0.85;
 const LOOSE_RESIDUE_UM: f32 = 1e-3;
@@ -188,16 +141,13 @@ const LOOSE_RESIDUE_UM: f32 = 1e-3;
 pub struct Mark { pub pts: Vec<(f32, f32)>, pub pressure: Vec<f32> }
 
 impl Mark {
-    pub fn length(&self) -> f32 {
-        self.pts.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum()
-    }
+    pub fn length(&self) -> f32 { self.pts.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum() }
 }
 
 pub fn resample(pts: &[(f32, f32)], smooth: bool, step: f32) -> Vec<(f32, f32)> {
     if pts.len() < 2 { return pts.to_vec(); }
-    let (step, n) = (step.max(0.01), pts.len());
+    let (step, n, mut out) = (step.max(0.01), pts.len(), vec![pts[0]]);
     let at = |i: isize| pts[i.clamp(0, n as isize - 1) as usize];
-    let mut out = vec![pts[0]];
     for i in 0..n - 1 {
         let (p0, p1, p2, p3) = (at(i as isize - 1), at(i as isize), at(i as isize + 1), at(i as isize + 2));
         let k = ((((p2.0 - p1.0).powi(2) + (p2.1 - p1.1).powi(2)).sqrt() / step).ceil() as usize).max(1);
@@ -207,9 +157,7 @@ pub fn resample(pts: &[(f32, f32)], smooth: bool, step: f32) -> Vec<(f32, f32)> 
                 let (t2, t3) = (t * t, t * t * t);
                 let f = |a: f32, b: f32, c: f32, d: f32| 0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2 + (3.0 * b - a - 3.0 * c + d) * t3);
                 (f(p0.0, p1.0, p2.0, p3.0), f(p0.1, p1.1, p2.1, p3.1))
-            } else {
-                (p1.0 + (p2.0 - p1.0) * t, p1.1 + (p2.1 - p1.1) * t)
-            });
+            } else { (p1.0 + (p2.0 - p1.0) * t, p1.1 + (p2.1 - p1.1) * t) });
         }
     }
     out
@@ -225,8 +173,7 @@ fn normal(p: &[(f32, f32)], i: usize) -> (f32, f32) {
 pub fn pressure_along(profile: &[f32], s: &[f32]) -> Vec<f32> {
     let total = s.last().copied().unwrap_or(0.0).max(1e-6);
     s.iter().map(|&si| match profile.len() {
-        0 => 0.5,
-        1 => profile[0],
+        0 => 0.5, 1 => profile[0],
         m => {
             let u = (si / total).clamp(0.0, 1.0) * (m - 1) as f32;
             let k = (u.floor() as usize).min(m - 2);
@@ -261,8 +208,7 @@ pub fn sketch_marks(pts: &[(f32, f32)], pressure: f32, passes: usize, wander: f3
         let (a0, a1) = (rng.range(-0.04, 0.06) * total, total + rng.range(-0.06, 0.05) * total);
         let pieces = 1 + (total / 120.0 * rng.range(0.3, 1.2)) as usize;
         let mut cuts: Vec<f32> = (1..pieces).map(|j| a0 + (a1 - a0) * (j as f32 + rng.range(-0.25, 0.25)) / pieces as f32).collect();
-        cuts.insert(0, a0);
-        cuts.push(a1);
+        cuts.insert(0, a0); cuts.push(a1);
         for w in cuts.windows(2) {
             let (lo, hi) = (w[0] + rng.range(0.0, 0.015) * total, w[1]);
             if hi - lo < 0.5 { continue; }
@@ -287,15 +233,14 @@ fn point_at(p: &[(f32, f32)], s: &[f32], a: f32) -> ((f32, f32), (f32, f32)) {
 }
 
 pub(crate) fn mask_bounds(m: &Mask, level: f32, pad: f32) -> Option<(f32, f32, f32, f32)> {
-    let f = m.f;
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    let (f, mut b) = (m.f, (f32::MAX, f32::MAX, f32::MIN, f32::MIN));
     for (i, &v) in m.data.iter().enumerate() {
         if v > level {
             let (x, y) = (f.ux(i % f.w), f.uy(i / f.w));
-            x0 = x0.min(x - pad); y0 = y0.min(y - pad); x1 = x1.max(x + pad); y1 = y1.max(y + pad);
+            b = (b.0.min(x - pad), b.1.min(y - pad), b.2.max(x + pad), b.3.max(y + pad));
         }
     }
-    (x0 <= x1).then_some((x0, y0, x1, y1))
+    (b.0 <= b.2).then_some(b)
 }
 
 pub(crate) fn project_rect((x0, y0, x1, y1): (f32, f32, f32, f32), ca: f32, sa: f32) -> (f32, f32, f32, f32) {
@@ -318,8 +263,7 @@ pub fn hatch_marks_graded(m: &Mask, angle: f32, spacing: f32, length: f32, press
     };
     let mut v = v0 + rng.range(0.0, spacing);
     while v <= v1 {
-        let vv = v + rng.range(-0.18, 0.18) * spacing;
-        let (mut u, mut run, mut runs) = (u0, None, Vec::new());
+        let (vv, mut u, mut run, mut runs) = (v + rng.range(-0.18, 0.18) * spacing, u0, None, Vec::new());
         while u <= u1 + step {
             match (run, u <= u1 && inside(u, vv)) {
                 (None, true) => run = Some(u),
@@ -343,9 +287,7 @@ pub fn hatch_marks_graded(m: &Mask, angle: f32, spacing: f32, length: f32, press
                 let (p, s) = (pressure * rng.range(0.85, 1.12), arclen(&pts));
                 let mut pr = pressure_along(&[p * 0.8, p, p * 0.8, p * 0.25], &s);
                 if graded {
-                    for (q, pt) in pr.iter_mut().zip(&pts) {
-                        *q *= m.sample(pt.0.clamp(0.0, w - 1e-3), pt.1.clamp(0.0, h - 1e-3)).clamp(0.0, 1.0);
-                    }
+                    for (q, pt) in pr.iter_mut().zip(&pts) { *q *= m.sample(pt.0.clamp(0.0, w - 1e-3), pt.1.clamp(0.0, h - 1e-3)).clamp(0.0, 1.0); }
                     if pr.iter().copied().fold(0.0, f32::max) < 0.03 { continue; }
                 }
                 out.push(Mark { pressure: pr, pts });
@@ -375,22 +317,21 @@ impl Drawing {
     }
 
     pub(crate) fn from_f32s<E>(n: usize, whole: usize, layout: u64, mut get: impl FnMut(usize) -> Result<Vec<f32>, E>) -> Result<Option<Self>, E> {
-        let sticks = layout >= 2;
+        let base_cell = |q: &[f32]| Cell { a: q[0], r: [q[1], q[2], q[3]], lift: q[4], floor: q[5], film: q[6], loose: q[7], bound: q[8], ..Cell::default() };
         let cells: Vec<Cell> = match layout {
-            4 => get(n * 19)?.as_chunks::<19>().0.iter().map(|q| Cell { a: q[0], r: [q[1], q[2], q[3]], lift: q[4], floor: q[5], film: q[6], loose: q[7], bound: q[8], non_pastel: q[9], non_pastel_floor: q[10], optics: Some(Optics { fixed: q[11], graphite: q[12], bound: [q[13], q[14], q[15]], under: [q[16], q[17], q[18]] }) }).collect(),
-            3 => get(n * 11)?.as_chunks::<11>().0.iter().map(|q| Cell { a: q[0], r: [q[1], q[2], q[3]], lift: q[4], floor: q[5], film: q[6], loose: q[7], bound: q[8], non_pastel: q[9], non_pastel_floor: q[10], ..Cell::default() }).collect(),
-            2 => get(n * 9)?.as_chunks::<9>().0.iter().map(|q| Cell { a: q[0], r: [q[1], q[2], q[3]], lift: q[4], floor: q[5], film: q[6], loose: q[7], bound: q[8], non_pastel: if q[7] == 0.0 && q[8] == 0.0 { q[0] } else if q[8] == 0.0 { q[5] } else { 0.0 }, non_pastel_floor: if q[8] == 0.0 { q[5] } else { 0.0 }, ..Cell::default() }).collect(),
+            4 => get(n * 19)?.as_chunks::<19>().0.iter().map(|q| Cell { non_pastel: q[9], non_pastel_floor: q[10], optics: Some(Optics { fixed: q[11], graphite: q[12], bound: [q[13], q[14], q[15]], under: [q[16], q[17], q[18]] }), ..base_cell(q) }).collect(),
+            3 => get(n * 11)?.as_chunks::<11>().0.iter().map(|q| Cell { non_pastel: q[9], non_pastel_floor: q[10], ..base_cell(q) }).collect(),
+            2 => get(n * 9)?.as_chunks::<9>().0.iter().map(|q| Cell { non_pastel: if q[7] == 0.0 && q[8] == 0.0 { q[0] } else if q[8] == 0.0 { q[5] } else { 0.0 }, non_pastel_floor: if q[8] == 0.0 { q[5] } else { 0.0 }, ..base_cell(q) }).collect(),
             _ => get(n * 5)?.as_chunks::<5>().0.iter().map(|q| Cell { a: q[0], r: [q[1]; 3], lift: q[2], floor: q[3], film: q[4], non_pastel: q[0], non_pastel_floor: q[3], ..Cell::default() }).collect(),
         };
-        let guide = get(whole)?;
-        let has_floor = get(1)?[0];
+        let (guide, has_floor) = (get(whole)?, get(1)?[0]);
         let guide_floor = if has_floor == 1.0 { Some(get(whole)?) } else { None };
         let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
         let valid = (has_floor == 0.0 || has_floor == 1.0)
             && cells.iter().all(|c| ok(c.a) && c.r.iter().all(|&v| ok(v)) && ok(c.lift) && ok(c.floor) && ok(c.non_pastel) && ok(c.non_pastel_floor) && c.film.is_finite() && c.loose.is_finite() && c.loose > -LOOSE_RESIDUE_UM && c.bound.is_finite() && c.bound >= 0.0
                 && c.optics.is_none_or(|o| ok(o.fixed) && ok(o.graphite) && o.bound.into_iter().all(ok) && o.under.into_iter().all(f32::is_finite) && c.non_pastel_floor <= c.non_pastel && c.non_pastel_floor <= c.floor && c.floor + c.non_pastel - c.non_pastel_floor <= c.a + 1e-5))
             && guide.iter().chain(guide_floor.iter().flatten()).all(|&v| ok(v));
-        Ok(valid.then_some(Drawing { cells, guide, guide_floor, sticks, optics: layout == 4 }))
+        Ok(valid.then_some(Drawing { cells, guide, guide_floor, sticks: layout >= 2, optics: layout == 4 }))
     }
 }
 
@@ -412,11 +353,8 @@ fn raster_segments(f: Frame, pts: &[(f32, f32)], wid: &[f32], pressure: &[f32], 
                 let t = (((xu - a.0) * dx + (yu - a.1) * dy) / l2).clamp(0.0, 1.0);
                 let d = ((xu - a.0 - t * dx).powi(2) + (yu - a.1 - t * dy).powi(2)).sqrt();
                 let w = wid[i] + (wid[i + 1] - wid[i]) * t;
-                let cov = if guide {
-                    (0.5 - (d - 0.5 * w.max(2.0 * pxu)) / pxu).clamp(0.0, 1.0)
-                } else {
-                    (0.5 - (d - (0.5 * w).max(0.5 * pxu)) / pxu).clamp(0.0, 1.0) * (w / pxu).min(1.0)
-                };
+                let cov = if guide { (0.5 - (d - 0.5 * w.max(2.0 * pxu)) / pxu).clamp(0.0, 1.0) }
+                    else { (0.5 - (d - (0.5 * w).max(0.5 * pxu)) / pxu).clamp(0.0, 1.0) * (w / pxu).min(1.0) };
                 if cov > 0.0 { hits.push((y * f.w + x, cov, pressure[i] + (pressure[i + 1] - pressure[i]) * t)); }
             }
         }
@@ -439,8 +377,8 @@ impl Canvas {
     pub fn has_drawing(&self) -> bool { self.drawing.is_some() }
 
     pub(crate) fn drawing_mut(&mut self) -> &mut Drawing {
-        let (n, whole) = (self.px.len(), self.f.full_w * self.f.full_h);
-        self.drawing.get_or_insert_with(|| Box::new(Drawing::new(n, whole, self.drawing_optics)))
+        let (n, whole, optics) = (self.px.len(), self.f.full_w * self.f.full_h, self.drawing_optics());
+        self.drawing.get_or_insert_with(|| Box::new(Drawing::new(n, whole, optics)))
     }
 
     pub fn draw(&mut self, lead: &Lead, mark: &Mark, worn_mm: f32, seed: u64) -> f32 {
@@ -448,10 +386,8 @@ impl Canvas {
         if pts.len() < 2 { return 0.0; }
         let (f, mmu, s) = (self.f, self.mm_per_unit, arclen(pts));
         let wid: Vec<f32> = (0..pts.len()).map(|i| lead.width_mm(worn_mm + s[i] * mmu) * (0.8 + 0.4 * mark.pressure[i]) / mmu).collect();
-        let hits = raster_segments(f, pts, &wid, &mark.pressure, false);
-        let guide_hits = raster_segments(f.whole(), pts, &wid, &mark.pressure, true);
-        let rt = (0.35 / self.px_mm()).round().max(1.0) as isize;
-        let sub = (0.15 / self.px_mm()).min(1.0);
+        let (hits, guide_hits) = (raster_segments(f, pts, &wid, &mark.pressure, false), raster_segments(f.whole(), pts, &wid, &mark.pressure, true));
+        let (rt, sub) = ((0.35 / self.px_mm()).round().max(1.0) as isize, (0.15 / self.px_mm()).min(1.0));
         let (depth_k, crumble, lift) = (sub.powf(0.6), lead.crumble * sub.sqrt(), lead.lift());
         self.drawing_mut();
         let (d, film, wet, height, px) = (self.drawing.as_deref_mut().unwrap(), &self.film, &self.wet.vol, &self.height, &mut self.px);
@@ -472,12 +408,8 @@ impl Canvas {
             if let Some(o) = c.optics.as_mut() {
                 let g = c.non_pastel - c.non_pastel_floor;
                 o.graphite = (g * o.graphite + da * lead.flake) / (g + da);
-            } else {
-                c.r = c.r.map(|r| (c.a * r + da * lead.flake) / a1);
-            }
-            c.lift = (c.a * c.lift + da * lift) / a1;
-            c.a = a1;
-            c.non_pastel = (c.non_pastel + da).min(a1);
+            } else { c.r = c.r.map(|r| (c.a * r + da * lead.flake) / a1); }
+            (c.lift, c.a, c.non_pastel) = ((c.a * c.lift + da * lift) / a1, a1, (c.non_pastel + da).min(a1));
             px[i] = c.repaint(px[i], before);
         }
         s.last().copied().unwrap_or(0.0) * mmu
@@ -485,13 +417,13 @@ impl Canvas {
 
     pub fn erase(&mut self, m: &Mask, strength: f32) {
         self.check_mask(m);
-        let (f, st, rt) = (self.f, strength.clamp(0.0, 1.0), (0.35 / self.px_mm()).round().max(1.0) as isize);
+        let (f, st, rt, sealed) = (self.f, strength.clamp(0.0, 1.0), (0.35 / self.px_mm()).round().max(1.0) as isize, self.sealed_drawing_guide());
         let Some(d) = self.drawing.as_deref_mut() else { return };
         let (sheet, film, wet, height, px) = (self.sheet.as_ref(), &self.film, &self.wet.vol, &self.height, &mut self.px);
         for (k, g) in d.guide.iter_mut().enumerate() {
             let mv = m.data[k].min(1.0);
             if mv <= 0.0 || *g <= 0.0 || sheet.is_some_and(|s| s.covers_whole_pixel(f, k)) { continue; }
-            if self.sealed_drawing_guide {
+            if sealed {
                 let (x, y) = (k % f.full_w, k / f.full_w);
                 if x >= f.x0 && x < f.x0 + f.w && y >= f.y0 && y < f.y0 + f.h {
                     let i = (y - f.y0) * f.w + x - f.x0;
@@ -513,12 +445,9 @@ impl Canvas {
                 let rem = c.a - c.floor;
                 c.loose *= if rem > 0.0 { (a1 - c.floor).max(0.0) / rem } else { 0.0 };
             }
-            if c.optics.is_some() {
-                let keep = if c.a > c.floor { (a1 - c.floor) / (c.a - c.floor) } else { 0.0 };
-                c.non_pastel = c.non_pastel_floor + (c.non_pastel - c.non_pastel_floor) * keep;
-            } else {
-                c.non_pastel = (c.non_pastel * (1.0 - take)).max(c.non_pastel_floor.min(c.non_pastel));
-            }
+            c.non_pastel = if c.optics.is_some() {
+                c.non_pastel_floor + (c.non_pastel - c.non_pastel_floor) * if c.a > c.floor { (a1 - c.floor) / (c.a - c.floor) } else { 0.0 }
+            } else { (c.non_pastel * (1.0 - take)).max(c.non_pastel_floor.min(c.non_pastel)) };
             c.a = a1;
             px[i] = c.repaint(px[i], before);
         }
@@ -536,8 +465,7 @@ impl Canvas {
                     c.bind(0.0);
                     if self.film[i] <= c.film + 1e-4 && self.wet.vol[i] <= 1e-5 { self.px[i] = c.repaint(self.px[i], before); }
                 }
-                c.floor = c.a;
-                c.non_pastel_floor = c.non_pastel;
+                (c.floor, c.non_pastel_floor) = (c.a, c.non_pastel);
             }
         }
         let fl = d.guide_floor.get_or_insert_with(|| vec![0.0; d.guide.len()]);
@@ -548,9 +476,7 @@ impl Canvas {
 
     pub fn drawing_mask(&self) -> Mask {
         let mut m = Mask::empty(self.f.whole());
-        if let Some(d) = &self.drawing {
-            for (i, c) in d.cells.iter().enumerate() { m.data[self.f.whole_index(i)] = (c.a / 0.5).min(1.0); }
-        }
+        if let Some(d) = &self.drawing { for (i, c) in d.cells.iter().enumerate() { m.data[self.f.whole_index(i)] = (c.a / 0.5).min(1.0); } }
         m
     }
 

@@ -3,11 +3,11 @@
 mod wood;
 pub use wood::WoodStroke;
 
-use super::geom::{ClumpGeom, ClumpStyle, LightSpec, P, V3, add3, bounds_of, dist2, dot3, edge_dist, inside_poly, len3, light_clumps, mul3, poly_span, raster_clumps_light, raster_clumps_mask, sub3, unit3};
+use super::geom::{ClumpGeom, ClumpStyle, LightSpec, P, V3, add3, bounds_of, dist2, dot3, edge_dist, expand_bounds, inside_poly, len3, lerp2, light_clumps, mul3, poly_span, raster_clumps_lit, raster_clumps_mask, sub3, unit3, wrap_half_pi};
 use paint::noise::Fbm;
 use paint::{Frame, Mask, Rng, Shape, lerp, smoothstep};
 use std::collections::HashMap;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 #[derive(Clone, Debug)]
 pub struct Species {
@@ -65,20 +65,17 @@ pub struct Tree {
 }
 
 fn soften(poly: &[P], passes: usize) -> Vec<P> {
-    let mut p = poly.to_vec();
-    for _ in 0..passes {
+    (0..passes).fold(poly.to_vec(), |p, _| {
         let n = p.len();
-        p = (0..n).flat_map(|i| { let (a, b) = (p[i], p[(i + 1) % n]); [(0.75 * a.0 + 0.25 * b.0, 0.75 * a.1 + 0.25 * b.1), (0.25 * a.0 + 0.75 * b.0, 0.25 * a.1 + 0.75 * b.1)] }).collect();
-    }
-    p
+        (0..n).flat_map(|i| { let (a, b) = (p[i], p[(i + 1) % n]); [lerp2(a, b, 0.25), lerp2(a, b, 0.75)] }).collect()
+    })
 }
 
 fn resample(line: &[P], step: f32) -> Vec<P> {
     let (mut out, mut carry) = (vec![line[0]], 0.0);
     for w in line.windows(2) {
-        let l = dist2(w[0], w[1]);
-        let mut t = step - carry;
-        while t <= l { out.push((lerp(w[0].0, w[1].0, t / l), lerp(w[0].1, w[1].1, t / l))); t += step; }
+        let (l, mut t) = (dist2(w[0], w[1]), step - carry);
+        while t <= l { out.push(lerp2(w[0], w[1], t / l)); t += step; }
         carry = l - (t - step);
     }
     let last = *line.last().unwrap();
@@ -90,18 +87,16 @@ struct Node { p: V3, parent: usize, dir: V3, head: V3, bias: V3, grow: bool, kid
 const ROOT: usize = usize::MAX;
 
 fn straighten(nodes: &mut [Node], eps: f32) {
-    let n = nodes.len();
-    let mut kids = vec![vec![]; n];
+    let (n, mut kids) = (nodes.len(), vec![vec![]; nodes.len()]);
     for (i, nd) in nodes.iter().enumerate() { if nd.parent != ROOT { kids[nd.parent].push(i); } }
     let joint = |i: usize, nodes: &[Node]| nodes[i].parent == ROOT || nodes[i].trunk || kids[i].len() != 1;
     fn dp(p: &[V3], a: usize, b: usize, eps: f32, keep: &mut [bool]) {
         if b <= a + 1 { return; }
         let ab = sub3(p[b], p[a]);
-        let l2 = dot3(ab, ab).max(1e-9);
-        let (mut best, mut at) = (0.0, a);
+        let (l2, mut best, mut at) = (dot3(ab, ab).max(1e-9), 0.0, a);
         for (k, &q) in p.iter().enumerate().take(b).skip(a + 1) {
             let dd = len3(sub3(q, add3(p[a], mul3(ab, (dot3(sub3(q, p[a]), ab) / l2).clamp(0.0, 1.0)))));
-            if dd > best { best = dd; at = k; }
+            if dd > best { (best, at) = (dd, k); }
         }
         if best > eps { keep[at] = true; dp(p, a, at, eps, keep); dp(p, at, b, eps, keep); }
     }
@@ -111,8 +106,7 @@ fn straighten(nodes: &mut [Node], eps: f32) {
             let (mut run, mut cur) = (vec![j], c);
             loop { run.push(cur); if joint(cur, nodes) { break; } cur = kids[cur][0]; }
             if run.len() < 3 { continue; }
-            let p: Vec<V3> = run.iter().map(|&i| nodes[i].p).collect();
-            let mut keep = vec![false; p.len()];
+            let (p, mut keep): (Vec<V3>, Vec<bool>) = (run.iter().map(|&i| nodes[i].p).collect(), vec![false; run.len()]);
             keep[0] = true; *keep.last_mut().unwrap() = true;
             dp(&p, 0, p.len() - 1, eps, &mut keep);
             let mut arc = vec![0.0f32; p.len()];
@@ -134,8 +128,7 @@ impl Tree {
     pub fn grow(crown: &[P], trunk: Option<&[P]>, sp: &Species, season: &Season, sun: V3, seed: u64) -> Tree {
         let (ox, oy) = (crown.iter().map(|p| p.0).fold(f32::MAX, f32::min).floor(), crown.iter().map(|p| p.1).fold(f32::MAX, f32::min).floor());
         let q = |p: &P| (((p.0 - ox) * 64.0).round() / 64.0, ((p.1 - oy) * 64.0).round() / 64.0);
-        let c: Vec<P> = crown.iter().map(q).collect();
-        let t: Option<Vec<P>> = trunk.map(|t| t.iter().map(q).collect());
+        let (c, t): (Vec<P>, Option<Vec<P>>) = (crown.iter().map(q).collect(), trunk.map(|t| t.iter().map(q).collect()));
         let mut tree = Self::grow_local(&c, t.as_deref(), sp, season, sun, seed);
         let mv = |p: &mut P| { p.0 += ox; p.1 += oy; };
         for l in &mut tree.limbs { l.pts.iter_mut().for_each(mv); }
@@ -162,8 +155,7 @@ impl Tree {
         let (want_top, top) = (y1 - sp.leader * hc, *trunk_line.last().unwrap());
         if !pollard && top.1 > want_top + d {
             let (bx, by) = (cx + rng.normal() * 0.05 * wc, want_top);
-            let k = ((top.1 - by) / (2.5 * d)).ceil().max(1.0) as usize;
-            let prev = trunk_line[trunk_line.len().saturating_sub(2)];
+            let (k, prev) = (((top.1 - by) / (2.5 * d)).ceil().max(1.0) as usize, trunk_line[trunk_line.len().saturating_sub(2)]);
             let lean = (top.0 - prev.0) / (prev.1 - top.1).abs().max(1.0);
             for i in 1..=k {
                 let t = i as f32 / k as f32;
@@ -182,12 +174,11 @@ impl Tree {
         if pollard {
             for n in &mut nodes[nt.saturating_sub(3)..nt] { n.grow = true; }
         } else if !in_crown.is_empty() {
-            let k = rng.range(sp.scaffold.0 as f32, sp.scaffold.1 as f32 + 1.0) as usize;
-            let mut pick: Vec<usize> = vec![];
+            let (k, mut pick) = (rng.range(sp.scaffold.0 as f32, sp.scaffold.1 as f32 + 1.0) as usize, Vec::new());
             for _ in 0..k * 4 {
                 if pick.len() >= k { break; }
                 let i = in_crown[(rng.f() * in_crown.len() as f32) as usize % in_crown.len()];
-                if pick.iter().all(|&j| (i as i32 - j as i32).abs() >= 2) { pick.push(i); }
+                if pick.iter().all(|&j: &usize| (i as i32 - j as i32).abs() >= 2) { pick.push(i); }
             }
             for i in pick { nodes[i].grow = true; }
         }
@@ -201,9 +192,8 @@ impl Tree {
             let (x, y) = (rng.range(x0, x1), rng.range(y0, y1));
             if !inside_poly(&crown, x, y) { continue; }
             let Some((l, r)) = poly_span(&crown, y) else { continue };
-            let (hw, mid) = (0.5 * (r - l), 0.5 * (l + r));
+            let (hw, mid, e) = (0.5 * (r - l), 0.5 * (l + r), edge_dist(&crown, x, y) / (0.5 * wc.min(hc)));
             let zmax = sp.depth * (hw * hw - (x - mid).powi(2)).max(0.0).sqrt();
-            let e = edge_dist(&crown, x, y) / (0.5 * wc.min(hc));
             let zs = if rng.chance(sp.shell) {
                 let s = rng.range(0.7, 1.0);
                 if e > 0.5 && rng.chance(sp.shell) { continue; }
@@ -224,8 +214,7 @@ impl Tree {
             for (ai, &a) in attr.iter().enumerate() {
                 if !alive[ai] { continue; }
                 any = true;
-                let (kx, ky) = key(a);
-                let mut best = (f32::MAX, ROOT);
+                let ((kx, ky), mut best) = (key(a), (f32::MAX, ROOT));
                 for gx in kx - 1..=kx + 1 {
                     for gy in ky - 1..=ky + 1 {
                         if let Some(v) = grid.get(&(gx, gy)) {
@@ -246,9 +235,8 @@ impl Tree {
                 let tip = (0..nodes.len()).rev().find(|&i| nodes[i].grow).unwrap_or(nodes.len() - 1);
                 if let Some(t) = attr.iter().zip(&alive).filter(|(_, a)| **a).map(|(p, _)| *p).min_by(|a, b| len3(sub3(*a, nodes[tip].p)).total_cmp(&len3(sub3(*b, nodes[tip].p)))) {
                     let dir = unit3(sub3(t, nodes[tip].p));
-                    let p = add3(nodes[tip].p, mul3(dir, d));
+                    let (p, i) = (add3(nodes[tip].p, mul3(dir, d)), nodes.len());
                     nodes[tip].kids += 1;
-                    let i = nodes.len();
                     nodes.push(Node { p, parent: tip, dir, head: dir, bias: [0.0; 3], grow: true, kids: 0, trunk: false });
                     grid.entry(key(p)).or_default().push(i);
                 }
@@ -261,8 +249,7 @@ impl Tree {
                 let n = &nodes[ni];
                 if n.kids >= if n.trunk { 2 } else { 3 } { continue; }
                 let mut dir = add3(add3(add3(add3(unit3(pull[&ni]), mul3(n.dir, sp.inertia)), [0.0, -sp.up, 0.0]), mul3(unit3([n.p[0] - cx, 0.0, n.p[2] * 0.6]), sp.out)), mul3(unit3([rng.normal(), rng.normal(), rng.normal()]), sp.crook));
-                let mut bias = mul3(n.bias, 0.85);
-                if rng.chance(sp.kink) { bias = mul3(unit3([rng.normal(), rng.normal() * 0.6, rng.normal()]), 0.9); }
+                let bias = if rng.chance(sp.kink) { mul3(unit3([rng.normal(), rng.normal() * 0.6, rng.normal()]), 0.9) } else { mul3(n.bias, 0.85) };
                 dir = unit3(add3(dir, bias));
                 if n.parent != ROOT && dot3(dir, n.dir) < 0.57 { dir = unit3(add3(dir, mul3(n.dir, 0.9))); }
                 let lateral = n.kids > 0;
@@ -280,9 +267,8 @@ impl Tree {
             }
         }
         for _ in 0..sp.smooth {
-            let (n, mut child, mut count) = (nodes.len(), vec![ROOT; nodes.len()], vec![0u8; nodes.len()]);
+            let (n, mut child, mut count, old) = (nodes.len(), vec![ROOT; nodes.len()], vec![0u8; nodes.len()], nodes.iter().map(|n| n.p).collect::<Vec<_>>());
             for (i, nd) in nodes.iter().enumerate() { if nd.parent != ROOT { child[nd.parent] = i; count[nd.parent] += 1; } }
-            let old: Vec<V3> = nodes.iter().map(|n| n.p).collect();
             for i in 0..n {
                 if nodes[i].parent != ROOT && count[i] == 1 && !nodes[i].trunk {
                     nodes[i].p = add3(mul3(old[i], 0.5), mul3(add3(old[nodes[i].parent], old[child[i]]), 0.25));
@@ -291,8 +277,7 @@ impl Tree {
         }
         if sp.is_angular() { straighten(&mut nodes, sp.angular * 0.5 * d); }
 
-        let (n, pexp) = (nodes.len(), sp.pipe);
-        let mut wp = vec![0.0f32; n];
+        let (n, pexp, mut wp) = (nodes.len(), sp.pipe, vec![0.0f32; nodes.len()]);
         for i in (0..n).rev() {
             if wp[i] == 0.0 { wp[i] = twig_w.powf(pexp); }
             if nodes[i].parent != ROOT { wp[nodes[i].parent] += wp[i]; }
@@ -326,8 +311,7 @@ impl Tree {
             }
             limbs.push(Limb { pts, w, z, order, parent, twig: false, lead: false });
         }
-        let nl = limbs.len();
-        for li in 0..nl {
+        for li in 0..limbs.len() {
             let l = limbs[li].clone();
             let m = l.pts.len();
             if m < 2 || l.order == 0 { continue; }
@@ -336,11 +320,9 @@ impl Tree {
                 let base = if at == 0 { (l.pts[1].0 - p.0, l.pts[1].1 - p.1) } else { (p.0 - l.pts[at - 1].0, p.1 - l.pts[at - 1].1) };
                 let lo = if sp.is_angular() { 0.7 } else { 0.45 };
                 let mut a = base.1.atan2(base.0) + if side == 0.0 { rng.normal() * 0.25 * sp.twig_spread } else { side * sp.twig_spread * rng.range(lo, 1.0) + rng.normal() * 0.12 };
-                let tl = sp.twig_len * d * rng.range(0.6, 1.3) * k;
-                let (mut pts, mut z, mut cur) = (vec![p], vec![l.z[at]], p);
+                let (tl, mut pts, mut z, mut cur) = (sp.twig_len * d * rng.range(0.6, 1.3) * k, vec![p], vec![l.z[at]], p);
                 for s in 0..3 {
-                    let mut sa = if s % 2 == 0 { 1.0 } else { -1.0 };
-                    if sp.is_angular() && side != 0.0 { sa *= side; }
+                    let sa = if s % 2 == 0 { 1.0 } else { -1.0 } * if sp.is_angular() && side != 0.0 { side } else { 1.0 };
                     a += sp.twig_zig * sa * rng.range(0.3, 0.8);
                     let hang = sp.twig_droop * (s as f32 + 1.0) / 3.0;
                     let (dx, dy) = (a.cos() * (1.0 - 0.8 * hang), lerp(a.sin(), 1.0, hang));
@@ -353,8 +335,7 @@ impl Tree {
                 limbs.push(Limb { pts, w, z, order: l.order + 1, parent: Some(li), twig: true, lead });
             };
             for j in 0..(sp.twigs + rng.f()) as usize {
-                let at = if j == 0 { m - 1 } else { (m - 1).saturating_sub(j).max(1) };
-                let side = if j == 0 { 0.0 } else if j % 2 == 1 { 1.0 } else { -1.0 };
+                let (at, side) = (if j == 0 { m - 1 } else { (m - 1).saturating_sub(j).max(1) }, if j == 0 { 0.0 } else if j % 2 == 1 { 1.0 } else { -1.0 });
                 sprout(&mut rng, at, if j == 0 { 1.0 } else { 0.85 }, side, j == 0, &mut limbs);
             }
             for at in 1..m - 1 {
@@ -373,22 +354,16 @@ impl Tree {
                 for i in 1..l.pts.len() {
                     if l.w[i] >= twig_w * sp.leafy_w { continue; }
                     let (a, b) = (l.pts[i - 1], l.pts[i]);
-                    let sl = dist2(a, b);
-                    let mut t = acc;
+                    let (sl, mut t) = (dist2(a, b), acc);
                     while t < sl {
                         let f = t / sl.max(1e-6);
-                        let (x, y, zz) = (lerp(a.0, b.0, f), lerp(a.1, b.1, f), lerp(l.z[i - 1], l.z[i], f));
+                        let ((x, y), zz) = (lerp2(a, b, f), lerp(l.z[i - 1], l.z[i], f));
                         t += step * rng.range(0.7, 1.3);
                         let dead_keep = season.winter && rng.chance(sp.marcescent) && smoothstep(y1, y0, y) < 0.65;
-                        if season.winter && !dead_keep { continue; }
-                        if !season.winter && season.leaf < 1.0 && 0.5 + 0.4 * keep.get(x - x0, y - y0) + 0.3 * (rng.f() - 0.5) > season.leaf { continue; }
-                        let r = r0 * rng.range(0.7, 1.25) * if dead_keep { 0.6 } else { 1.0 };
-                        let (dx, dy) = ((b.0 - a.0) / sl.max(1e-6), (b.1 - a.1) / sl.max(1e-6));
-                        let off = rng.normal() * 0.4 * r;
-                        let (cx2, cy2) = (x - dy * off, y + dx * off + sp.hang * r * sp.squash);
-                        let along = dy.atan2(dx);
-                        let along = if along > PI / 2.0 { along - PI } else if along < -PI / 2.0 { along + PI } else { along };
-                        let tilt = if sp.squash < 1.0 { along * 0.4 } else { 0.0 } + rng.normal() * 0.15;
+                        if (season.winter && !dead_keep) || (!season.winter && season.leaf < 1.0 && 0.5 + 0.4 * keep.get(x - x0, y - y0) + 0.3 * (rng.f() - 0.5) > season.leaf) { continue; }
+                        let (r, (dx, dy), off) = (r0 * rng.range(0.7, 1.25) * if dead_keep { 0.6 } else { 1.0 }, ((b.0 - a.0) / sl.max(1e-6), (b.1 - a.1) / sl.max(1e-6)), rng.normal());
+                        let (cx2, cy2) = (x - dy * off * 0.4 * r, y + dx * off * 0.4 * r + sp.hang * r * sp.squash);
+                        let tilt = if sp.squash < 1.0 { wrap_half_pi(dy.atan2(dx)) * 0.4 } else { 0.0 } + rng.normal() * 0.15;
                         let outer = (edge_dist(&crown, cx2, cy2) / (0.25 * wc)).min(1.0);
                         let turn = if dead_keep { 1.0 } else { (season.turn * (0.55 + 0.45 * (1.0 - outer) + 0.35 * keep.get(y - y0, x - x0))).clamp(0.0, 1.0) };
                         clumps.push(Clump { at: (cx2, cy2), z: zz + rng.normal() * 0.3 * r, depth: (zz / zspan).clamp(-1.0, 1.0), r, squash: sp.squash * rng.range(0.85, 1.15), tilt, fill: (sp.fill * rng.range(0.85, 1.1) * if dead_keep { 0.6 } else { lerp(0.75, 1.0, season.leaf) }).min(1.0), lit: 0.0, shade: 0.0, turn, dead: dead_keep, limb: li });
@@ -401,11 +376,9 @@ impl Tree {
         let sun = unit3(sun);
         if !clumps.is_empty() {
             let rmean = clumps.iter().map(|c| c.r).sum::<f32>() / clumps.len() as f32;
-            let pos: Vec<V3> = clumps.iter().map(|c| [c.at.0, c.at.1, c.z]).collect();
-            let radii: Vec<f32> = clumps.iter().map(|c| c.r).collect();
-            let fills: Vec<f32> = clumps.iter().map(|c| c.fill).collect();
-            let res = light_clumps(&pos, &radii, &fills, sun, [cx, 0.5 * (y0 + y1), 0.0], [0.5 * wc, 0.5 * hc, zspan], &LightSpec { cell: rmean * 1.5, t_min: 0.6, perp2_k: 1.0, shade_k: 0.3, facing_pow: 1.2, outer_lo: 0.2, outer_hi: 0.9, outer_base: 0.45, shade_att: 0.75 });
-            for (c, (lit, shade)) in clumps.iter_mut().zip(res) { c.lit = lit; c.shade = shade; }
+            let gs: Vec<ClumpGeom> = clumps.iter().map(|c| ClumpGeom { at: c.at, z: c.z, r: c.r, squash: c.squash, tilt: c.tilt, fill: c.fill, lit: 0.0 }).collect();
+            let res = light_clumps(&gs, sun, [cx, 0.5 * (y0 + y1), 0.0], [0.5 * wc, 0.5 * hc, zspan], &LightSpec { cell: rmean * 1.5, t_min: 0.6, perp2_k: 1.0, shade_k: 0.3, facing_pow: 1.2, outer_lo: 0.2, outer_hi: 0.9, outer_base: 0.45, shade_att: 0.75 });
+            for (c, (lit, shade)) in clumps.iter_mut().zip(res) { (c.lit, c.shade) = (lit, shade); }
         }
         let grain = if clumps.is_empty() { r0.max(1.0) } else { clumps.iter().map(|c| c.r).sum::<f32>() / clumps.len() as f32 };
         let touch_w = (sp.touch * hc * season.size.sqrt() * sp.touch_w).max(0.35);
@@ -421,18 +394,15 @@ impl Tree {
             for _ in 0..n {
                 let (a, rr) = (rng.range(0.0, TAU), rng.f().powf(0.35));
                 let (u, v) = (a.cos() * rr, a.sin() * rr);
-                let (ox, oy) = (u * c.r, v * c.r * c.squash);
+                let (ox, oy, k) = (u * c.r, v * c.r * c.squash, (1.0 - sp.droop - sp.flat).max(0.0));
                 let p = (c.at.0 + ox * ct - oy * st, c.at.1 + ox * st + oy * ct);
-                let k = (1.0 - sp.droop - sp.flat).max(0.0);
                 let (mut dx, mut dy) = (u * k + rng.normal() * 0.45, v * k + sp.droop + rng.normal() * 0.3 * (1.0 - sp.flat));
                 if sp.flat > 0.0 { dx += sp.flat * if u >= 0.0 { 1.0 } else { -1.0 }; dy *= 1.0 - 0.6 * sp.flat; }
                 let dl = (dx * dx + dy * dy).sqrt().max(1e-6);
-                (dx, dy) = (dx / dl, dy / dl);
-                let l = tl * rng.range(0.7, 1.3);
+                let ((dx, dy), l) = ((dx / dl, dy / dl), tl * rng.range(0.7, 1.3));
                 let p1 = (p.0 + dx * l * 0.6, p.1 + dy * l * 0.6);
                 let (hs, hc) = (sp.hook * rng.range(0.4, 1.2) * if rng.chance(0.5) { 1.0 } else { -1.0 }).sin_cos();
-                let p2 = (p1.0 + (dx * hc - dy * hs) * l * 0.4, p1.1 + (dx * hs + dy * hc) * l * 0.4);
-                let w3 = (1.0 - u * u - v * v).max(0.0).sqrt();
+                let (p2, w3) = ((p1.0 + (dx * hc - dy * hs) * l * 0.4, p1.1 + (dx * hs + dy * hc) * l * 0.4), (1.0 - u * u - v * v).max(0.0).sqrt());
                 let lit = (c.lit * (0.8 + 0.3 * (u * s[0] + v * s[1] + w3 * s[2]).clamp(-1.0, 1.0)) + rng.normal() * 0.06).clamp(0.0, 1.0);
                 out.push(Touch { pts: [p, p1, p2], w: self.touch_w, lit, z: c.z + w3 * c.r * 0.5, turn: c.turn, dead: c.dead, clump: ci });
             }
@@ -445,12 +415,7 @@ impl Tree {
     fn style(&self) -> ClumpStyle { ClumpStyle { ragged: self.ragged, lobe_amp: 0.35, lo: 0.55, hi: 1.05, box_pad: 1.4, leaf_period: self.grain * 0.4, mask_lo: 0.42, mask_hi: 0.58, local_base: 0.8, local_amp: 0.3, rotated_uv: true, seed: self.seed } }
     pub fn leaves_where(&self, f: Frame, pick: impl Fn(&Clump) -> bool) -> Mask { raster_clumps_mask(f, &self.geoms(), &self.style(), |k| pick(&self.clumps[k])) }
     pub fn leaves(&self, f: Frame) -> Mask { self.leaves_where(f, |_| true) }
-    pub fn light(&self, f: Frame) -> Mask {
-        let (g, st) = (self.geoms(), self.style());
-        let order: Vec<usize> = (0..g.len()).collect();
-        let mask = raster_clumps_mask(f, &g, &st, |_| true);
-        raster_clumps_light(f, &g, &order, self.sun, &st, &mask)
-    }
+    pub fn light(&self, f: Frame) -> Mask { raster_clumps_lit(f, &self.geoms(), false, self.sun, &self.style()) }
     pub fn wood(&self, f: Frame, lo: f32, hi: f32) -> Mask {
         let mut shape = Shape::new();
         for l in &self.limbs {
@@ -465,16 +430,12 @@ impl Tree {
         }
         Mask::from_shape(f, shape)
     }
-    pub fn trunk(&self, f: Frame) -> Mask {
-        Mask::from_shape(f, self.limbs.iter().filter(|l| l.order == 0 && l.pts.len() >= 2).fold(Shape::new(), |s, l| s.ribbon(&l.pts, &l.w)))
-    }
+    pub fn trunk(&self, f: Frame) -> Mask { Mask::from_shape(f, self.limbs.iter().filter(|l| l.order == 0 && l.pts.len() >= 2).fold(Shape::new(), |s, l| s.ribbon(&l.pts, &l.w))) }
     pub fn mask(&self, f: Frame) -> Mask { self.leaves(f).union(&self.wood(f, 0.0, f32::MAX)) }
     pub fn crown_mask(&self, f: Frame) -> Mask { Mask::from_shape(f, Shape::new().poly(&self.crown)) }
     pub fn bounds(&self) -> (f32, f32, f32, f32) {
-        let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        for l in &self.limbs { for p in &l.pts { b = (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)); } }
-        for c in &self.clumps { let r = c.r * 1.3; b = (b.0.min(c.at.0 - r), b.1.min(c.at.1 - r), b.2.max(c.at.0 + r), b.3.max(c.at.1 + r)); }
-        b
+        let b = self.limbs.iter().flat_map(|l| l.pts.iter()).fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, &p| expand_bounds(b, p, 0.0, 0.0));
+        self.clumps.iter().fold(b, |b, c| expand_bounds(b, c.at, c.r * 1.3, c.r * 1.3))
     }
 }
 
@@ -486,8 +447,7 @@ impl Default for GroupSpec { fn default() -> Self { GroupSpec { extra: 3, horizo
 
 impl Group {
     pub fn grow(crowns: &[Vec<P>], trunks: &[Option<Vec<P>>], species: &[Species], season: &Season, foot: Option<f32>, spec: &GroupSpec, seed: u64) -> Group {
-        let mut rng = Rng::new(seed ^ 0x9e0_f1e1d);
-        let (mut trees, mut feet) = (Vec::new(), Vec::new());
+        let (mut rng, mut trees, mut feet) = (Rng::new(seed ^ 0x9e0_f1e1d), Vec::new(), Vec::new());
         for (i, c) in crowns.iter().enumerate() {
             let (sp, (_, y0, _, y1)) = (&species[i % species.len()], bounds_of(c));
             let cx = c.iter().map(|p| p.0).sum::<f32>() / c.len() as f32;
@@ -497,8 +457,7 @@ impl Group {
             trees.push((1.0, t, 1.0, 0.0));
         }
         let (fy, mean_h) = (feet.iter().map(|f| f.0.1).sum::<f32>() / feet.len().max(1) as f32, feet.iter().map(|f| f.1).sum::<f32>() / feet.len().max(1) as f32);
-        let horizon = spec.horizon.unwrap_or(fy - 0.6 * mean_h);
-        let (xs0, xs1) = feet.iter().fold((f32::MAX, f32::MIN), |b, f| (b.0.min(f.0.0), b.1.max(f.0.0)));
+        let (horizon, (xs0, xs1)) = (spec.horizon.unwrap_or(fy - 0.6 * mean_h), feet.iter().fold((f32::MAX, f32::MIN), |b, f| (b.0.min(f.0.0), b.1.max(f.0.0))));
         let spanx = (xs1 - xs0).max(mean_h);
         for k in 0..spec.extra {
             let (ft, _, c, sp) = &feet[(rng.f() * feet.len() as f32) as usize % feet.len()];

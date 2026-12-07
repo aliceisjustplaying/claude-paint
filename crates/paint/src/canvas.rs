@@ -26,15 +26,7 @@ pub(crate) fn formed_film(um: f32) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "replay-effects", derive(serde::Serialize, serde::Deserialize))]
-pub struct Frame {
-    pub w: usize,
-    pub h: usize,
-    pub scale: f32,
-    pub x0: usize,
-    pub y0: usize,
-    pub full_w: usize,
-    pub full_h: usize,
-}
+pub struct Frame { pub w: usize, pub h: usize, pub scale: f32, pub x0: usize, pub y0: usize, pub full_w: usize, pub full_h: usize }
 
 impl Frame {
     pub const WIDTH_UNITS: f32 = 1000.0;
@@ -80,6 +72,44 @@ pub struct Crop { pub units: [f32; 4], pub margin: f32 }
 static CROP: std::sync::Mutex<Option<Crop>> = std::sync::Mutex::new(None);
 pub fn set_crop(crop: Option<Crop>) { *CROP.lock().unwrap() = crop; }
 
+/// Per-canvas engine switch bits (stored at bits 33..=42 of the checkpoint engine word).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EngineFlags(pub(crate) u32);
+
+impl EngineFlags {
+    pub(crate) const QUARTER_TILES: u32 = 1 << 1;
+    pub(crate) const ADAPTIVE_SWEEP: u32 = 1 << 2;
+    pub(crate) const KNIFE_SKIM: u32 = 1 << 3;
+    pub(crate) const GLAZE_FILM: u32 = 1 << 4;
+    pub(crate) const BLEND_FEATHER: u32 = 1 << 5;
+    pub(crate) const BRUSH_SKIM: u32 = 1 << 6;
+    pub(crate) const RAG_LIFT: u32 = 1 << 7;
+    pub(crate) const LIQUID_FILM_LEVELS: u32 = 1 << 8;
+    pub(crate) const SEALED_DRAWING_GUIDE: u32 = 1 << 9;
+    pub(crate) const DRAWING_OPTICS: u32 = 1 << 10;
+    pub(crate) const ALL: u32 = Self::QUARTER_TILES | Self::ADAPTIVE_SWEEP | Self::KNIFE_SKIM
+        | Self::GLAZE_FILM | Self::BLEND_FEATHER | Self::BRUSH_SKIM | Self::RAG_LIFT
+        | Self::LIQUID_FILM_LEVELS | Self::SEALED_DRAWING_GUIDE | Self::DRAWING_OPTICS;
+
+    #[inline] pub(crate) fn has(self, bit: u32) -> bool { self.0 & bit != 0 }
+    #[inline] pub(crate) fn set(&mut self, bit: u32, on: bool) { if on { self.0 |= bit; } else { self.0 &= !bit; } }
+    #[inline] pub(crate) fn allowed_for(v: u32) -> u32 {
+        let mut mask = Self::SEALED_DRAWING_GUIDE | Self::DRAWING_OPTICS;
+        if v == 5 { mask |= Self::QUARTER_TILES | Self::ADAPTIVE_SWEEP; }
+        if v >= 4 { mask |= Self::LIQUID_FILM_LEVELS; }
+        if crate::engine7::active(v) { mask |= Self::GLAZE_FILM | Self::RAG_LIFT; }
+        if is_skim_engine(v) { mask |= Self::KNIFE_SKIM | Self::BLEND_FEATHER | Self::BRUSH_SKIM; }
+        mask
+    }
+}
+
+/// Active contact-level cache: whole-canvas for engines < 7, block-cached for engine 7+.
+#[derive(Clone)]
+pub(crate) enum ContactLevel {
+    Whole(u64, Vec<f32>),
+    Block(crate::engine7::contact_cache::ContactCache),
+}
+
 #[derive(Clone)]
 pub struct Canvas {
     pub(crate) f: Frame,
@@ -98,39 +128,28 @@ pub struct Canvas {
     pub(crate) mm_per_unit: f32,
     pub(crate) wet: crate::wet::Wet,
     pub(crate) surf_gen: u64,
-    pub(crate) base: Option<(u64, Vec<f32>)>,
-    pub(crate) e7_contact: crate::engine7::contact_cache::ContactCache,
+    pub(crate) base: Option<ContactLevel>,
     pub(crate) drawing: Option<Box<crate::graphite::Drawing>>,
     pub(crate) tally: crate::tally::Tally,
     pub(crate) hand_slice: Option<f32>,
     pub(crate) engine: u32,
     pub(crate) material: u32,
     pub(crate) skin: crate::skin::Film,
-    pub(crate) quarter_tiles: bool,
-    pub(crate) adaptive_sweep: bool,
-    pub(crate) liquid_film_levels: bool,
-    pub(crate) sealed_drawing_guide: bool,
-    pub(crate) drawing_optics: bool,
-    pub(crate) glaze_film: bool,
+    pub(crate) flags: EngineFlags,
     pub(crate) film_pass: Option<(f32, u32)>,
-    pub(crate) rag_lift: bool,
-    pub(crate) knife_skim: bool,
-    pub(crate) blend_feather: bool,
-    pub(crate) brush_skim: bool,
     pub(crate) receptive: Option<Vec<f32>>,
     pub(crate) soak: Option<Box<crate::soak::Soak>>,
     pub(crate) drain: bool,
     pub(crate) sheet: Option<crate::sheet::Sheet>,
 }
 
-macro_rules! canvas_switches {
-    ($($field:ident, $setter:ident => |$v:ident| $guard:expr;)*) => {$(
+macro_rules! canvas_flag_switches {
+    ($($getter:ident, $setter:ident => $bit:ident;)*) => {$(
         pub fn $setter(mut self, enabled: bool) -> Self {
-            let $v = self.engine;
-            self.$field = enabled && ($guard);
+            self.flags.set(EngineFlags::$bit, enabled && (EngineFlags::allowed_for(self.engine) & EngineFlags::$bit != 0));
             self
         }
-        pub fn $field(&self) -> bool { self.$field }
+        pub fn $getter(&self) -> bool { self.flags.has(EngineFlags::$bit) }
     )*};
 }
 
@@ -161,67 +180,57 @@ impl Canvas {
             f, keep, px: vec![ground; n], backing: Vec::new(), height: vec![0.0; n], film: vec![0.0; n],
             gloss: vec![OIL_GROUND_GLOSS; n], absorb: vec![0.0; n], absorb_any: false, ground_um: 0.0,
             linen: None, paper: None, micro: Vec::new(), mm_per_unit: 0.7, wet: crate::wet::Wet::new(n),
-            surf_gen: 0, base: None, e7_contact: Default::default(), drawing: None, tally: Default::default(),
-            hand_slice: None, engine: crate::ENGINE, material: 0, skin: Default::default(),
-            quarter_tiles: false, adaptive_sweep: false, liquid_film_levels: false, sealed_drawing_guide: false,
-            drawing_optics: false, glaze_film: false, film_pass: None, rag_lift: false, knife_skim: false,
-            blend_feather: false, brush_skim: false, receptive: None, soak: None, drain: false, sheet: None,
+            surf_gen: 0, base: None, drawing: None, tally: Default::default(), hand_slice: None,
+            engine: crate::ENGINE, material: 0, skin: Default::default(), flags: EngineFlags::default(),
+            film_pass: None, receptive: None, soak: None, drain: false, sheet: None,
         }
     }
 
     pub fn with_engine(mut self, v: u32) -> Self {
         self.engine = v;
-        self.quarter_tiles &= v == 5;
-        self.adaptive_sweep &= v == 5;
-        self.liquid_film_levels &= v >= 4;
-        self.glaze_film &= crate::engine7::active(v);
-        self.rag_lift &= crate::engine7::active(v);
-        self.knife_skim &= is_skim_engine(v);
-        self.blend_feather &= is_skim_engine(v);
-        self.brush_skim &= is_skim_engine(v);
+        self.flags.0 &= EngineFlags::allowed_for(v);
         if v < crate::PIGMENT_MIXER { self.material = 0; }
+        match (&self.base, crate::engine7::active(v)) {
+            (Some(ContactLevel::Whole(..)), true) | (Some(ContactLevel::Block(..)), false) => self.base = None,
+            _ => {}
+        }
         self
     }
     pub fn engine(&self) -> u32 { self.engine }
 
-    canvas_switches! {
-        drain, with_drain => |_v| true;
-        quarter_tiles, with_quarter_tiles => |v| v == 5;
-        adaptive_sweep, with_adaptive_sweep => |v| v == 5;
-        glaze_film, with_glaze_film => |v| crate::engine7::active(v);
-        liquid_film_levels, with_liquid_film_levels => |v| v >= 4;
-        sealed_drawing_guide, with_sealed_drawing_guide => |_v| true;
-        rag_lift, with_rag_lift => |v| crate::engine7::active(v);
-        knife_skim, with_knife_skim => |v| is_skim_engine(v);
-        blend_feather, with_blend_feather => |v| is_skim_engine(v);
-        brush_skim, with_brush_skim => |v| is_skim_engine(v);
+    pub fn with_drain(mut self, enabled: bool) -> Self { self.drain = enabled; self }
+    pub fn drain(&self) -> bool { self.drain }
+
+    canvas_flag_switches! {
+        quarter_tiles, with_quarter_tiles => QUARTER_TILES;
+        adaptive_sweep, with_adaptive_sweep => ADAPTIVE_SWEEP;
+        glaze_film, with_glaze_film => GLAZE_FILM;
+        liquid_film_levels, with_liquid_film_levels => LIQUID_FILM_LEVELS;
+        sealed_drawing_guide, with_sealed_drawing_guide => SEALED_DRAWING_GUIDE;
+        rag_lift, with_rag_lift => RAG_LIFT;
+        knife_skim, with_knife_skim => KNIFE_SKIM;
+        blend_feather, with_blend_feather => BLEND_FEATHER;
+        brush_skim, with_brush_skim => BRUSH_SKIM;
     }
 
     pub(crate) fn with_palette_switches(self, p: &crate::Palette) -> Self {
-        self.with_quarter_tiles(p.quarter_tiles)
-            .with_glaze_film(p.glaze_film)
-            .with_liquid_film_levels(p.liquid_film_levels)
-            .with_sealed_drawing_guide(p.sealed_drawing_guide)
-            .with_drawing_optics(p.drawing_optics)
-            .with_rag_lift(p.rag_lift)
-            .with_knife_skim(p.knife_skim)
-            .with_blend_feather(p.blend_feather)
-            .with_brush_skim(p.brush_skim)
-            .with_material(p.material)
+        self.with_quarter_tiles(p.quarter_tiles).with_glaze_film(p.glaze_film)
+            .with_liquid_film_levels(p.liquid_film_levels).with_sealed_drawing_guide(p.sealed_drawing_guide)
+            .with_drawing_optics(p.drawing_optics).with_rag_lift(p.rag_lift).with_knife_skim(p.knife_skim)
+            .with_blend_feather(p.blend_feather).with_brush_skim(p.brush_skim).with_material(p.material)
     }
 
     pub(crate) fn work_tile_mode(&self) -> Option<String> {
-        if self.engine != 5 { return None; }
-        std::env::var("PAINT_SMALL_TILES").ok().or_else(|| self.quarter_tiles.then(|| "quarter".to_string()))
+        (self.engine == 5).then(|| std::env::var("PAINT_SMALL_TILES").ok().or_else(|| self.quarter_tiles().then(|| "quarter".to_string()))).flatten()
     }
-    pub(crate) fn spectral_films(&self) -> bool { self.engine >= crate::PIGMENT_MIXER && self.glaze_film }
+    pub(crate) fn spectral_films(&self) -> bool { self.engine >= crate::PIGMENT_MIXER && self.glaze_film() }
 
     pub fn with_drawing_optics(mut self, enabled: bool) -> Self {
-        assert!(self.drawing.is_none() || self.drawing_optics == enabled, "drawing optics must be selected before drawing");
-        self.drawing_optics = enabled;
+        assert!(self.drawing.is_none() || self.drawing_optics() == enabled, "drawing optics must be selected before drawing");
+        self.flags.set(EngineFlags::DRAWING_OPTICS, enabled);
         self
     }
-    pub fn drawing_optics(&self) -> bool { self.drawing_optics }
+    pub fn drawing_optics(&self) -> bool { self.flags.has(EngineFlags::DRAWING_OPTICS) }
 
     pub fn with_size_mm(mut self, width_mm: f32) -> Self {
         self.mm_per_unit = width_mm / Frame::WIDTH_UNITS;

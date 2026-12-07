@@ -17,34 +17,16 @@ pub enum Apply { Knife { texture: f32 }, Roller, Brush }
 
 #[derive(Clone, Debug)]
 pub struct Ground {
-    pub color: Rgb,
-    pub hiding: f32,
-    pub paint: Option<crate::Paint>,
-    pub um: f32,
-    pub stiff: f32,
-    pub apply: Apply,
-    pub absorbent: f32,
+    pub color: Rgb, pub hiding: f32, pub paint: Option<crate::Paint>,
+    pub um: f32, pub stiff: f32, pub apply: Apply, pub absorbent: f32,
 }
 
 #[derive(Clone, Debug)]
 pub struct Style {
-    pub name: &'static str,
-    pub width_mm: f32,
-    pub linen: Linen,
-    pub raw: Rgb,
-    pub ground: Vec<Ground>,
-    pub broad: Tool,
-    pub body: Tool,
-    pub detail: Tool,
-    pub line: Tool,
-    pub blender: Option<Tool>,
-    pub blend_passes: usize,
-    pub blend_pressure: f32,
-    pub palette: Palette,
-    pub body_medium: f32,
-    pub thin_medium: f32,
-    pub mix_jitter: f32,
-    pub relief: (f32, f32),
+    pub name: &'static str, pub width_mm: f32, pub linen: Linen, pub raw: Rgb, pub ground: Vec<Ground>,
+    pub broad: Tool, pub body: Tool, pub detail: Tool, pub line: Tool, pub blender: Option<Tool>,
+    pub blend_passes: usize, pub blend_pressure: f32, pub palette: Palette,
+    pub body_medium: f32, pub thin_medium: f32, pub mix_jitter: f32, pub relief: (f32, f32),
 }
 
 impl Style {
@@ -54,14 +36,15 @@ impl Style {
     pub fn oil() -> Self { Style::oil_with(Palette::cobalt_box()) }
 
     pub fn oil_with(palette: Palette) -> Self {
+        let g = |c, um, stiff, apply| Ground { paint: None, color: hex(c), hiding: 0.8, um, stiff, apply, absorbent: 0.0 };
         Style {
             name: "oil", width_mm: 440.0,
             linen: Linen { warp_per_cm: 15.0, weft_per_cm: 13.0, ..Linen::fine(1) },
             raw: hex("#a8966f"),
             ground: vec![
-                Ground { paint: None, color: hex("#9a5a36"), hiding: 0.8, um: 110.0, stiff: 0.25, apply: Apply::Knife { texture: 0.35 }, absorbent: 0.0 },
-                Ground { paint: None, color: hex("#b08457"), hiding: 0.8, um: 70.0, stiff: 0.3, apply: Apply::Knife { texture: 0.3 }, absorbent: 0.0 },
-                Ground { paint: None, color: hex("#a9785a"), hiding: 0.8, um: 60.0, stiff: 0.35, apply: Apply::Brush, absorbent: 0.0 },
+                g("#9a5a36", 110.0, 0.25, Apply::Knife { texture: 0.35 }),
+                g("#b08457", 70.0, 0.3, Apply::Knife { texture: 0.3 }),
+                g("#a9785a", 60.0, 0.35, Apply::Brush),
             ],
             broad: Tool { lay: 0.55, push: 0.03, ragged: 0.4, ..Tool::filbert(22.0) },
             body: Tool { lay: 0.7, push: 0.06, ..Tool::filbert(9.0) },
@@ -80,6 +63,7 @@ impl Style {
         let c = c.with_engine(self.palette.engine).with_adaptive_sweep(self.palette.adaptive_sweep).with_size_mm(self.width_mm).with_linen(Linen { seed, ..self.linen });
         let cache = cache.filter(|_| self.ground.iter().any(|g| g.um > 0.0 && matches!(g.apply, Apply::Brush))).map(|(dir, build)| {
             let mut key = Sha256::new();
+            let hf = |key: &mut Sha256, fs: &[f32]| for &f in fs { key.update(f.to_bits().to_le_bytes()); };
             key.update(b"prepared ground 1\0");
             key.update(build.as_bytes());
             key.update(self.palette.name.as_bytes());
@@ -87,18 +71,17 @@ impl Style {
             key.update(seed.to_le_bytes());
             key.update(c.engine.to_le_bytes());
             key.update(c.engine.min(3).to_le_bytes());
-            if c.adaptive_sweep { key.update(b"adaptive-sweep"); }
-            for f in [c.f.scale, c.mm_per_unit, self.raw[0], self.raw[1], self.raw[2], self.linen.warp_per_cm, self.linen.weft_per_cm, self.linen.crown_um, self.linen.slubs] { key.update(f.to_bits().to_le_bytes()); }
+            if c.adaptive_sweep() { key.update(b"adaptive-sweep"); }
+            hf(&mut key, &[c.f.scale, c.mm_per_unit, self.raw[0], self.raw[1], self.raw[2], self.linen.warp_per_cm, self.linen.weft_per_cm, self.linen.crown_um, self.linen.slubs]);
             key.update((self.ground.len() as u64).to_le_bytes());
             for g in &self.ground {
-                for f in [g.color[0], g.color[1], g.color[2], g.hiding, g.um, g.stiff, g.absorbent] { key.update(f.to_bits().to_le_bytes()); }
+                hf(&mut key, &[g.color[0], g.color[1], g.color[2], g.hiding, g.um, g.stiff, g.absorbent]);
                 if c.engine >= crate::PIGMENT_MIXER {
                     key.update([g.paint.is_some() as u8]);
                     if let Some(paint) = &g.paint {
                         key.update([paint.spectral_films as u8]);
-                        key.update(paint.scatter.to_bits().to_le_bytes());
-                        key.update(paint.stiff.to_bits().to_le_bytes());
-                        for f in paint.latent().color { key.update(f.to_bits().to_le_bytes()); }
+                        hf(&mut key, &[paint.scatter, paint.stiff]);
+                        hf(&mut key, &paint.latent().color);
                     }
                 }
                 let (kind, texture) = match g.apply { Apply::Knife { texture } => (0u8, texture), Apply::Roller => (1, 0.0), Apply::Brush => (2, 0.0) };
@@ -147,8 +130,8 @@ impl Style {
     }
 
     fn ground_on(&self, mut c: Canvas, seed: u64) -> Canvas {
-        let engine = c.engine;
-        c.engine = if engine >= crate::PIGMENT_MIXER { engine } else { engine.min(3) };
+        let (engine, active) = (c.engine, if c.engine >= crate::PIGMENT_MIXER { c.engine } else { c.engine.min(3) });
+        c.engine = active;
         for (k, g) in self.ground.iter().enumerate() {
             if g.um <= 0.0 { continue; }
             let s = seed * 31 + k as u64;
@@ -164,7 +147,7 @@ impl Style {
                     let before = g.paint.as_ref().filter(|p| engine >= crate::PIGMENT_MIXER && p.spectral_films).map(|_| (c.px.clone(), c.film.clone()));
                     c.engine = engine.min(3);
                     brush_ground(&mut c, g, s);
-                    c.engine = if engine >= crate::PIGMENT_MIXER { engine } else { engine.min(3) };
+                    c.engine = active;
                     if let Some((px, film)) = before {
                         let paint = g.paint.as_ref().unwrap();
                         c.px.par_iter_mut().zip(&c.film).zip(px).zip(film).for_each(|(((p, &f), under), f0)| *p = paint.over(under, f - f0));
@@ -201,9 +184,7 @@ impl Style {
 }
 
 fn brush_ground(c: &mut Canvas, g: &Ground, s: u64) {
-    let all = Mask::from_fn(c.frame(), |_, _| 1.0);
-    let hog = Tool { lay: 1.2, ragged: 0.2, ..Tool::hog_flat(40.0) };
-    let col = g.color;
+    let (all, hog, col) = (Mask::from_fn(c.frame(), |_, _| 1.0), Tool { lay: 1.2, ragged: 0.2, ..Tool::hog_flat(40.0) }, g.color);
     let turn = move |x: f32, y: f32| 1.4 * (crate::surface::vnoise(x / 90.0, y / 90.0, s ^ 0x9e37) - 0.5);
     let spread = Handling::new(Tool { push: 0.15, ..hog.clone() }).color(move |_, _| col).paint(g.hiding, g.stiff).angle(turn).angle_jitter(0.15).cross(0.5).curve(0.04, 0.3).drift(0.25, 300.0).tail(0.1).broken(0.1).swell(0.12).length(100.0, 250.0).coverage(3.5).fill(true).pressure(0.8, 0.95).dips(1, (g.um / BRUSHED_UM_AT_FULL).powf(1.0 / BRUSHED_EXP).min(1.0), 0.3).jitter(0.004, 0.002).shake(0.15);
     c.work(&all, &spread, s);

@@ -6,12 +6,14 @@ use bincode::Options;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::error::Error;
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const MAGIC: &[u8; 8] = b"EASLRP04";
+type AnyResult<T> = Result<T, Box<dyn Error>>;
 
 #[derive(Serialize, Deserialize)]
 struct State {
@@ -40,9 +42,8 @@ impl State {
         for (b, v) in brushes.iter().zip(self.brushes) { *b.borrow_mut() = v.with_engine(s.tubes.engine); }
         for (b, v) in knives.iter().zip(self.knives) { *b.borrow_mut() = v; }
         for (b, v) in rags.iter().zip(self.rags) { *b.borrow_mut() = v; }
-        s.seed = self.seed; s.calls = self.calls; s.chunk = self.chunk;
-        s.clock = self.clock; s.clock0 = self.clock0; s.rng = paint::Rng::from_state(self.rng);
-        s.hand = self.hand; s.board = self.board; s.out = self.out;
+        (s.seed, s.calls, s.chunk, s.clock, s.clock0) = (self.seed, self.calls, self.chunk, self.clock, self.clock0);
+        (s.rng, s.hand, s.board, s.out) = (paint::Rng::from_state(self.rng), self.hand, self.board, self.out);
         Ok(())
     }
 }
@@ -58,34 +59,37 @@ struct Events { file: Option<RefCell<std::fs::File>>, len: usize, end: u64, curs
 
 impl Events {
     fn len(&self) -> usize { self.len }
-    fn push(&mut self, bytes: Vec<u8>) -> Result<(), String> {
-        if self.file.is_none() { self.file = Some(RefCell::new(tempfile::tempfile().map_err(|e| e.to_string())?)); }
-        let file = self.file.as_mut().unwrap().get_mut();
-        file.seek(SeekFrom::Start(self.end)).map_err(|e| e.to_string())?;
-        file.write_all(&(bytes.len() as u64).to_le_bytes()).and_then(|_| file.write_all(&bytes)).map_err(|e| e.to_string())?;
-        self.end = file.stream_position().map_err(|e| e.to_string())?;
+    fn push(&mut self, bytes: Vec<u8>) -> io::Result<()> {
+        let file = match &mut self.file {
+            Some(f) => f.get_mut(),
+            None => self.file.insert(RefCell::new(tempfile::tempfile()?)).get_mut(),
+        };
+        file.seek(SeekFrom::Start(self.end))?;
+        file.write_all(&(bytes.len() as u64).to_le_bytes())?;
+        file.write_all(&bytes)?;
+        self.end = file.stream_position()?;
         self.len += 1;
         Ok(())
     }
-    fn next(&mut self) -> Result<Option<Vec<u8>>, String> {
+    fn next(&mut self) -> io::Result<Option<Vec<u8>>> {
         if self.cursor == self.end { return Ok(None); }
         let file = self.file.as_mut().unwrap().get_mut();
-        file.seek(SeekFrom::Start(self.cursor)).map_err(|e| e.to_string())?;
+        file.seek(SeekFrom::Start(self.cursor))?;
         let bytes = Self::read(file)?;
-        self.cursor = file.stream_position().map_err(|e| e.to_string())?;
+        self.cursor = file.stream_position()?;
         Ok(Some(bytes))
     }
-    fn read(file: &mut impl Read) -> Result<Vec<u8>, String> {
+    fn read(file: &mut impl Read) -> io::Result<Vec<u8>> {
         let mut len = [0; 8];
-        file.read_exact(&mut len).map_err(|e| e.to_string())?;
+        file.read_exact(&mut len)?;
         let len = u64::from_le_bytes(len);
-        if len > 4 << 30 { return Err("replay checkpoint: oversized effect event".into()); }
+        if len > 4 << 30 { return Err(io::Error::new(io::ErrorKind::InvalidData, "replay checkpoint: oversized effect event")); }
         let mut bytes = vec![0; len as usize];
-        file.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        file.read_exact(&mut bytes)?;
         Ok(bytes)
     }
-    fn truncate(&mut self, len: usize, end: u64, cursor: u64) -> Result<(), String> {
-        if let Some(file) = &self.file { file.borrow_mut().set_len(end).map_err(|e| e.to_string())?; }
+    fn truncate(&mut self, len: usize, end: u64, cursor: u64) -> io::Result<()> {
+        if let Some(file) = &self.file { file.borrow_mut().set_len(end)?; }
         (self.len, self.end, self.cursor) = (len, end, cursor);
         Ok(())
     }
@@ -127,10 +131,7 @@ enum TraceMode { #[default] Disabled, Recording, Playback, Nested }
 
 #[derive(Default)]
 struct Trace {
-    mode: TraceMode,
-    events: Events,
-    at: usize,
-    failure: Option<String>,
+    mode: TraceMode, events: Events, at: usize, failure: Option<String>,
     brushes: Vec<Rc<RefCell<paint::Held>>>,
     knives: Vec<Rc<RefCell<paint::Knife>>>,
     rags: Vec<Rc<RefCell<paint::rag::Rag>>>,
@@ -161,7 +162,7 @@ pub fn hold_tools(st: &S) {
         let mut t = t.borrow_mut();
         if t.mode == TraceMode::Disabled { return; }
         let mut s = st.borrow_mut();
-        t.brushes = s.live_brushes(); t.knives = s.live_knives(); t.rags = s.live_rags();
+        (t.brushes, t.knives, t.rags) = (s.live_brushes(), s.live_knives(), s.live_rags());
     });
 }
 
@@ -173,9 +174,8 @@ pub fn mark() -> Mark {
 pub fn rollback(mark: Mark) {
     TRACE.with(|t| {
         let mut t = t.borrow_mut();
-        let failure = t.events.truncate(mark.events, mark.end, mark.cursor).err();
-        t.at = mark.at;
-        t.failure = failure.or(mark.failure);
+        let failure = t.events.truncate(mark.events, mark.end, mark.cursor).err().map(|e| e.to_string());
+        (t.at, t.failure) = (mark.at, failure.or(mark.failure));
     });
 }
 
@@ -188,16 +188,16 @@ fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, tag: &str, f: impl Fn
     check()?;
     let before = st.map(|s| encode(&State::capture(s)).map(|b| Sha256::digest(b).into())).transpose().map_err(failed)?;
     if mode == TraceMode::Playback {
-        let event = TRACE.with(|t| -> Result<Event, String> {
+        let (event, at) = TRACE.with(|t| -> Result<(Event, usize), String> {
             let mut t = t.borrow_mut();
-            let bytes = t.events.next()?.ok_or_else(|| "replay checkpoint: exhausted effect trace".to_string())?;
+            let bytes = t.events.next().map_err(|e| e.to_string())?.ok_or("replay checkpoint: exhausted effect trace")?;
             let raw = zstd::stream::decode_all(bytes.as_slice()).map_err(|e| format!("replay checkpoint trace: {e}"))?;
             let event: Event = decode(&raw)?;
             t.at += 1;
-            Ok(event)
+            Ok((event, t.at))
         }).map_err(failed)?;
         if event.tag != tag || event.result_type != std::any::type_name::<R>() || event.before != before {
-            return Err(failed(format!("replay checkpoint: effect {} ({tag}) differs; refusing reconstruction", TRACE.with(|t| t.borrow().at))));
+            return Err(failed(format!("replay checkpoint: effect {at} ({tag}) differs; refusing reconstruction")));
         }
         if let (Some(s), Some(state)) = (st, event.state) { state.apply(s).map_err(failed)?; }
         return match event.outcome {
@@ -208,9 +208,7 @@ fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, tag: &str, f: impl Fn
     struct Restore(TraceMode);
     impl Drop for Restore { fn drop(&mut self) { TRACE.with(|t| t.borrow_mut().mode = self.0); } }
     TRACE.with(|t| t.borrow_mut().mode = TraceMode::Nested);
-    let _guard = Restore(mode);
-    let value = f();
-    drop(_guard);
+    let value = { let _guard = Restore(mode); f() };
     let outcome = match &value {
         Ok(v) => Outcome::Value(encode(v).map_err(failed)?),
         Err(mlua::Error::RuntimeError(m)) => Outcome::RuntimeError(m.clone()),
@@ -218,7 +216,7 @@ fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, tag: &str, f: impl Fn
     };
     let event = Event { tag: tag.into(), result_type: std::any::type_name::<R>().into(), before, state: st.map(State::capture), outcome };
     let bytes = zstd::stream::encode_all(encode(&event).map_err(failed)?.as_slice(), 1).map_err(|e| failed(e.to_string()))?;
-    TRACE.with(|t| t.borrow_mut().events.push(bytes)).map_err(failed)?;
+    TRACE.with(|t| t.borrow_mut().events.push(bytes)).map_err(|e| failed(e.to_string()))?;
     value
 }
 
@@ -234,53 +232,33 @@ impl Identity {
     fn new(source: &str, width: usize) -> Result<Self, String> {
         use std::os::unix::ffi::OsStrExt;
         let hex = crate::save::executable_sha256()?;
-        let mut build = [0u8; 32];
-        for (i, b) in build.iter_mut().enumerate() { *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap(); }
-        let mut env: Vec<_> = std::env::vars_os()
+        let build = std::array::from_fn(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap());
+        let mut environment: Vec<_> = std::env::vars_os()
             .filter(|(k, _)| k.as_bytes().starts_with(b"PAINT_") || matches!(k.as_bytes(), b"EASEL_BOX" | b"EASEL_WIDTH"))
             .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())).collect();
-        env.sort();
-        Ok(Self { build, source: Sha256::digest(source.as_bytes()).into(), width, environment: env })
+        environment.sort();
+        Ok(Self { build, source: Sha256::digest(source.as_bytes()).into(), width, environment })
     }
 }
 
 #[derive(Serialize, Deserialize)]
 struct Saved { identity: Identity, done: usize, events: Events, state: State, digests: Option<Vec<String>> }
 
-pub(crate) fn atomic(path: &Path, f: impl FnOnce(&mut std::fs::File) -> Result<(), String>) -> Result<(), String> {
+fn atomic(path: &Path, f: impl FnOnce(&mut std::fs::File) -> Result<(), String>) -> Result<(), String> {
+    crate::save::atomic_write(path, f)?;
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let mut opened = None;
-    for serial in 0..128 {
-        let mut part = path.as_os_str().to_os_string();
-        part.push(format!(".{}-{serial}.part", std::process::id()));
-        let part = PathBuf::from(part);
-        match std::fs::OpenOptions::new().create_new(true).write(true).read(true).open(&part) {
-            Ok(file) => { opened = Some((part, file)); break; }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("{}: {e}", part.display())),
-        }
-    }
-    let (part, mut file) = opened.ok_or_else(|| format!("{}: no exclusive temporary filename available", path.display()))?;
-    let result = (|| {
-        f(&mut file)?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        std::fs::rename(&part, path).map_err(|e| e.to_string())?;
-        std::fs::File::open(dir).and_then(|f| f.sync_all()).map_err(|e| e.to_string())
-    })();
-    if result.is_err() { let _ = std::fs::remove_file(&part); }
-    result.map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 struct HashWriter<W> { inner: W, hash: Sha256, written: u64 }
 impl<W: Write> Write for HashWriter<W> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let n = self.inner.write(buf)?;
         self.hash.update(&buf[..n]);
         self.written += n as u64;
         Ok(n)
     }
-    fn flush(&mut self) -> std::io::Result<()> { self.inner.flush() }
+    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
 }
 
 fn write_checkpoint(path: &Path, s: &Session, identity: &Identity, done: usize, digests: &Option<Vec<String>>, elapsed: f64) -> Result<(), String> {
@@ -288,28 +266,38 @@ fn write_checkpoint(path: &Path, s: &Session, identity: &Identity, done: usize, 
     check().map_err(|e| e.to_string())?;
     let state = State::capture(&s.st);
     let mut bytes = 0u64;
-    atomic(path, |f| {
-        f.write_all(MAGIC).and_then(|_| f.write_all(&[0; 32])).map_err(|e| e.to_string())?;
+    atomic(path, |f| (|| -> AnyResult<()> {
+        f.write_all(MAGIC)?;
+        f.write_all(&[0; 32])?;
         let mut hw = HashWriter { inner: &mut *f, hash: Sha256::new(), written: 0 };
-        hw.write_all(&elapsed.to_le_bytes()).map_err(|e| e.to_string())?;
+        hw.write_all(&elapsed.to_le_bytes())?;
         {
-            let mut writer = zstd::stream::write::Encoder::new(&mut hw, 1).map_err(|e| e.to_string())?;
+            let mut writer = zstd::stream::write::Encoder::new(&mut hw, 1)?;
             let _ = writer.multithread(rayon::current_num_threads() as u32);
-            writer.write_all(&paint::mixer::film_identity().to_le_bytes()).map_err(|e| e.to_string())?;
+            writer.write_all(&paint::mixer::film_identity().to_le_bytes())?;
             TRACE.with(|t| {
                 #[derive(Serialize)]
                 struct SavedRef<'a> { identity: &'a Identity, done: usize, events: &'a Events, state: &'a State, digests: &'a Option<Vec<String>> }
-                bincode::serialize_into(&mut writer, &SavedRef { identity, done, events: &t.borrow().events, state: &state, digests }).map_err(|e| e.to_string())
+                bincode::serialize_into(&mut writer, &SavedRef { identity, done, events: &t.borrow().events, state: &state, digests })
             })?;
-            bincode::serialize_into(&mut writer, &s.canvas().is_some()).map_err(|e| e.to_string())?;
-            if let Some(c) = s.canvas() { c.write_state(&mut writer, "").map_err(|e| e.to_string())?; }
-            writer.finish().map_err(|e| e.to_string())?;
+            bincode::serialize_into(&mut writer, &s.canvas().is_some())?;
+            if let Some(c) = s.canvas() { c.write_state(&mut writer, "")?; }
+            writer.finish()?;
         }
         bytes = 40 + hw.written;
         let digest: [u8; 32] = hw.hash.finalize().into();
-        f.seek(SeekFrom::Start(8)).and_then(|_| f.write_all(&digest)).map_err(|e| e.to_string())
-    })?;
+        f.seek(SeekFrom::Start(8))?;
+        f.write_all(&digest)?;
+        Ok(())
+    })().map_err(|e| e.to_string()))?;
     eprintln!("replay checkpoint {}: {done} chunks, {bytes} bytes, {:.3}s write", path.display(), started.elapsed().as_secs_f64());
+    Ok(())
+}
+
+fn valid_cursor(done: usize, max: usize, elapsed: f64) -> Result<(), String> {
+    if done == 0 || done > max || !elapsed.is_finite() || elapsed < 0.0 {
+        return Err("replay checkpoint: invalid chunk cursor or elapsed time".into());
+    }
     Ok(())
 }
 
@@ -350,8 +338,7 @@ impl Live {
     }
     pub(crate) fn identity(&self, source: &str, width: usize) -> Result<Identity, String> {
         let mut id = self.identity.clone()?;
-        id.source = Sha256::digest(source.as_bytes()).into();
-        id.width = width;
+        (id.source, id.width) = (Sha256::digest(source.as_bytes()).into(), width);
         Ok(id)
     }
     pub fn with<R>(&mut self, f: impl FnOnce() -> R) -> R {
@@ -364,13 +351,11 @@ impl Live {
     pub fn resume(&mut self, path: &Path, source: &str, width: usize, s: &mut Session, chunks: &[String], name: &str, progress: &dyn Fn(usize, usize)) -> Result<usize, String> {
         let started = Instant::now();
         let modified = std::fs::metadata(path).and_then(|m| m.modified()).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound { format!("replay checkpoint {}: no checkpoint found; refusing resume", path.display()) }
-            else { format!("replay checkpoint {}: {e}; refusing resume", path.display()) }
+            let why = if e.kind() == io::ErrorKind::NotFound { "no checkpoint found".into() } else { e.to_string() };
+            format!("replay checkpoint {}: {why}; refusing resume", path.display())
         })?;
         let (mut saved, canvas, elapsed) = load(path)?;
-        if saved.done == 0 || saved.done > chunks.len() || !elapsed.is_finite() || elapsed < 0.0 {
-            return Err("replay checkpoint: invalid chunk cursor or elapsed time".into());
-        }
+        valid_cursor(saved.done, chunks.len(), elapsed)?;
         if saved.identity != self.identity(&source_prefix(source, saved.done)?, width)? {
             return Err("replay checkpoint: source prefix, executable, width or engine environment differs; refusing resume".into());
         }
@@ -391,10 +376,14 @@ impl Live {
         if done == 0 || (self.done != 0 && done.saturating_sub(self.done) < 10 && self.written.elapsed() < Duration::from_secs(900)) { return Ok(()); }
         let id = self.identity(source, width)?;
         self.with(|| write_checkpoint(path, s, &id, done, &None, 0.0))?;
-        self.done = done;
-        self.written = Instant::now();
+        (self.done, self.written) = (done, Instant::now());
         Ok(())
     }
+}
+
+pub(crate) struct BatchConfig<'a> {
+    pub checkpoint: Option<&'a Path>, pub required: bool, pub until: Option<&'a str>,
+    pub minutes: Option<&'a str>, pub at: Option<&'a str>, pub frames: bool, pub digests: bool,
 }
 
 pub struct Batch {
@@ -406,29 +395,25 @@ pub struct Batch {
 impl Drop for Batch { fn drop(&mut self) { TRACE.with(|t| *t.borrow_mut() = Trace::default()); } }
 
 impl Batch {
-    pub fn open(args: &[String], source: &str, width: usize, s: &mut Session, chunks: &[String], out: &Path) -> Result<Self, String> {
-        let checkpoint = crate::flag(args, "--replay-checkpoint").map(PathBuf::from);
-        let required = args.iter().any(|a| a == "--require-replay-checkpoint");
-        if required && checkpoint.is_none() { return Err("--require-replay-checkpoint requires --replay-checkpoint".into()); }
-        let until = crate::flag(args, "--until-chunk").map(|n| n.parse::<usize>().map_err(|_| "--until-chunk needs a positive chunk number".to_string())).transpose()?.unwrap_or(chunks.len());
+    pub(crate) fn open(cfg: BatchConfig<'_>, source: &str, width: usize, s: &mut Session, chunks: &[String], out: &Path) -> Result<Self, String> {
+        if cfg.required && cfg.checkpoint.is_none() { return Err("--require-replay-checkpoint requires --replay-checkpoint".into()); }
+        let until = cfg.until.map(|n| n.parse::<usize>().map_err(|_| "--until-chunk needs a positive chunk number".to_string())).transpose()?.unwrap_or(chunks.len());
         if until == 0 || until > chunks.len() { return Err(format!("--until-chunk must be in 1..={}", chunks.len())); }
-        let minutes = crate::flag(args, "--for-minutes").map(|v| v.parse::<f64>().map_err(|_| "--for-minutes needs a positive duration".to_string())).transpose()?;
+        let minutes = cfg.minutes.map(|v| v.parse::<f64>().map_err(|_| "--for-minutes needs a positive duration".to_string())).transpose()?;
         if minutes.is_some_and(|m| !m.is_finite() || m <= 0.0) { return Err("--for-minutes needs a positive finite duration".into()); }
-        if checkpoint.is_none() && (until < chunks.len() || minutes.is_some()) { return Err("batch limits require --replay-checkpoint".into()); }
-        let at = crate::flag(args, "--checkpoint-at").map(|v| v.split(',').map(|n| n.trim().parse::<usize>().ok().filter(|n| (1..=chunks.len()).contains(n)).ok_or_else(|| format!("--checkpoint-at needs chunk numbers in 1..={}, comma-separated", chunks.len()))).collect::<Result<Vec<_>, _>>()).transpose()?;
-        if at.is_some() && checkpoint.is_none() { return Err("--checkpoint-at requires --replay-checkpoint".into()); }
-        let progress = checkpoint.as_deref().unwrap_or(out).with_extension("replay-progress.json");
-        let identity = (checkpoint.is_some() || crate::flag(args, "--frames-every").is_some()).then(|| Identity::new(source, width)).transpose()?;
-        let mut batch = Self { checkpoint, at, progress, identity, done: 0, total: chunks.len(), until, minutes, elapsed_before: 0.0, started: Instant::now(), digests: crate::flag(args, "--state-digest").map(|_| Vec::new()) };
-        if let Some(path) = batch.checkpoint.as_ref().filter(|p| required || p.exists()) {
+        if cfg.checkpoint.is_none() && (until < chunks.len() || minutes.is_some()) { return Err("batch limits require --replay-checkpoint".into()); }
+        let at = cfg.at.map(|v| v.split(',').map(|n| n.trim().parse::<usize>().ok().filter(|n| (1..=chunks.len()).contains(n)).ok_or_else(|| format!("--checkpoint-at needs chunk numbers in 1..={}, comma-separated", chunks.len()))).collect::<Result<Vec<_>, _>>()).transpose()?;
+        if at.is_some() && cfg.checkpoint.is_none() { return Err("--checkpoint-at requires --replay-checkpoint".into()); }
+        let progress = cfg.checkpoint.unwrap_or(out).with_extension("replay-progress.json");
+        let identity = (cfg.checkpoint.is_some() || cfg.frames).then(|| Identity::new(source, width)).transpose()?;
+        let mut batch = Self { checkpoint: cfg.checkpoint.map(Path::to_path_buf), at, progress, identity, done: 0, total: chunks.len(), until, minutes, elapsed_before: 0.0, started: Instant::now(), digests: cfg.digests.then(Vec::new) };
+        if let Some(path) = batch.checkpoint.as_ref().filter(|p| cfg.required || p.exists()) {
             let (mut saved, canvas, elapsed_secs) = load(path)?;
-            if saved.done == 0 || saved.done > chunks.len() || saved.done > until || !elapsed_secs.is_finite() || elapsed_secs < 0.0 {
-                return Err("replay checkpoint: invalid chunk cursor or elapsed time".into());
-            }
+            valid_cursor(saved.done, until.min(chunks.len()), elapsed_secs)?;
             if Some(&saved.identity) != batch.identity.as_ref() {
                 let mut prefix = batch.identity.as_ref().unwrap().clone();
                 prefix.source = Sha256::digest(source_prefix(source, saved.done)?.as_bytes()).into();
-                if !required || saved.identity != prefix {
+                if !cfg.required || saved.identity != prefix {
                     return Err("replay checkpoint: source, executable, width or engine environment differs; refusing resume".into());
                 }
             }
@@ -473,52 +458,49 @@ impl Batch {
     }
 }
 
-fn hash_reader(reader: &mut impl Read) -> Result<[u8; 32], String> {
+fn hash_reader(reader: &mut impl Read) -> io::Result<[u8; 32]> {
     let (mut hash, mut buf) = (Sha256::new(), [0; 64 << 10]);
     loop {
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 { break; }
+        let n = reader.read(&mut buf)?;
+        if n == 0 { return Ok(hash.finalize().into()); }
         hash.update(&buf[..n]);
     }
-    Ok(hash.finalize().into())
 }
 
 fn read_saved(reader: &mut impl Read, limit: u64) -> Result<Saved, String> {
-    let opts = bincode::DefaultOptions::new().with_fixint_encoding().with_limit(limit);
-    let identity = opts.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
-    let done = opts.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
-    let count: usize = opts.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
-    let mut events = Events::default();
-    for _ in 0..count { events.push(opts.deserialize_from(&mut *reader).map_err(|e| e.to_string())?)?; }
-    let state = opts.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
-    let digests = opts.deserialize_from(reader).map_err(|e| e.to_string())?;
-    Ok(Saved { identity, done, events, state, digests })
+    (|| -> AnyResult<Saved> {
+        let opts = bincode::DefaultOptions::new().with_fixint_encoding().with_limit(limit);
+        let (identity, done, count): (_, _, usize) = (opts.deserialize_from(&mut *reader)?, opts.deserialize_from(&mut *reader)?, opts.deserialize_from(&mut *reader)?);
+        let mut events = Events::default();
+        for _ in 0..count { events.push(opts.deserialize_from(&mut *reader)?)?; }
+        Ok(Saved { identity, done, events, state: opts.deserialize_from(&mut *reader)?, digests: opts.deserialize_from(reader)? })
+    })().map_err(|e| e.to_string())
 }
 
 fn load(path: &Path) -> Result<(Saved, Option<paint::Canvas>, f64), String> {
-    (|| {
-        let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let (mut magic, mut digest) = ([0; 8], [0; 32]);
-        f.read_exact(&mut magic).and_then(|_| f.read_exact(&mut digest)).map_err(|e| e.to_string())?;
+    (|| -> AnyResult<_> {
+        let mut f = std::fs::File::open(path)?;
+        let (mut magic, mut digest, mut elapsed, mut mixer) = ([0; 8], [0; 32], [0; 8], [0; 8]);
+        f.read_exact(&mut magic)?;
+        f.read_exact(&mut digest)?;
         if matches!(&magic, b"EASLRP01" | b"EASLRP02" | b"EASLRP03") { return Err("replay checkpoint uses an obsolete pigment representation; recreate the checkpoint with this build".into()); }
         if &magic != MAGIC { return Err("not a resumable replay checkpoint (unsupported format)".into()); }
         if hash_reader(&mut f)? != digest { return Err("checkpoint checksum mismatch".into()); }
-        f.seek(SeekFrom::Start(40)).map_err(|e| e.to_string())?;
-        let mut elapsed = [0; 8];
-        f.read_exact(&mut elapsed).map_err(|e| e.to_string())?;
-        let mut reader = zstd::stream::read::Decoder::new(f).map_err(|e| e.to_string())?;
-        let mut mixer = [0; 8];
-        reader.read_exact(&mut mixer).map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(40))?;
+        f.read_exact(&mut elapsed)?;
+        let mut reader = zstd::stream::read::Decoder::new(f)?;
+        reader.read_exact(&mut mixer)?;
         if u64::from_le_bytes(mixer) != paint::mixer::film_identity() {
             return Err("replay checkpoint uses an obsolete pigment representation; recreate the checkpoint with this build".into());
         }
         let saved = read_saved(&mut reader, 4 << 30)?;
-        let has_canvas: bool = bincode::deserialize_from(&mut reader).map_err(|e| e.to_string())?;
-        let (canvas, header) = if has_canvas { let (c, h) = paint::Canvas::read_state(&mut reader).map_err(|e| e.to_string())?; (Some(c), h) } else { (None, String::new()) };
-        let mut extra = [0];
-        if !header.is_empty() || reader.read(&mut extra).map_err(|e| e.to_string())? != 0 { return Err("trailing or unexpected checkpoint data".into()); }
+        let (canvas, header) = if bincode::deserialize_from::<_, bool>(&mut reader)? {
+            let (c, h) = paint::Canvas::read_state(&mut reader)?;
+            (Some(c), h)
+        } else { (None, String::new()) };
+        if !header.is_empty() || reader.read(&mut [0])? != 0 { return Err("trailing or unexpected checkpoint data".into()); }
         Ok((saved, canvas, f64::from_le_bytes(elapsed)))
-    })().map_err(|e: String| format!("replay checkpoint {}: {e}; refusing resume", path.display()))
+    })().map_err(|e| format!("replay checkpoint {}: {e}; refusing resume", path.display()))
 }
 
 #[cfg(test)]

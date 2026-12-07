@@ -1,6 +1,6 @@
 //! Legacy Lua API for pre-tube-box logs (`canvas{style=}`, `color=`, `glaze`, `tree`, `sward`, `haze`, `w:sky/clouds/ranges`, `tree_in`, `rock`, `fir`).
 
-use crate::api::{self, FieldBox, S, check_keys, err, frame, mask_of, no_canvas, num, pair, seed_of, support, wrap};
+use crate::api::{self, FieldBox, S, check_keys, check_range, err, frame, mask_of, no_canvas, num, num_or, opt_keys, pair, seed_of, support, wrap};
 use crate::time::{self, Verb};
 use crate::world::WorldU;
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value, Variadic};
@@ -20,15 +20,15 @@ pub mod growth;
 pub mod rock;
 
 use atmos::{Cloud, CloudField, Clouds, Haze, RangeLayer, Ranges, Silhouette, Sky, SkyField};
-use geom::pts_table;
+use geom::{bounds_tbl, pts_table, seq_f32, set_f32s};
 use growth::{Habit, Skeleton, Sward};
 
 const FRIEDRICH: &str = "Caspar David Friedrich (legacy)";
 const FRIEDRICH_EARLY: &str = "Caspar David Friedrich, early (legacy)";
+const WORK_KEYS: &[&str] = &["color", "color_over", "jitter", "medium", "pal", "aim", "paint"];
+const STIPPLE_KEYS: &[&str] = &["color", "color_over", "jitter", "medium", "pal", "aim", "paint", "fade"];
 
-pub fn on(st: &S) -> bool {
-    st.borrow().style.as_ref().is_some_and(|s| s.name == FRIEDRICH || s.name == FRIEDRICH_EARLY)
-}
+pub fn on(st: &S) -> bool { st.borrow().style.as_ref().is_some_and(|s| s.name == FRIEDRICH || s.name == FRIEDRICH_EARLY) }
 pub fn asks(o: &Table) -> Result<bool> { Ok(o.contains_key("style")? || o.contains_key("palette")?) }
 
 fn palette_named(name: &str, engine: u32, drain: bool) -> Result<Palette> {
@@ -47,14 +47,11 @@ fn friedrich(palette: Palette) -> Style { Style { name: FRIEDRICH, relief: (0.2,
 
 fn friedrich_early(palette: Palette) -> Style {
     use paint::{Apply, Ground, Linen};
+    let g = |h, hiding, um, stiff, apply| Ground { paint: None, color: hex(h), hiding, um, stiff, apply, absorbent: 0.0 };
     Style {
         name: FRIEDRICH_EARLY, width_mm: 1714.0,
         linen: Linen { warp_per_cm: 12.0, weft_per_cm: 11.0, ..Linen::fine(1) },
-        ground: vec![
-            Ground { paint: None, color: hex("#b0583a"), hiding: 0.85, um: 110.0, stiff: 0.25, apply: Apply::Knife { texture: 0.35 }, absorbent: 0.0 },
-            Ground { paint: None, color: hex("#c9ad8a"), hiding: 0.8, um: 70.0, stiff: 0.3, apply: Apply::Knife { texture: 0.3 }, absorbent: 0.0 },
-            Ground { paint: None, color: hex("#d8c7ab"), hiding: 0.8, um: 30.0, stiff: 0.5, apply: Apply::Roller, absorbent: 0.0 },
-        ],
+        ground: vec![g("#b0583a", 0.85, 110.0, 0.25, Apply::Knife { texture: 0.35 }), g("#c9ad8a", 0.8, 70.0, 0.3, Apply::Knife { texture: 0.3 }), g("#d8c7ab", 0.8, 30.0, 0.5, Apply::Roller)],
         ..friedrich(palette)
     }
 }
@@ -62,37 +59,31 @@ fn friedrich_early(palette: Palette) -> Style {
 pub fn canvas(lua: &Lua, st: &S, o: Table) -> Result<Value> {
     check_keys(&o, &["style", "aspect", "seed", "palette", "size", "hand"], "canvas")?;
     if st.borrow().canvas.is_some() { return err("the canvas is already set up (canvas{} is the first chunk)"); }
-    let (engine, drain) = (st.borrow().tubes.engine, st.borrow().tubes.drain);
+    let (engine, drain, qtiles, width) = { let s = st.borrow(); (s.tubes.engine, s.tubes.drain, s.tubes.quarter_tiles, s.width) };
     let (name, palname) = (o.get::<Option<String>>("style")?.unwrap_or_else(|| "friedrich".into()), o.get::<Option<String>>("palette")?);
     let mut sty = match name.as_str() {
         "friedrich" => friedrich(palette_named(palname.as_deref().unwrap_or("friedrich_1820"), engine, drain)?),
         "friedrich_early" => friedrich_early(palette_named(palname.as_deref().unwrap_or("friedrich_early"), engine, drain)?),
         o => return err(format!("style {o:?}: friedrich or friedrich_early")),
     };
-    sty.palette.quarter_tiles = st.borrow().tubes.quarter_tiles;
-    if let Some(mm) = num(&o, "size")? {
-        if !(50.0..=5000.0).contains(&mm) { return err("size: the canvas width in mm, 50 to 5000"); }
-        sty.width_mm = mm;
-    }
-    let aspect = num(&o, "aspect")?.unwrap_or(1.4);
-    if !(0.2..=5.0).contains(&aspect) { return err("aspect: width / height, between 0.2 and 5"); }
-    let (seed, width) = (o.get::<Option<u64>>("seed")?.unwrap_or(1), st.borrow().width);
+    sty.palette.quarter_tiles = qtiles;
+    if let Some(mm) = num(&o, "size")? { sty.width_mm = check_range(mm, 50.0, 5000.0, "size: the canvas width in mm, 50 to 5000")?; }
+    let aspect = check_range(num_or(&o, "aspect", 1.4)?, 0.2, 5.0, "aspect: width / height, between 0.2 and 5")?;
+    let seed = o.get::<Option<u64>>("seed")?.unwrap_or(1);
     let mut c = crate::ground_cache::prepare(&sty, width, aspect, seed).with_drain(drain);
     let (h, pal) = (c.height(), Pal(Rc::new(sty.palette.clone())));
     {
         let mut s = st.borrow_mut();
-        s.seed = seed; s.rng = paint::Rng::new(api::mixseed(seed, s.chunk, 0xC0FFEE));
-        s.clock0 = c.clock(); s.clock = 0.0; time::start(&mut c); s.hand = time::Hand::default();
+        (s.seed, s.clock0, s.clock, s.hand) = (seed, c.clock(), 0.0, time::Hand::default());
+        s.rng = paint::Rng::new(api::mixseed(seed, s.chunk, 0xC0FFEE));
+        time::start(&mut c);
         s.recording_ground = crate::live_frames::ground_signature(&c);
-        s.canvas = Some(c); s.style = Some(Rc::new(sty));
+        (s.canvas, s.style) = (Some(c), Some(Rc::new(sty)));
         let sz = num(&o, "size")?.map(|mm| format!(", size={mm}")).unwrap_or_default();
-        s.setup = Some(match &palname {
-            Some(pn) => format!("legacy: style={name:?}, palette={pn:?}, aspect={aspect}, seed={seed}{sz}"),
-            None => format!("legacy: style={name:?}, aspect={aspect}, seed={seed}{sz}"),
-        });
+        let pn = palname.as_deref().map(|p| format!(", palette={p:?}")).unwrap_or_default();
+        s.setup = Some(format!("legacy: style={name:?}{pn}, aspect={aspect}, seed={seed}{sz}"));
     }
-    let g = lua.globals();
-    let hv = if h.fract() == 0.0 { Value::Integer(h as i64) } else { Value::Number(h as f64) };
+    let (g, hv) = (lua.globals(), if h.fract() == 0.0 { Value::Integer(h as i64) } else { Value::Number(h as f64) });
     g.set("W", 1000)?; g.set("H", hv.clone())?; g.set("pal", pal)?;
     install(lua, st)?;
     Ok(hv)
@@ -102,11 +93,8 @@ pub fn canvas(lua: &Lua, st: &S, o: Table) -> Result<Value> {
 pub struct Col(pub Rgb);
 impl UserData for Col {
     fn add_fields<F: mlua::UserDataFields<Self>>(f: &mut F) {
-        f.add_field_method_get("r", |_, c| Ok(c.0[0]));
-        f.add_field_method_get("g", |_, c| Ok(c.0[1]));
-        f.add_field_method_get("b", |_, c| Ok(c.0[2]));
-        f.add_field_method_get("value", |_, c| Ok(luminance(c.0)));
-        f.add_field_method_get("L", |_, c| Ok(to_oklab(c.0)[0]));
+        f.add_field_method_get("r", |_, c| Ok(c.0[0])); f.add_field_method_get("g", |_, c| Ok(c.0[1])); f.add_field_method_get("b", |_, c| Ok(c.0[2]));
+        f.add_field_method_get("value", |_, c| Ok(luminance(c.0))); f.add_field_method_get("L", |_, c| Ok(to_oklab(c.0)[0]));
     }
     fn add_methods<M_: UserDataMethods<Self>>(m: &mut M_) {
         m.add_meta_method(MetaMethod::ToString, |_, c, ()| Ok(hexstr(c.0)));
@@ -151,7 +139,7 @@ fn color_field(st: &S, v: &Value, b: (f32, f32, f32, f32)) -> Result<FieldBox<Rg
 }
 
 fn over_field(st: &S, v: &Value, b: (f32, f32, f32, f32)) -> Result<FieldBox<Rgb>> {
-    let under = |x: f32, y: f32| -> Result<Rgb> { time::read("color_over", || Ok(st.borrow().canvas.as_ref().ok_or_else(no_canvas)?.under(x, y, api::FIELD_STEP * 0.5))) };
+    let under = |x: f32, y: f32| time::read("color_over", || Ok(st.borrow().canvas.as_ref().ok_or_else(no_canvas)?.under(x, y, api::FIELD_STEP * 0.5)));
     match v {
         Value::Table(t) => {
             let sh: Vec<f32> = t.get("shift")?;
@@ -176,41 +164,35 @@ fn paint_numbers(medium: f32, masstone: bool) -> (f32, f32) {
     (if masstone { (0.85 * (1.0 - m)).max(0.04) } else { (0.95 - 0.7 * m).clamp(0.2, 0.95) }, 0.8 * (1.0 - m) * (1.0 - m))
 }
 
-fn hand_medium(hand: &str) -> f32 {
-    match hand { "broad" => 0.45, "detail" => 0.1, "hatch" => 0.15, "glaze" => 0.9, "scumble" => 0.5, _ => 0.2 }
-}
+pub fn work_keys(st: &S, today: &[&'static str]) -> Vec<&'static str> { let mut k = today.to_vec(); if on(st) { k.extend(WORK_KEYS); } k }
+pub fn stipple_keys(st: &S, today: &[&'static str]) -> Vec<&'static str> { let mut k = today.to_vec(); if on(st) { k.extend(STIPPLE_KEYS); } k }
 
-const WORK_KEYS: &[&str] = &["color", "color_over", "jitter", "medium", "pal", "aim", "paint"];
-const STIPPLE_KEYS: &[&str] = &["color", "color_over", "jitter", "medium", "pal", "aim", "paint", "fade"];
-
-pub fn work_keys(st: &S, today: &[&'static str]) -> Vec<&'static str> {
-    let mut k = today.to_vec(); if on(st) { k.extend(WORK_KEYS); } k
-}
-pub fn stipple_keys(st: &S, today: &[&'static str]) -> Vec<&'static str> {
-    let mut k = today.to_vec(); if on(st) { k.extend(STIPPLE_KEYS); } k
+fn legacy_paint_fields(st: &S, o: &Table, b: (f32, f32, f32, f32), def_med: f32, masstone: bool, allow_nil: bool, nil_err: &str) -> Result<((f32, f32), Option<FieldBox<Rgb>>, Option<(f32, f32)>)> {
+    let hs = pair(o, "paint")?.unwrap_or_else(|| paint_numbers(num(o, "medium").ok().flatten().unwrap_or(def_med), masstone));
+    let color = match (o.get::<Value>("color")?, o.get::<Value>("color_over")?) {
+        (Value::Nil, Value::Nil) if allow_nil => None,
+        (Value::Nil, Value::Nil) => return err(nil_err),
+        (Value::Nil, v) => Some(over_field(st, &v, b)?),
+        (v, _) => Some(color_field(st, &v, b)?),
+    };
+    Ok((hs, color, pair(o, "jitter")?))
 }
 
 pub fn work(st: &S, o: &Table, h: &mut Handling, hand: &str, blending: bool, b: (f32, f32, f32, f32)) -> Result<()> {
     let masstone = hand == "glaze" || matches!(o.get::<Value>("aim")?, Value::String(s) if &*s.to_str()? == "masstone");
-    (h.hiding, h.stiff) = pair(o, "paint")?.unwrap_or_else(|| paint_numbers(num(o, "medium").ok().flatten().unwrap_or(hand_medium(hand)), masstone));
-    match (o.get::<Value>("color")?, o.get::<Value>("color_over")?) {
-        (Value::Nil, Value::Nil) if blending => {}
-        (Value::Nil, Value::Nil) => return err("work: needs a color (a \"#rrggbb\", a color, or function(x, y) returning one) or color_over"),
-        (Value::Nil, v) => h.color = over_field(st, &v, b)?,
-        (v, _) => h.color = color_field(st, &v, b)?,
-    }
-    if let Some(j) = pair(o, "jitter")? { h.jitter = j; }
+    let med = match hand { "broad" => 0.45, "detail" => 0.1, "hatch" => 0.15, "glaze" => 0.9, "scumble" => 0.5, _ => 0.2 };
+    let ((hi, stf), col, jit) = legacy_paint_fields(st, o, b, med, masstone, blending, "work: needs a color (a \"#rrggbb\", a color, or function(x, y) returning one) or color_over")?;
+    (h.hiding, h.stiff) = (hi, stf);
+    if let Some(c) = col { h.color = c; }
+    if let Some(j) = jit { h.jitter = j; }
     Ok(())
 }
 
 pub fn stipple(st: &S, o: &Table, sp: &mut Stipple, b: (f32, f32, f32, f32)) -> Result<()> {
-    (sp.hiding, sp.stiff) = pair(o, "paint")?.unwrap_or_else(|| paint_numbers(num(o, "medium").ok().flatten().unwrap_or(0.5), false));
-    match (o.get::<Value>("color")?, o.get::<Value>("color_over")?) {
-        (Value::Nil, Value::Nil) => return err("stipple: needs a color or color_over"),
-        (Value::Nil, v) => sp.color = over_field(st, &v, b)?,
-        (v, _) => sp.color = color_field(st, &v, b)?,
-    }
-    if let Some(j) = pair(o, "jitter")? { sp.jitter = j; }
+    let ((hi, stf), col, jit) = legacy_paint_fields(st, o, b, 0.5, false, false, "stipple: needs a color or color_over")?;
+    (sp.hiding, sp.stiff) = (hi, stf);
+    if let Some(c) = col { sp.color = c; }
+    if let Some(j) = jit { sp.jitter = j; }
     Ok(())
 }
 
@@ -224,12 +206,13 @@ pub fn brushload(st: &S, p: &Value, extra: &Value) -> Result<Option<(paint::Pain
 }
 
 fn paint_of(want: Rgb, o: Option<&Table>) -> Result<paint::Paint> {
-    let Some(o) = o else { let (h, s) = paint_numbers(0.2, false); return Ok(paint::Paint::new(want, h, s)); };
-    check_keys(o, &["medium", "at", "coats", "pal", "raw", "hiding", "stiff"], "load")?;
-    if o.get::<Option<bool>>("raw")?.unwrap_or(false) {
-        return Ok(paint::Paint::new(want, num(o, "hiding")?.unwrap_or(0.85), num(o, "stiff")?.unwrap_or(0.8)));
-    }
-    let (h, s) = paint_numbers(num(o, "medium")?.unwrap_or(0.2), false);
+    let (h, s) = match o {
+        None => paint_numbers(0.2, false),
+        Some(o) => {
+            check_keys(o, &["medium", "at", "coats", "pal", "raw", "hiding", "stiff"], "load")?;
+            if o.get::<Option<bool>>("raw")?.unwrap_or(false) { (num_or(o, "hiding", 0.85)?, num_or(o, "stiff", 0.8)?) } else { paint_numbers(num_or(o, "medium", 0.2)?, false) }
+        }
+    };
     Ok(paint::Paint::new(want, h, s))
 }
 
@@ -257,12 +240,9 @@ impl UserData for Pal {
         });
         m.add_method("only", |_, p, names: Vec<String>| {
             for n in &names {
-                if !p.0.tubes.iter().any(|t| t.name == n) {
-                    return err(format!("no tube {n:?} (tubes: {})", p.0.tubes.iter().map(|t| t.name).collect::<Vec<_>>().join(", ")));
-                }
+                if !p.0.tubes.iter().any(|t| t.name == n) { return err(format!("no tube {n:?} (tubes: {})", p.0.tubes.iter().map(|t| t.name).collect::<Vec<_>>().join(", "))); }
             }
-            let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
-            Ok(Pal(Rc::new(p.0.only(&refs))))
+            Ok(Pal(Rc::new(p.0.only(&names.iter().map(String::as_str).collect::<Vec<_>>()))))
         });
         m.add_meta_method(MetaMethod::ToString, |_, p, ()| Ok(format!("palette {:?}: {}", p.0.name, p.0.tubes.iter().map(|t| t.name).collect::<Vec<_>>().join(", "))));
     }
@@ -270,29 +250,22 @@ impl UserData for Pal {
 
 fn install(lua: &Lua, st: &S) -> Result<()> {
     let g = lua.globals();
-    macro_rules! def {
-        ($name:literal, $s:ident, $f:expr) => {{
-            let $s = st.clone();
-            g.set($name, lua.create_function($f)?)?;
-        }};
-    }
-    g.set("color", lua.create_function(|_, v: Value| Ok(Col(rgb_of(&v)?)))?)?;
-    g.set("rgb", lua.create_function(|_, (r, gg, b): (f32, f32, f32)| {
-        let f = paint::color::srgb_to_linear;
-        Ok(Col([f(r / 255.0), f(gg / 255.0), f(b / 255.0)]))
-    })?)?;
-    g.set("mix", lua.create_function(|_, (a, b, t, mode): (Value, Value, f32, Option<String>)| Ok(Col(paint::color::mix(rgb_of(&a)?, rgb_of(&b)?, t, mix_mode(mode.as_deref())?))))?)?;
-    g.set("gradient", lua.create_function(|_, (stops, t, mode): (Table, f32, Option<String>)| {
+    macro_rules! def { ($name:literal, $s:ident, $f:expr) => {{ let $s = st.clone(); g.set($name, lua.create_function($f)?)?; }}; }
+    macro_rules! def_fn { ($name:literal, $f:expr) => { g.set($name, lua.create_function($f)?)?; }; }
+    def_fn!("color", |_, v: Value| Ok(Col(rgb_of(&v)?)));
+    def_fn!("rgb", |_, (r, gg, b): (f32, f32, f32)| { let f = paint::color::srgb_to_linear; Ok(Col([f(r / 255.0), f(gg / 255.0), f(b / 255.0)])) });
+    def_fn!("mix", |_, (a, b, t, mode): (Value, Value, f32, Option<String>)| Ok(Col(paint::color::mix(rgb_of(&a)?, rgb_of(&b)?, t, mix_mode(mode.as_deref())?))));
+    def_fn!("gradient", |_, (stops, t, mode): (Table, f32, Option<String>)| {
         let s: Vec<_> = stops.sequence_values::<Table>().map(|p| { let p = p?; Ok((p.get::<f32>(1)?, rgb_of(&p.get::<Value>(2)?)?)) }).collect::<Result<_>>()?;
         if s.is_empty() { return err("gradient: needs stops {{t, color}, ...}"); }
         Ok(Col(paint::gradient(&s, t, mix_mode(mode.as_deref())?)))
-    })?)?;
-    g.set("shift", lua.create_function(|_, (c, dl, da, db): (Value, f32, Option<f32>, Option<f32>)| Ok(Col(paint::shift(rgb_of(&c)?, dl, da.unwrap_or(0.0), db.unwrap_or(0.0)))))?)?;
+    });
+    def_fn!("shift", |_, (c, dl, da, db): (Value, f32, Option<f32>, Option<f32>)| Ok(Col(paint::shift(rgb_of(&c)?, dl, da.unwrap_or(0.0), db.unwrap_or(0.0)))));
     let engine = st.borrow().tubes.engine;
     def!("palette", st1, move |_, name: String| Ok(Pal(Rc::new(palette_named(&name, engine, st1.borrow().tubes.drain)?))));
-    g.set("paint", lua.create_function(|_, (c, o): (Value, Option<Table>)| Ok(PaintU(paint_of(rgb_of(&c)?, o.as_ref())?)))?)?;
+    def_fn!("paint", |_, (c, o): (Value, Option<Table>)| Ok(PaintU(paint_of(rgb_of(&c)?, o.as_ref())?)));
     def!("sample", st1, move |_, (x, y, r): (f32, f32, Option<f32>)| Ok(Col(time::read("sample", || Ok(st1.borrow().canvas.as_ref().ok_or_else(no_canvas)?.under(x, y, r.unwrap_or(1.0))))?)));
-    g.set("show", lua.create_function(|_, _: Variadic<Value>| Ok(()))?)?;
+    def_fn!("show", |_, _: Variadic<Value>| Ok(()));
     def!("glaze", st1, move |_, (m, o): (Value, Table)| {
         check_keys(&o, &["color", "coats", "pigment", "visible", "behind", "at", "view"], "glaze")?;
         let m = crate::depth::restrict(&st1, &o, match m { Value::Nil => None, v => Some(mask_of(&v)?) })?.0;
@@ -332,14 +305,14 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
     });
     def!("tree", st1, move |lua, o: Table| tree(lua, &st1, o));
     def!("sward", st1, move |lua, o: Table| sward(lua, &st1, o));
-    g.set("haze", lua.create_function(|_, o: Option<Table>| {
+    def_fn!("haze", |_, o: Option<Table>| {
         let Some(o) = o else { return Ok(HazeU(Haze::new(25_000.0))) };
         check_keys(&o, &["visibility", "height", "mist"], "haze")?;
-        let mut h = Haze::new(num(&o, "visibility")?.unwrap_or(25_000.0));
+        let mut h = Haze::new(num_or(&o, "visibility", 25_000.0)?);
         if let Some(k) = num(&o, "height")? { h = h.height(k); }
         if let Some(t) = o.get::<Option<Table>>("mist")? { h = h.mist(t.get(1)?, t.get(2)?, t.get::<Option<f32>>(3)?.unwrap_or(80.0), t.get::<Option<u32>>(4)?.unwrap_or(1)); }
         Ok(HazeU(h))
-    })?)?;
+    });
     draw_trees::install(lua, st.clone())?;
     draw_rocks::install(lua, st.clone())?;
     draw_firs::install(lua, st.clone())?;
@@ -363,17 +336,12 @@ fn tree(lua: &Lua, st: &S, o: Table) -> Result<Table> {
     let (t, limbs) = (lua.create_table()?, lua.create_table()?);
     for (i, l) in sk.limbs.iter().enumerate() {
         let lt = lua.create_table()?;
-        lt.set("pts", pts_table(lua, &l.pts)?)?;
-        lt.set("w", lua.create_sequence_from(l.w.iter().copied())?)?;
-        lt.set("z", lua.create_sequence_from(l.z.iter().copied())?)?;
+        lt.set("pts", pts_table(lua, &l.pts)?)?; lt.set("w", seq_f32(lua, &l.w)?)?; lt.set("z", seq_f32(lua, &l.z)?)?;
         lt.set("order", l.order)?; lt.set("parent", l.parent.map(|p| p + 1))?; lt.set("at", l.at + 1)?;
         lt.set("dead", l.dead)?; lt.set("dead_from", l.dead_from + 1)?; lt.set("broken", l.broken)?; lt.set("root", l.root)?;
         limbs.raw_set(i + 1, lt)?;
     }
-    t.set("limbs", limbs)?;
-    t.set("tips", pts_table(lua, &sk.tips())?)?;
-    let bb = sk.bounds();
-    t.set("bounds", lua.create_sequence_from([bb.0, bb.1, bb.2, bb.3])?)?;
+    t.set("limbs", limbs)?; t.set("tips", pts_table(lua, &sk.tips())?)?; t.set("bounds", bounds_tbl(lua, sk.bounds())?)?;
     let (st2, sk2) = (st.clone(), sk.clone());
     t.set("mask", lua.create_function(move |_, _: Variadic<Value>| Ok(wrap(sk2.mask(frame(&st2)?))))?)?;
     let st2 = st.clone();
@@ -382,9 +350,9 @@ fn tree(lua: &Lua, st: &S, o: Table) -> Result<Table> {
 }
 
 fn foliage(lua: &Lua, st: &S, sk: &Skeleton, o: Option<Table>) -> Result<Table> {
+    opt_keys(o.as_ref(), &["sun", "seed", "winter", "years", "clump", "spacing", "squash", "droop", "fill", "ragged", "bare", "tip", "inner", "inner_w", "spray"], "foliage")?;
     let (mut leaf, mut sun, mut seed) = (sk.leaf, (-0.55, -0.75, 0.35), None);
     if let Some(o) = &o {
-        check_keys(o, &["sun", "seed", "winter", "years", "clump", "spacing", "squash", "droop", "fill", "ragged", "bare", "tip", "inner", "inner_w", "spray"], "foliage")?;
         if let Some(v) = o.get::<Option<Vec<f32>>>("sun")? { sun = (v.first().copied().unwrap_or(-0.55), v.get(1).copied().unwrap_or(-0.75), v.get(2).copied().unwrap_or(0.35)); }
         seed = o.get::<Option<u64>>("seed")?;
         if o.get::<Option<bool>>("winter")?.unwrap_or(false) { leaf.years = 0; }
@@ -396,45 +364,40 @@ fn foliage(lua: &Lua, st: &S, sk: &Skeleton, o: Option<Table>) -> Result<Table> 
     let (t, clumps) = (lua.create_table()?, lua.create_table()?);
     for (i, c) in fo.back_to_front().into_iter().enumerate() {
         let ct = lua.create_table()?;
-        ct.set("at", vec![c.at.0, c.at.1])?; ct.set("x", c.at.0)?; ct.set("y", c.at.1)?; ct.set("z", c.z)?;
-        ct.set("r", c.r)?; ct.set("squash", c.squash)?; ct.set("tilt", c.tilt)?; ct.set("fill", c.fill)?;
-        ct.set("lit", c.lit)?; ct.set("shade", c.shade)?; ct.set("limb", c.limb + 1)?; ct.set("mass", c.mass + 1)?;
+        ct.set("at", vec![c.at.0, c.at.1])?;
+        set_f32s(&ct, &[("x", c.at.0), ("y", c.at.1), ("z", c.z), ("r", c.r), ("squash", c.squash), ("tilt", c.tilt), ("fill", c.fill), ("lit", c.lit), ("shade", c.shade)])?;
+        ct.set("limb", c.limb + 1)?; ct.set("mass", c.mass + 1)?;
         clumps.raw_set(i + 1, ct)?;
     }
-    t.set("clumps", clumps)?;
-    let b = fo.bounds();
-    t.set("bounds", vec![b.0, b.1, b.2, b.3])?; t.set("grain", fo.grain())?;
-    let (s1, f1) = (st.clone(), fo.clone()); t.set("mask", lua.create_function(move |_, _: Variadic<Value>| Ok(wrap(f1.mask(frame(&s1)?))))?)?;
-    let (s1, f1) = (st.clone(), fo.clone()); t.set("lit", lua.create_function(move |_, _: Variadic<Value>| Ok(wrap(f1.lit(frame(&s1)?))))?)?;
-    let (s1, f1) = (st.clone(), fo.clone()); t.set("envelope", lua.create_function(move |_, (_, r): (Value, Option<f32>)| Ok(wrap(f1.envelope(frame(&s1)?, r.unwrap_or(6.0)))))?)?;
-    let s1 = st.clone(); t.set("gaps", lua.create_function(move |_, (_, r): (Value, Option<f32>)| Ok(wrap(fo.gaps(frame(&s1)?, r.unwrap_or(6.0)))))?)?;
+    t.set("clumps", clumps)?; t.set("bounds", bounds_tbl(lua, fo.bounds())?)?; t.set("grain", fo.grain())?;
+    macro_rules! f_fn { ($name:literal, $p:pat_param => $ty:ty, |$f:ident, $fr:ident| $e:expr) => {{ let (s1, $f) = (st.clone(), fo.clone()); t.set($name, lua.create_function(move |_, $p: $ty| { let $fr = frame(&s1)?; Ok(wrap($e)) })?)?; }}; }
+    f_fn!("mask", _ => Variadic<Value>, |f, fr| f.mask(fr));
+    f_fn!("lit", _ => Variadic<Value>, |f, fr| f.lit(fr));
+    f_fn!("envelope", (_, r) => (Value, Option<f32>), |f, fr| f.envelope(fr, r.unwrap_or(6.0)));
+    f_fn!("gaps", (_, r) => (Value, Option<f32>), |f, fr| f.gaps(fr, r.unwrap_or(6.0)));
     Ok(t)
 }
 
 fn sward(lua: &Lua, st: &S, o: Table) -> Result<Table> {
     check_keys(&o, &["region", "horizon", "near", "height", "spacing", "thin", "smallest", "blades", "fan", "curl", "flowers", "kinds", "patch", "patch_size", "wind", "seed"], "sward")?;
-    let region = mask_of(&o.get::<Value>("region")?)?;
-    let mut sw = Sward::default();
+    let (region, mut sw) = (mask_of(&o.get::<Value>("region")?)?, Sward::default());
     macro_rules! over { ($($f:ident),*) => {$( if let Some(v) = num(&o, stringify!($f))? { sw.$f = v; } )*}; }
     over!(horizon, near, height, spacing, thin, smallest, fan, curl, flowers, patch, patch_size);
     if let Some(k) = o.get::<Option<u32>>("kinds")? { sw.kinds = k; }
     if let Some(b) = o.get::<Option<Vec<u32>>>("blades")? { sw.blades = (b.first().copied().unwrap_or(3), b.get(1).copied().unwrap_or(7)); }
     if let Some(w) = o.get::<Option<Table>>("wind")? {
         check_keys(&w, &["lean", "gust", "period", "seed"], "wind")?;
-        sw.wind.lean = num(&w, "lean")?.unwrap_or(sw.wind.lean);
-        sw.wind.gust = num(&w, "gust")?.unwrap_or(sw.wind.gust);
-        sw.wind.period = num(&w, "period")?.unwrap_or(sw.wind.period);
-        sw.wind.seed = w.get::<Option<u64>>("seed")?.unwrap_or(sw.wind.seed);
+        (sw.wind.lean, sw.wind.gust, sw.wind.period, sw.wind.seed) = (num_or(&w, "lean", sw.wind.lean)?, num_or(&w, "gust", sw.wind.gust)?, num_or(&w, "period", sw.wind.period)?, w.get::<Option<u64>>("seed")?.unwrap_or(sw.wind.seed));
     }
     let out = lua.create_table()?;
     for (i, tf) in sw.grow(&region, seed_of(st, &o)?).iter().enumerate() {
         let (t, blades) = (lua.create_table()?, lua.create_table()?);
-        t.set("x", tf.at.0)?; t.set("y", tf.at.1)?; t.set("scale", tf.scale)?; t.set("height", tf.height)?; t.set("lean", tf.lean)?; t.set("lush", tf.lush)?;
+        set_f32s(&t, &[("x", tf.at.0), ("y", tf.at.1), ("scale", tf.scale), ("height", tf.height), ("lean", tf.lean), ("lush", tf.lush)])?;
         for (k, b) in tf.blades.iter().enumerate() { blades.raw_set(k + 1, vec![vec![b[0].0, b[0].1], vec![b[1].0, b[1].1], vec![b[2].0, b[2].1]])?; }
         t.set("blades", blades)?;
         if let Some(fl) = &tf.flower {
             let ft = lua.create_table()?;
-            ft.set("x", fl.at.0)?; ft.set("y", fl.at.1)?; ft.set("r", fl.r)?; ft.set("kind", fl.kind)?;
+            set_f32s(&ft, &[("x", fl.at.0), ("y", fl.at.1), ("r", fl.r)])?; ft.set("kind", fl.kind)?;
             t.set("flower", ft)?;
         }
         out.raw_set(i + 1, t)?;
@@ -474,8 +437,7 @@ impl UserData for CloudsU {
                         let alpha = c.field.alpha(ux, uy);
                         if alpha > 0.0 {
                             pt.raw_set("alpha", alpha)?; pt.raw_set("lit", c.field.lit(ux, uy))?;
-                            pt.raw_set("glow", c.field.glow(ux, uy))?; pt.raw_set("ambient", c.field.ambient(ux, uy))?;
-                            pt.raw_set("dist", c.field.dist(ux, uy))?;
+                            pt.raw_set("glow", c.field.glow(ux, uy))?; pt.raw_set("ambient", c.field.ambient(ux, uy))?; pt.raw_set("dist", c.field.dist(ux, uy))?;
                             data[y * fr.w + x] = g.call::<f32>(pt.clone())?.clamp(0.0, 1.0);
                         }
                     }
@@ -485,11 +447,7 @@ impl UserData for CloudsU {
             Value::Table(t) => {
                 check_keys(&t, &["alpha", "lit", "shade"], "clouds mask")?;
                 let (a, l, s) = (pair(&t, "alpha")?.unwrap_or((0.3, 0.8)), pair(&t, "lit")?, pair(&t, "shade")?);
-                Ok(wrap(c.field.mask(api::current_frame(lua)?, |p| {
-                    paint::smoothstep(a.0, a.1, p.alpha)
-                        * l.map_or(1.0, |l| paint::smoothstep(l.0, l.1, p.lit))
-                        * s.map_or(1.0, |s| paint::smoothstep(s.0, s.1, 1.0 - p.lit))
-                })))
+                Ok(wrap(c.field.mask(api::current_frame(lua)?, |p| paint::smoothstep(a.0, a.1, p.alpha) * l.map_or(1.0, |l| paint::smoothstep(l.0, l.1, p.lit)) * s.map_or(1.0, |s| paint::smoothstep(s.0, s.1, 1.0 - p.lit)))))
             }
             Value::Nil => Ok(wrap(c.field.mask(api::current_frame(lua)?, |p| paint::smoothstep(0.3, 0.8, p.alpha)))),
             o => err(format!("clouds mask: want {{alpha=, lit=, shade=}} or a function, got {}", o.type_name())),
@@ -500,12 +458,13 @@ impl UserData for CloudsU {
 
 fn cloud_of(t: &Table) -> Result<Cloud> {
     let kind: String = t.get::<Option<String>>("kind")?.or(t.get::<Option<String>>(1)?).unwrap_or_else(|| "cumulus".into());
-    let n = |k: &str| -> Result<f32> { num(t, k)?.ok_or_else(|| mlua::Error::runtime(format!("{kind} cloud: needs {k}"))) };
-    let seed = t.get::<Option<u32>>("seed")?.unwrap_or(1);
+    let (n, seed) = (|k: &str| num(t, k)?.ok_or_else(|| mlua::Error::runtime(format!("{kind} cloud: needs {k}"))), t.get::<Option<u32>>("seed")?.unwrap_or(1));
+    let tail = &["seed", "density", "soft", "wind", "breaks", "heap", "reach"];
+    let chk = |head: &[&str]| check_keys(t, &[&["kind"], head, tail].concat(), &kind);
     let mut c = match kind.as_str() {
-        "cumulus" => { check_keys(t, &["kind", "x", "z", "base", "width", "height", "seed", "density", "soft", "wind", "breaks", "heap", "reach"], "cumulus")?; Cloud::cumulus(n("x")?, n("z")?, n("base")?, n("width")?, n("height")?, seed) }
-        "bank" => { check_keys(t, &["kind", "x0", "x1", "z", "depth", "base", "top", "seed", "density", "soft", "wind", "breaks", "heap", "reach"], "bank")?; Cloud::bank(n("x0")?, n("x1")?, n("z")?, n("depth")?, n("base")?, n("top")?, seed) }
-        "stratus" => { check_keys(t, &["kind", "base", "thick", "cover", "seed", "density", "soft", "wind", "breaks", "heap", "reach"], "stratus")?; Cloud::stratus(n("base")?, n("thick")?, n("cover")?, seed) }
+        "cumulus" => { chk(&["x", "z", "base", "width", "height"])?; Cloud::cumulus(n("x")?, n("z")?, n("base")?, n("width")?, n("height")?, seed) }
+        "bank" => { chk(&["x0", "x1", "z", "depth", "base", "top"])?; Cloud::bank(n("x0")?, n("x1")?, n("z")?, n("depth")?, n("base")?, n("top")?, seed) }
+        "stratus" => { chk(&["base", "thick", "cover"])?; Cloud::stratus(n("base")?, n("thick")?, n("cover")?, seed) }
         o => return err(format!("cloud kind {o:?}: cumulus, bank or stratus")),
     };
     if let Some(d) = num(t, "density")? { c = c.density(d); }
@@ -549,17 +508,16 @@ pub fn world_method(lua: &Lua, key: &str) -> Result<Value> {
     if !lua.app_data_ref::<S>().is_some_and(|st| on(&st)) { return Ok(Value::Nil); }
     let f = match key {
         "sky" => lua.create_function(|_, (w, o): (mlua::UserDataRef<WorldU>, Option<Table>)| {
+            opt_keys(o.as_ref(), &["haze", "uneven", "layer", "overcast", "fill", "altitude", "cell", "exposure", "balance"], "sky")?;
             let (mut sky, mut cell, mut exposure, mut balance) = (Sky::new(w.w.sun), 6.0, None, None);
             if let Some(o) = &o {
-                check_keys(o, &["haze", "uneven", "layer", "overcast", "fill", "altitude", "cell", "exposure", "balance"], "sky")?;
                 if let Some(h) = num(o, "haze")? { sky = sky.haze(h); }
                 if let Some(t) = o.get::<Option<Table>>("uneven")? { sky = sky.uneven(t.get(1)?, t.get::<Option<f32>>(2)?.unwrap_or(30_000.0), t.get::<Option<u32>>(3)?.unwrap_or(1)); }
                 if let Some(t) = o.get::<Option<Table>>("layer")? { sky = sky.layer(t.get(1)?, t.get(2)?, t.get(3)?, t.get::<Option<f32>>(4)?.unwrap_or(0.5), t.get::<Option<u32>>(5)?.unwrap_or(1)); }
                 if let Some(v) = num(o, "overcast")? { sky = sky.overcast(v); }
                 if let Some(v) = num(o, "fill")? { sky = sky.fill(v); }
                 if let Some(v) = num(o, "altitude")? { sky = sky.altitude(v); }
-                cell = num(o, "cell")?.unwrap_or(cell);
-                (exposure, balance) = (num(o, "exposure")?, num(o, "balance")?);
+                (cell, exposure, balance) = (num_or(o, "cell", cell)?, num(o, "exposure")?, num(o, "balance")?);
             }
             let mut f = SkyField::new(sky, &w.w, cell);
             if let Some(k) = exposure { f = f.exposure(k); }
@@ -570,11 +528,11 @@ pub fn world_method(lua: &Lua, key: &str) -> Result<Value> {
             let sky = match o.get::<Value>("sky")? { Value::UserData(u) => u.borrow::<SkyU>()?.0.clone(), _ => return err("clouds: needs sky = w:sky{...}") };
             let list: Vec<Cloud> = o.sequence_values::<Table>().map(|t| cloud_of(&t?)).collect::<Result<_>>()?;
             if list.is_empty() { return err("clouds: list at least one {kind=\"cumulus\"|\"bank\"|\"stratus\", ...}"); }
-            Ok(CloudsU { field: Arc::new(Clouds::new(list).field(&sky, &w.w, num(&o, "cell")?.unwrap_or(2.0))), sky })
+            Ok(CloudsU { field: Arc::new(Clouds::new(list).field(&sky, &w.w, num_or(&o, "cell", 2.0)?)), sky })
         })?,
         "ranges" => lua.create_function(|_, (w, o): (mlua::UserDataRef<WorldU>, Table)| {
             check_keys(&o, &["near", "far", "count", "seed", "heights", "irregular", "oblique", "kinds", "regular"], "ranges")?;
-            let mut r = Ranges::new(num(&o, "near")?.unwrap_or(4000.0), num(&o, "far")?.unwrap_or(40_000.0), o.get::<Option<usize>>("count")?.unwrap_or(4), o.get::<Option<u32>>("seed")?.unwrap_or(1));
+            let mut r = Ranges::new(num_or(&o, "near", 4000.0)?, num_or(&o, "far", 40_000.0)?, o.get::<Option<usize>>("count")?.unwrap_or(4), o.get::<Option<u32>>("seed")?.unwrap_or(1));
             if let Some((a, b)) = pair(&o, "heights")? { r = r.heights(a, b); }
             if let Some(k) = num(&o, "irregular")? { r = r.irregular(k); }
             if let Some(k) = num(&o, "oblique")? { r = r.oblique(k); }

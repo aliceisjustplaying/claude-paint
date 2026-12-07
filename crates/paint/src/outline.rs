@@ -14,98 +14,60 @@ pub type P = (f32, f32);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Character {
-    pub wobble: f32,
-    pub wobble_period: f32,
-    pub facet: f32,
-    pub facet_amp: f32,
-    pub notch: f32,
-    pub lobe: f32,
-    pub lobe_height: f32,
-    pub stroke_len: (f32, f32),
-    pub gap: f32,
-    pub gap_len: f32,
-    pub overshoot: f32,
-    pub overshoot_len: f32,
-    pub restate: f32,
-    pub restate_off: f32,
-    pub pressure: f32,
-    pub pressure_var: f32,
-    pub underside: f32,
-    pub ramps: (f32, f32),
-    pub edge: f32,
-    pub edge_var: f32,
-    pub irregularity: f32,
+    pub wobble: f32, pub wobble_period: f32, pub facet: f32, pub facet_amp: f32, pub notch: f32,
+    pub lobe: f32, pub lobe_height: f32, pub stroke_len: (f32, f32), pub gap: f32, pub gap_len: f32,
+    pub overshoot: f32, pub overshoot_len: f32, pub restate: f32, pub restate_off: f32,
+    pub pressure: f32, pub pressure_var: f32, pub underside: f32, pub ramps: (f32, f32),
+    pub edge: f32, pub edge_var: f32, pub irregularity: f32,
 }
 
 impl Character {
-    pub fn firm() -> Self {
-        Character {
-            wobble: 0.009, wobble_period: 0.3, facet: 0.0, facet_amp: 0.0, notch: 0.0, lobe: 0.0, lobe_height: 0.0,
-            stroke_len: (0.35, 0.8), gap: 0.15, gap_len: 0.012, overshoot: 0.45, overshoot_len: 0.02, restate: 0.0,
-            restate_off: 0.002, pressure: 0.75, pressure_var: 0.2, underside: 0.15, ramps: (0.08, 0.2), edge: 0.0, edge_var: 0.0, irregularity: 1.0,
-        }
-    }
-    pub fn searching() -> Self {
-        Character {
-            wobble: 0.01, wobble_period: 0.18, stroke_len: (0.1, 0.28), gap: 0.3, gap_len: 0.012, overshoot: 0.85, overshoot_len: 0.045,
-            restate: 0.7, restate_off: 0.008, pressure: 0.55, pressure_var: 0.35, underside: 0.2, ramps: (0.15, 0.3), edge: 0.004, edge_var: 0.5, ..Self::firm()
-        }
-    }
-    pub fn broken() -> Self {
-        Character {
-            wobble: 0.006, wobble_period: 0.25, facet: 0.045, facet_amp: 0.009, notch: 0.18, stroke_len: (0.06, 0.22), gap: 0.45, gap_len: 0.01,
-            overshoot: 0.3, overshoot_len: 0.015, restate: 0.1, restate_off: 0.003, pressure: 0.7, pressure_var: 0.35, underside: 0.25, ramps: (0.05, 0.15), ..Self::firm()
-        }
-    }
-    pub fn soft() -> Self {
-        Character {
-            wobble: 0.01, wobble_period: 0.3, lobe: 0.06, lobe_height: 0.35, stroke_len: (0.04, 0.14), gap: 0.5, gap_len: 0.01,
-            overshoot: 0.0, overshoot_len: 0.0, restate: 0.2, restate_off: 0.004, pressure: 0.45, pressure_var: 0.4, underside: 0.1, ramps: (0.2, 0.3), edge: 0.012, edge_var: 0.8, ..Self::firm()
-        }
-    }
-    pub fn named(name: &str) -> Option<Self> {
-        Some(match name { "firm" => Self::firm(), "searching" | "sketch" => Self::searching(), "broken" => Self::broken(), "soft" => Self::soft(), _ => return None })
-    }
+    pub fn firm() -> Self { Character { wobble: 0.009, wobble_period: 0.3, facet: 0.0, facet_amp: 0.0, notch: 0.0, lobe: 0.0, lobe_height: 0.0, stroke_len: (0.35, 0.8), gap: 0.15, gap_len: 0.012, overshoot: 0.45, overshoot_len: 0.02, restate: 0.0, restate_off: 0.002, pressure: 0.75, pressure_var: 0.2, underside: 0.15, ramps: (0.08, 0.2), edge: 0.0, edge_var: 0.0, irregularity: 1.0 } }
+    pub fn searching() -> Self { Character { wobble: 0.01, wobble_period: 0.18, stroke_len: (0.1, 0.28), gap: 0.3, gap_len: 0.012, overshoot: 0.85, overshoot_len: 0.045, restate: 0.7, restate_off: 0.008, pressure: 0.55, pressure_var: 0.35, underside: 0.2, ramps: (0.15, 0.3), edge: 0.004, edge_var: 0.5, ..Self::firm() } }
+    pub fn broken() -> Self { Character { wobble: 0.006, wobble_period: 0.25, facet: 0.045, facet_amp: 0.009, notch: 0.18, stroke_len: (0.06, 0.22), gap: 0.45, gap_len: 0.01, overshoot: 0.3, overshoot_len: 0.015, restate: 0.1, restate_off: 0.003, pressure: 0.7, pressure_var: 0.35, underside: 0.25, ramps: (0.05, 0.15), ..Self::firm() } }
+    pub fn soft() -> Self { Character { wobble: 0.01, wobble_period: 0.3, lobe: 0.06, lobe_height: 0.35, stroke_len: (0.04, 0.14), gap: 0.5, gap_len: 0.01, overshoot: 0.0, overshoot_len: 0.0, restate: 0.2, restate_off: 0.004, pressure: 0.45, pressure_var: 0.4, underside: 0.1, ramps: (0.2, 0.3), edge: 0.012, edge_var: 0.8, ..Self::firm() } }
+    pub fn named(name: &str) -> Option<Self> { Some(match name { "firm" => Self::firm(), "searching" | "sketch" => Self::searching(), "broken" => Self::broken(), "soft" => Self::soft(), _ => return None }) }
     pub fn amount(mut self, k: f32) -> Self { self.irregularity *= k.max(0.0); self }
     pub fn applied(mut self) -> Self {
         let k = self.irregularity.max(0.0);
-        self.wobble *= k;
-        self.facet_amp *= k;
-        self.lobe_height *= k;
-        self.restate_off *= k;
-        self.overshoot_len *= k;
-        self.notch = (self.notch * k).min(1.0);
-        self.irregularity = 1.0;
+        self.wobble *= k; self.facet_amp *= k; self.lobe_height *= k; self.restate_off *= k; self.overshoot_len *= k;
+        self.notch = (self.notch * k).min(1.0); self.irregularity = 1.0;
         self
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct Line { pub pts: Vec<P>, pub pressure: Vec<f32>, pub closed: bool, pub corners: Vec<usize> }
-#[derive(Clone, Debug)]
-pub struct Stroke { pub pts: Vec<P>, pub pressure: Vec<f32> }
-#[derive(Clone, Debug)]
-pub struct Bone { pub pts: Vec<P>, pub widths: Vec<f32> }
-#[derive(Clone, Debug)]
-pub struct Outline { pub lines: Vec<Line>, pub strokes: Vec<Stroke>, pub ch: Character, pub scale: f32, pub seed: u64 }
+#[derive(Clone, Debug)] pub struct Line { pub pts: Vec<P>, pub pressure: Vec<f32>, pub closed: bool, pub corners: Vec<usize> }
+#[derive(Clone, Debug)] pub struct Stroke { pub pts: Vec<P>, pub pressure: Vec<f32> }
+#[derive(Clone, Debug)] pub struct Bone { pub pts: Vec<P>, pub widths: Vec<f32> }
+#[derive(Clone, Debug)] pub struct Outline { pub lines: Vec<Line>, pub strokes: Vec<Stroke>, pub ch: Character, pub scale: f32, pub seed: u64 }
 
 pub fn hand_scale(size: f32) -> f32 { size.max(1.0).powf(0.7) * 100f32.powf(0.3) }
 
-fn bbox(pts: impl Iterator<Item = P>) -> (f32, f32, f32, f32) {
-    pts.fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)))
+fn bbox(pts: impl Iterator<Item = P>) -> (f32, f32, f32, f32) { pts.fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1))) }
+fn area2(pts: &[P]) -> f32 { let n = pts.len(); (0..n).map(|i| pts[i].0 * pts[(i + 1) % n].1 - pts[(i + 1) % n].0 * pts[i].1).sum() }
+
+#[inline]
+fn proj(p: P, a: P, b: P) -> (f32, P, f32) {
+    let ((bx, by), (px, py)) = ((b.0 - a.0, b.1 - a.1), (p.0 - a.0, p.1 - a.1));
+    let h = ((px * bx + py * by) / (bx * bx + by * by).max(1e-12)).clamp(0.0, 1.0);
+    let (dx, dy) = (px - bx * h, py - by * h);
+    (h, (a.0 + bx * h, a.1 + by * h), dx * dx + dy * dy)
 }
 
-fn area2(pts: &[P]) -> f32 {
-    let n = pts.len();
-    (0..n).map(|i| pts[i].0 * pts[(i + 1) % n].1 - pts[(i + 1) % n].0 * pts[i].1).sum()
+#[inline]
+fn pt_at(q: &[P], periodic: bool, i: isize) -> P {
+    let n = q.len();
+    if periodic { q[i.rem_euclid(n as isize) as usize] }
+    else if i < 0 { (2.0 * q[0].0 - q[1].0, 2.0 * q[0].1 - q[1].1) }
+    else if i as usize >= n { (2.0 * q[n - 1].0 - q[n - 2].0, 2.0 * q[n - 1].1 - q[n - 2].1) }
+    else { q[i as usize] }
 }
 
 fn cr(p0: P, p1: P, p2: P, p3: P, u: f32) -> P {
     let k = |a: P, b: P| dist(a, b).sqrt().max(1e-4);
     let t1 = k(p0, p1);
     let t2 = t1 + k(p1, p2);
-    let t3 = t2 + k(p2, p3);
-    let t = t1 + u * (t2 - t1);
+    let (t3, t) = (t2 + k(p2, p3), t1 + u * (t2 - t1));
     let l = |a: P, b: P, ta: f32, tb: f32| {
         let (wa, wb) = ((tb - t) / (tb - ta), (t - ta) / (tb - ta));
         (a.0 * wa + b.0 * wb, a.1 * wa + b.1 * wb)
@@ -117,15 +79,9 @@ fn cr(p0: P, p1: P, p2: P, p3: P, u: f32) -> P {
 fn spline(q: &[P], periodic: bool, step: f32) -> Vec<P> {
     let n = q.len();
     if n < 2 { return q.to_vec(); }
-    let at = |i: isize| -> P {
-        if periodic { q[i.rem_euclid(n as isize) as usize] }
-        else if i < 0 { (2.0 * q[0].0 - q[1].0, 2.0 * q[0].1 - q[1].1) }
-        else if i as usize >= n { (2.0 * q[n - 1].0 - q[n - 2].0, 2.0 * q[n - 1].1 - q[n - 2].1) }
-        else { q[i as usize] }
-    };
     let mut out = Vec::new();
     for i in 0..(if periodic { n } else { n - 1 }) as isize {
-        let (p0, p1, p2, p3) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        let (p0, p1, p2, p3) = (pt_at(q, periodic, i - 1), pt_at(q, periodic, i), pt_at(q, periodic, i + 1), pt_at(q, periodic, i + 2));
         let m = ((dist(p1, p2) / (step * 0.5)).ceil() as usize).clamp(1, 4000);
         for j in 0..m { out.push(cr(p0, p1, p2, p3, j as f32 / m as f32)); }
     }
@@ -141,8 +97,7 @@ fn resample(pts: &[P], closed: bool, step: f32) -> Vec<P> {
     let total = *cum.last().unwrap();
     if total < 1e-6 { return vec![p[0]]; }
     let n = ((total / step).round() as usize).max(if closed { 3 } else { 1 });
-    let count = if closed { n } else { n + 1 };
-    let (mut out, mut k) = (Vec::with_capacity(count), 0);
+    let (count, mut out, mut k) = (if closed { n } else { n + 1 }, Vec::with_capacity(n + 1), 0);
     for i in 0..count {
         let s = total * i as f32 / n as f32;
         while k + 2 < cum.len() && cum[k + 1] < s { k += 1; }
@@ -152,14 +107,18 @@ fn resample(pts: &[P], closed: bool, step: f32) -> Vec<P> {
     out
 }
 
+#[inline]
+fn nbr(n: usize, closed: bool, i: usize, k: usize) -> (usize, usize) {
+    if closed { ((i + n - k % n) % n, (i + k) % n) } else { (i.saturating_sub(k), (i + k).min(n - 1)) }
+}
+
 fn turning(pts: &[P], closed: bool, k: usize) -> Vec<f32> {
     let n = pts.len();
     (0..n).map(|i| {
-        let (a, b) = if closed { (pts[(i + n - k % n) % n], pts[(i + k) % n]) }
-            else if i < k || i + k >= n { return 0.0; }
-            else { (pts[i - k], pts[i + k]) };
-        let (u, v) = ((pts[i].0 - a.0, pts[i].1 - a.1), (b.0 - pts[i].0, b.1 - pts[i].1));
-        let (lu, lv) = ((u.0 * u.0 + u.1 * u.1).sqrt(), (v.0 * v.0 + v.1 * v.1).sqrt());
+        if !closed && (i < k || i + k >= n) { return 0.0; }
+        let (ia, ib) = nbr(n, closed, i, k);
+        let ((u, v), (a, b)) = (((pts[i].0 - pts[ia].0, pts[i].1 - pts[ia].1), (pts[ib].0 - pts[i].0, pts[ib].1 - pts[i].1)), (pts[ia], pts[ib]));
+        let (lu, lv) = (dist(pts[i], a), dist(pts[i], b));
         if lu < 1e-6 || lv < 1e-6 { 0.0 } else { ((u.0 * v.0 + u.1 * v.1) / (lu * lv)).clamp(-1.0, 1.0).acos() }
     }).collect()
 }
@@ -171,10 +130,7 @@ pub fn auto_corners(pts: &[P], closed: bool, degrees: f32) -> Vec<bool> {
 
 fn dense_corners(pts: &[P], closed: bool, k: usize, degrees: f32) -> Vec<usize> {
     let (n, t, th) = (pts.len(), turning(pts, closed, k), degrees.to_radians());
-    (0..n).filter(|&i| t[i] > th && (1..=k).all(|j| {
-        let (a, b) = if closed { ((i + n - j % n) % n, (i + j) % n) } else { (i.saturating_sub(j), (i + j).min(n - 1)) };
-        t[i] >= t[a] && t[i] > t[b]
-    })).collect()
+    (0..n).filter(|&i| t[i] > th && (1..=k).all(|j| { let (a, b) = nbr(n, closed, i, j); t[i] >= t[a] && t[i] > t[b] })).collect()
 }
 
 struct Along { n: Fbm, total: f32, closed: bool }
@@ -184,9 +140,7 @@ impl Along {
         if self.closed {
             let (r, a) = (self.total / TAU, s / self.total.max(1e-6) * TAU);
             1.4 * self.n.get(r * a.cos() + 7.3, r * a.sin() - 3.1)
-        } else {
-            1.4 * self.n.get(s, 11.7)
-        }
+        } else { 1.4 * self.n.get(s, 11.7) }
     }
 }
 
@@ -206,17 +160,17 @@ fn knots_ln(rng: &mut Rng, total: f32, mean: f32, sigma: f32) -> Vec<f32> {
     s
 }
 
-fn knot_value(ks: &[f32], vs: &[f32], s: f32) -> f32 {
-    let i = ks.partition_point(|&k| k <= s).clamp(1, ks.len() - 1);
-    let t = ((s - ks[i - 1]) / (ks[i] - ks[i - 1]).max(1e-6)).clamp(0.0, 1.0);
-    vs[i - 1] + (vs[i] - vs[i - 1]) * t
+#[inline]
+fn knot_span(ks: &[f32], s: f32) -> (usize, f32) {
+    let j = ks.partition_point(|&k| k <= s).clamp(1, ks.len() - 1);
+    (j, ((s - ks[j - 1]) / (ks[j] - ks[j - 1]).max(1e-6)).clamp(0.0, 1.0))
 }
 
 fn tangents(pts: &[P], closed: bool, k: usize) -> Vec<P> {
     let n = pts.len();
     (0..n).map(|i| {
-        let (a, b) = if closed { (pts[(i + n - k % n) % n], pts[(i + k) % n]) } else { (pts[i.saturating_sub(k)], pts[(i + k).min(n - 1)]) };
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let (ia, ib) = nbr(n, closed, i, k);
+        let (dx, dy) = (pts[ib].0 - pts[ia].0, pts[ib].1 - pts[ia].1);
         let l = (dx * dx + dy * dy).sqrt().max(1e-9);
         (dx / l, dy / l)
     }).collect()
@@ -241,10 +195,9 @@ fn relax(pts: &mut [P], closed: bool, passes: usize, keep: &[usize]) {
 
 #[inline]
 fn cap_eval(x: f32, y: f32, a: P, b: P, ra: f32, rb: f32) -> (f32, f32) {
-    let ((bx, by), (px, py)) = ((b.0 - a.0, b.1 - a.1), (x - a.0, y - a.1));
-    let h = ((px * bx + py * by) / (bx * bx + by * by).max(1e-12)).clamp(0.0, 1.0);
+    let (h, _, d2) = proj((x, y), a, b);
     let r = ra + (rb - ra) * h;
-    (((px - bx * h).powi(2) + (py - by * h).powi(2)).sqrt() - r, r)
+    (d2.sqrt() - r, r)
 }
 
 struct Plan { pts: Vec<P>, closed: bool, corners: Vec<usize>, room: Vec<f32> }
@@ -267,8 +220,8 @@ impl Outline {
             else if n < 3 { idx = vec![0, 1]; }
             let m = idx.len();
             let mut spans: Vec<Vec<P>> = (0..if closed { m } else { m - 1 }).map(|s| {
-                let (a, b) = (idx[s], idx[(s + 1) % m]);
-                let (mut span, mut i) = (vec![q[a]], a);
+                let (a, b, mut span) = (idx[s], idx[(s + 1) % m], vec![q[idx[s]]]);
+                let mut i = a;
                 loop { i = (i + 1) % n; span.push(q[i]); if i == b { break; } }
                 span
             }).collect();
@@ -290,58 +243,52 @@ impl Outline {
     }
 
     pub fn body(limbs: &[Bone], blend: f32, ch: Character, seed: u64, size: Option<f32>, nearest: bool) -> Outline {
+        let w_at = |b: &Bone, i: usize| b.widths.get(i).or(b.widths.last()).copied().unwrap_or(1.0);
         let limbs: Vec<Bone> = limbs.iter().enumerate().map(|(k, l)| {
             let mut l = l.clone();
             if k == 0 || l.pts.is_empty() || limbs[0].pts.is_empty() { return l; }
-            let (r, s0, mut best) = (l.widths.first().copied().unwrap_or(1.0) * 0.5, l.pts[0], (f32::MAX, l.pts[0], 0.0));
+            let (r, s0, mut best) = (w_at(&l, 0) * 0.5, l.pts[0], (f32::MAX, l.pts[0], 0.0));
             for (j, spine) in limbs.iter().enumerate() {
                 if (!nearest && j != 0) || (nearest && j == k) { continue; }
                 for i in 0..spine.pts.len() {
                     let (a, b) = (spine.pts[i], spine.pts[(i + 1).min(spine.pts.len() - 1)]);
-                    let (wa, wb) = (spine.widths.get(i).or(spine.widths.last()).copied().unwrap_or(1.0), spine.widths.get(i + 1).or(spine.widths.last()).copied().unwrap_or(1.0));
-                    let (bx, by) = (b.0 - a.0, b.1 - a.1);
-                    let h = (((s0.0 - a.0) * bx + (s0.1 - a.1) * by) / (bx * bx + by * by).max(1e-12)).clamp(0.0, 1.0);
-                    let c = (a.0 + bx * h, a.1 + by * h);
-                    let d = dist(s0, c);
-                    if d < best.0 { best = (d, c, 0.5 * (wa + (wb - wa) * h)); }
+                    let (h, c, d2) = proj(s0, a, b);
+                    let d = d2.sqrt();
+                    if d < best.0 { best = (d, c, 0.5 * crate::lerp(w_at(spine, i), w_at(spine, i + 1), h)); }
                 }
             }
             let (d, c, rs) = best;
             if d > rs - r * 0.5 && d > 1e-4 && (!nearest || d - rs <= 2.0 * r) {
                 let reach = d - rs + r;
                 l.pts.insert(0, (s0.0 + (c.0 - s0.0) / d * reach, s0.1 + (c.1 - s0.1) / d * reach));
-                l.widths.insert(0, l.widths.first().copied().unwrap_or(1.0));
+                l.widths.insert(0, w_at(&l, 0));
             }
             l
         }).collect();
-        let (mut caps, mut min_r, mut all) = (Vec::new(), f32::MAX, Vec::new());
+        let (mut caps, mut min_r, mut bb) = (Vec::new(), f32::MAX, (f32::MAX, f32::MAX, f32::MIN, f32::MIN));
         for l in &limbs {
             if l.pts.is_empty() { continue; }
-            let w = |i: usize| l.widths.get(i).or(l.widths.last()).copied().unwrap_or(1.0).max(0.02) * 0.5;
-            let (n, mut c) = (l.pts.len(), Vec::new());
+            let (w, n, mut c) = (|i: usize| w_at(l, i).max(0.02) * 0.5, l.pts.len(), Vec::new());
             if n == 1 { c.push((l.pts[0], l.pts[0], w(0), w(0))); }
             for i in 0..n.saturating_sub(1) {
-                let (p0, p1, p2, p3) = (
-                    if i == 0 { (2.0 * l.pts[0].0 - l.pts[1].0, 2.0 * l.pts[0].1 - l.pts[1].1) } else { l.pts[i - 1] },
-                    l.pts[i], l.pts[i + 1],
-                    if i + 2 < n { l.pts[i + 2] } else { (2.0 * l.pts[n - 1].0 - l.pts[n - 2].0, 2.0 * l.pts[n - 1].1 - l.pts[n - 2].1) },
-                );
+                let ii = i as isize;
+                let (p0, p1, p2, p3) = (pt_at(&l.pts, false, ii - 1), l.pts[i], l.pts[i + 1], pt_at(&l.pts, false, ii + 2));
                 let (k, mut prev) = (((dist(p1, p2) / (w(i).min(w(i + 1)) * 0.5)).ceil() as usize).clamp(2, 200), p1);
                 for j in 1..=k {
                     let u = j as f32 / k as f32;
                     let p = cr(p0, p1, p2, p3, u);
-                    c.push((prev, p, w(i) + (w(i + 1) - w(i)) * (j - 1) as f32 / k as f32, w(i) + (w(i + 1) - w(i)) * u));
+                    c.push((prev, p, crate::lerp(w(i), w(i + 1), (j - 1) as f32 / k as f32), crate::lerp(w(i), w(i + 1), u)));
                     prev = p;
                 }
             }
             for &(a, b, ra, rb) in &c {
                 min_r = min_r.min(ra.min(rb));
-                all.extend([(a.0 - ra, a.1 - ra), (b.0 + rb, b.1 + rb), (a.0 + ra, a.1 + ra), (b.0 - rb, b.1 - rb)]);
+                bb = (bb.0.min(a.0 - ra).min(b.0 - rb), bb.1.min(a.1 - ra).min(b.1 - rb), bb.2.max(a.0 + ra).max(b.0 + rb), bb.3.max(a.1 + ra).max(b.1 + rb));
             }
             caps.push(c);
         }
         if caps.is_empty() { return Outline { lines: Vec::new(), strokes: Vec::new(), ch, scale: 1.0, seed }; }
-        let (x0, y0, x1, y1) = bbox(all.into_iter());
+        let (x0, y0, x1, y1) = bb;
         let scale = size.unwrap_or_else(|| hand_scale(((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt()));
         let (step, g) = ((scale / 400.0).clamp(0.1, 1.0), (scale / 250.0).min(min_r * 0.6).max(0.02));
         let mean_r: Vec<f32> = caps.iter().map(|c| c.iter().map(|q| q.2 + q.3).sum::<f32>() / (2.0 * c.len() as f32)).collect();
@@ -365,9 +312,11 @@ impl Outline {
     }
 
     pub fn offset(&self, d: f32, amount: f32) -> Outline {
-        let ch = self.ch.amount(amount);
-        let seed = self.seed.wrapping_mul(0x9E3779B97F4A7C15).wrapping_add((d * 1000.0) as i64 as u64);
-        let (step, mut plans) = ((self.scale / 400.0).clamp(0.1, 1.0), Vec::new());
+        let (ch, seed, step, mut plans) = (
+            self.ch.amount(amount),
+            self.seed.wrapping_mul(0x9E3779B97F4A7C15).wrapping_add((d * 1000.0) as i64 as u64),
+            (self.scale / 400.0).clamp(0.1, 1.0), Vec::new(),
+        );
         let closed: Vec<&Line> = self.lines.iter().filter(|l| l.closed).collect();
         if !closed.is_empty() {
             let segs: Vec<(P, P)> = closed.iter().flat_map(|l| (0..l.pts.len()).map(|i| (l.pts[i], l.pts[(i + 1) % l.pts.len()]))).collect();
@@ -401,31 +350,21 @@ impl Outline {
         m.soften(move |x, y| e * (1.0 + k * 1.3 * var.get(x, y)).max(0.1))
     }
 
-    pub fn mask(&self, f: Frame) -> Mask {
-        let s = self.lines.iter().filter(|l| l.closed).fold(Shape::new(), |s, l| s.poly(&l.pts));
-        self.edge(Mask::from_shape(f, s))
-    }
-
+    pub fn mask(&self, f: Frame) -> Mask { self.edge(Mask::from_shape(f, self.lines.iter().filter(|l| l.closed).fold(Shape::new(), |s, l| s.poly(&l.pts)))) }
     pub fn below(&self, f: Frame, bottom: f32) -> Mask {
-        let s = self.lines.iter().fold(Shape::new(), |s, l| if l.closed { s.poly(&l.pts) } else { s.below(&l.pts, bottom) });
-        self.edge(Mask::from_shape(f, s))
+        self.edge(Mask::from_shape(f, self.lines.iter().fold(Shape::new(), |s, l| if l.closed { s.poly(&l.pts) } else { s.below(&l.pts, bottom) })))
     }
     pub fn above(&self, f: Frame) -> Mask { self.below(f, -1.0) }
 
     pub fn band(&self, f: Frame, width: f32, taper: f32) -> Mask {
         let (mut s, sp) = (Shape::new(), (width * 0.4).max(0.2));
         for l in &self.lines {
-            let pmax = l.pressure.iter().copied().fold(1e-3, f32::max);
-            let (mut pts, mut pr) = (l.pts.clone(), l.pressure.clone());
+            let (pmax, mut pts, mut pr) = (l.pressure.iter().copied().fold(1e-3, f32::max), l.pts.clone(), l.pressure.clone());
             if l.closed { pts.push(pts[0]); pr.push(pr[0]); }
             let (mut keep_p, mut keep_w, mut acc) = (Vec::new(), Vec::new(), f32::MAX);
             for i in 0..pts.len() {
                 if i > 0 { acc += dist(pts[i - 1], pts[i]); }
-                if acc >= sp || i + 1 == pts.len() {
-                    keep_p.push(pts[i]);
-                    keep_w.push(width * (1.0 - taper + taper * pr[i] / pmax));
-                    acc = 0.0;
-                }
+                if acc >= sp || i + 1 == pts.len() { keep_p.push(pts[i]); keep_w.push(width * (1.0 - taper + taper * pr[i] / pmax)); acc = 0.0; }
             }
             s = s.add(Shape::new().ribbon(&keep_p, &keep_w));
         }
@@ -442,12 +381,11 @@ impl Outline {
         for i in 0..segs {
             let ((a, b), d) = ((l.pts[i], l.pts[(i + 1) % n]), dist(l.pts[i], l.pts[(i + 1) % n]));
             if acc + d >= want || i + 1 == segs {
-                let u = ((want - acc) / d.max(1e-9)).clamp(0.0, 1.0);
-                let (t0, t1) = (tan[i], tan[(i + 1) % n]);
-                let (tx, ty) = (t0.0 + (t1.0 - t0.0) * u, t0.1 + (t1.1 - t0.1) * u);
+                let (u, (t0, t1)) = (((want - acc) / d.max(1e-9)).clamp(0.0, 1.0), (tan[i], tan[(i + 1) % n]));
+                let (tx, ty) = (crate::lerp(t0.0, t1.0, u), crate::lerp(t0.1, t1.1, u));
                 let tl = (tx * tx + ty * ty).sqrt().max(1e-9);
                 let tg = (tx / tl, ty / tl);
-                return Some(((a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u), tg, if l.closed { (-tg.1, tg.0) } else { (tg.1, -tg.0) }));
+                return Some(((crate::lerp(a.0, b.0, u), crate::lerp(a.1, b.1, u)), tg, if l.closed { (-tg.1, tg.0) } else { (tg.1, -tg.0) }));
             }
             acc += d;
         }
@@ -456,24 +394,17 @@ impl Outline {
 
     pub fn gestures(&self, pressure: f32, shake: f32) -> Vec<Gesture> {
         self.strokes.iter().filter(|s| s.pts.len() >= 2).map(|s| {
-            let pm = s.pressure.iter().sum::<f32>() / s.pressure.len() as f32;
-            let knots = 12.min(s.pressure.len());
-            let swell: Vec<f32> = (0..knots).map(|k| {
-                s.pressure[((k as f32 / (knots - 1).max(1) as f32) * (s.pressure.len() - 1) as f32).round() as usize] / pm.max(1e-3)
-            }).collect();
+            let (pm, knots) = (s.pressure.iter().sum::<f32>() / s.pressure.len() as f32, 12.min(s.pressure.len()));
+            let swell: Vec<f32> = (0..knots).map(|k| s.pressure[((k as f32 / (knots - 1).max(1) as f32) * (s.pressure.len() - 1) as f32).round() as usize] / pm.max(1e-3)).collect();
             let p = (pm * pressure).clamp(0.0, 1.0);
             Gesture::new(s.pts.clone()).pressure(p, p).ramps(self.ch.ramps.0, self.ch.ramps.1).swell(swell).shake(shake).orient(Orient::Across)
         }).collect()
     }
 
-    pub fn paint(&self, c: &mut Canvas, held: &mut Held, pressure: f32, clip: Option<&Mask>) {
-        for g in self.gestures(pressure, 0.3) { c.drag(held, &g, clip); }
-    }
+    pub fn paint(&self, c: &mut Canvas, held: &mut Held, pressure: f32, clip: Option<&Mask>) { for g in self.gestures(pressure, 0.3) { c.drag(held, &g, clip); } }
 }
 
-fn line_len(l: &Line) -> f32 {
-    length(&l.pts) + if l.closed && l.pts.len() > 1 { dist(*l.pts.last().unwrap(), l.pts[0]) } else { 0.0 }
-}
+fn line_len(l: &Line) -> f32 { length(&l.pts) + if l.closed && l.pts.len() > 1 { dist(*l.pts.last().unwrap(), l.pts[0]) } else { 0.0 } }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
     if k <= 1e-6 { return a.min(b); }
@@ -484,10 +415,8 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 fn signed_distance(segs: &[(P, P)], x: f32, y: f32) -> f32 {
     let (mut d2, mut inside) = (f32::MAX, false);
     for &(a, b) in segs {
-        let ((bx, by), (px, py)) = ((b.0 - a.0, b.1 - a.1), (x - a.0, y - a.1));
-        let h = ((px * bx + py * by) / (bx * bx + by * by).max(1e-12)).clamp(0.0, 1.0);
-        d2 = d2.min((px - bx * h).powi(2) + (py - by * h).powi(2));
-        if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * bx { inside = !inside; }
+        d2 = d2.min(proj((x, y), a, b).2);
+        if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0) { inside = !inside; }
     }
     if inside { d2.sqrt() } else { -d2.sqrt() }
 }
@@ -512,14 +441,10 @@ fn contour_of(x0: f32, y0: f32, x1: f32, y1: f32, g: f32, field: impl Fn(f32, f3
             if c.iter().all(|&b| b) || c.iter().all(|&b| !b) { continue; }
             let edges = [2 * idx[0], 2 * idx[1] + 1, 2 * idx[3], 2 * idx[0] + 1];
             let (mut cross, mut m) = ([(0usize, false); 4], 0);
-            for k in 0..4 {
-                if c[k] != c[(k + 1) % 4] { cross[m] = (edges[k], c[(k + 1) % 4]); m += 1; }
-            }
+            for k in 0..4 { if c[k] != c[(k + 1) % 4] { cross[m] = (edges[k], c[(k + 1) % 4]); m += 1; } }
             let center_in = idx.iter().map(|&q| v[q]).sum::<f32>() > 0.0;
             for k in 0..m {
-                if cross[k].1 {
-                    next[cross[k].0] = (if m == 4 && center_in { cross[(k + m - 1) % m].0 } else { cross[(k + 1) % m].0 }) as u32;
-                }
+                if cross[k].1 { next[cross[k].0] = (if m == 4 && center_in { cross[(k + m - 1) % m].0 } else { cross[(k + 1) % m].0 }) as u32; }
             }
         }
     }
@@ -527,12 +452,7 @@ fn contour_of(x0: f32, y0: f32, x1: f32, y1: f32, g: f32, field: impl Fn(f32, f3
     for s in 0..next.len() {
         if next[s] == NONE { continue; }
         let (mut lp, mut e) = (Vec::new(), s);
-        while next[e] != NONE {
-            let n = next[e] as usize;
-            next[e] = NONE;
-            lp.push(point(e));
-            e = n;
-        }
+        while next[e] != NONE { let n = next[e] as usize; next[e] = NONE; lp.push(point(e)); e = n; }
         if lp.len() >= 4 { loops.push(lp); }
     }
     loops
@@ -554,8 +474,7 @@ fn hand_line(plan: Plan, ch: &Character, seed: u32, scale: f32, step: f32, rng: 
     let (n, cum) = (pts.len(), arclen(&pts));
     let total = cum[n - 1] + if closed { dist(pts[n - 1], pts[0]) } else { 0.0 };
     let nrm = normals(&pts, closed, ((scale * 0.01 / step).round() as usize).clamp(1, n / 4 + 1));
-    let wob = Along::new(seed, 3, ch.wobble_period * scale, total, closed);
-    let press = Along::new(seed.wrapping_add(101), 3, 0.2 * scale, total, closed);
+    let (wob, press) = (Along::new(seed, 3, ch.wobble_period * scale, total, closed), Along::new(seed.wrapping_add(101), 3, 0.2 * scale, total, closed));
     let facet = (ch.facet > 0.0).then(|| {
         let ks = knots_ln(rng, total, ch.facet * scale, 0.5);
         let mut vs: Vec<f32> = ks.iter().map(|_| rng.normal() * ch.facet_amp * scale).collect();
@@ -580,10 +499,14 @@ fn hand_line(plan: Plan, ch: &Character, seed: u32, scale: f32, step: f32, rng: 
         let s = cum[i];
         let mut d = ch.wobble * scale * wob.get(s);
         if let Some((ks, vs, env)) = &facet {
-            d += knot_value(ks, vs, s) * (0.5 + 1.1 * env.get(s)).clamp(0.08, 1.8) * fit(i, ch.facet * scale);
+            let (j, t) = knot_span(ks, s);
+            d += crate::lerp(vs[j - 1], vs[j], t) * (0.5 + 1.1 * env.get(s)).clamp(0.08, 1.8) * fit(i, ch.facet * scale);
         }
         for (ks, hs, bs) in lobes.iter().flatten() {
-            d += lobe_offset(ks, hs, bs, s) * fit(i, ch.lobe * scale);
+            if !hs.is_empty() {
+                let (j, u) = knot_span(ks, s);
+                d += (crate::lerp(bs[j - 1], bs[j], u) + hs[j - 1] * (PI * u).sin().max(0.0).powf(0.6)) * fit(i, ch.lobe * scale);
+            }
         }
         out.push((pts[i].0 + nrm[i].0 * d, pts[i].1 + nrm[i].1 * d));
         pressure.push((ch.pressure * (1.0 + ch.pressure_var * press.get(s)) + ch.underside * nrm[i].1.max(0.0)).clamp(0.05, 1.0));
@@ -600,13 +523,6 @@ fn lobe_troughs(hs: &[f32], closed: bool) -> Vec<f32> {
     for k in 1..m { bs.push(-0.275 * (hs[k - 1] + hs[k])); }
     bs.push(-0.55 * if closed { ends } else { hs[m - 1] });
     bs
-}
-
-fn lobe_offset(ks: &[f32], hs: &[f32], bs: &[f32], s: f32) -> f32 {
-    if hs.is_empty() { return 0.0; }
-    let j = ks.partition_point(|&x| x <= s).clamp(1, ks.len() - 1);
-    let u = ((s - ks[j - 1]) / (ks[j] - ks[j - 1]).max(1e-6)).clamp(0.0, 1.0);
-    bs[j - 1] + (bs[j] - bs[j - 1]) * u + hs[j - 1] * (PI * u).sin().max(0.0).powf(0.6)
 }
 
 fn plan_strokes(l: &Line, ch: &Character, scale: f32, step: f32, rng: &mut Rng, out: &mut Vec<Stroke>) {
@@ -628,23 +544,26 @@ fn plan_strokes(l: &Line, ch: &Character, scale: f32, step: f32, rng: &mut Rng, 
         if l.closed { Some((start as isize + o).rem_euclid(n as isize) as usize) }
         else if o >= 0 && (o as usize) < n { Some(o as usize) } else { None }
     };
+    let build = |lo: isize, hi: isize, off0: f32, off1: f32, pk: f32| {
+        let (m, mut s) = ((hi - lo).max(1) as f32, Stroke { pts: Vec::new(), pressure: Vec::new() });
+        for o in lo..=hi {
+            if let Some(i) = idx(o) {
+                let off = crate::lerp(off0, off1, (o - lo) as f32 / m);
+                s.pts.push((l.pts[i].0 + nrm[i].0 * off, l.pts[i].1 + nrm[i].1 * off));
+                s.pressure.push((l.pressure[i] * pk).min(1.0));
+            }
+        }
+        s
+    };
     let gap = steps(ch.gap_len * scale);
     for w in lifts.windows(2) {
         let (a, b) = (w[0] as isize, w[1] as isize);
         let mut a2 = a;
         if a > 0 || l.closed {
-            if rng.f() < ch.gap { a2 += (gap as f32 * rng.range(0.4, 1.4)) as isize; }
-            else { a2 -= (gap as f32 * rng.range(0.0, 1.0)) as isize; }
+            a2 += if rng.f() < ch.gap { (gap as f32 * rng.range(0.4, 1.4)) as isize } else { -((gap as f32 * rng.range(0.0, 1.0)) as isize) };
         }
         if b - a2 < 2 { continue; }
-        let (drift, pk, m) = ((rng.normal() * ch.restate_off * scale, rng.normal() * ch.restate_off * scale), rng.range(0.85, 1.1), (b - a2) as f32);
-        let mut s = Stroke { pts: Vec::new(), pressure: Vec::new() };
-        for o in a2..=b {
-            let Some(i) = idx(o) else { continue };
-            let off = drift.0 * (1.0 - (o - a2) as f32 / m) + drift.1 * ((o - a2) as f32 / m);
-            s.pts.push((l.pts[i].0 + nrm[i].0 * off, l.pts[i].1 + nrm[i].1 * off));
-            s.pressure.push((l.pressure[i] * pk).min(1.0));
-        }
+        let mut s = build(a2, b, rng.normal() * ch.restate_off * scale, rng.normal() * ch.restate_off * scale, rng.range(0.85, 1.1));
         let over = |rng: &mut Rng, at: usize, dir: f32, s: &mut Stroke, front: bool| {
             let (len, bend, t) = (ch.overshoot_len * scale * rng.range(0.5, 1.4), rng.normal() * 0.25, tan[at]);
             let (p0, pr, k) = (if front { s.pts[0] } else { *s.pts.last().unwrap() }, if front { s.pressure[0] } else { *s.pressure.last().unwrap() }, steps(len).max(2));
@@ -666,10 +585,7 @@ fn plan_strokes(l: &Line, ch: &Character, scale: f32, step: f32, rng: &mut Rng, 
                 let len = (b - a) as f32 * rng.range(0.4, 0.9);
                 let o0 = a + (((b - a) as f32 - len).max(0.0) * rng.f()) as isize;
                 let off = rng.normal() * ch.restate_off * scale * 1.5;
-                let mut s = Stroke { pts: Vec::new(), pressure: Vec::new() };
-                for o in o0..=o0 + len as isize {
-                    if let Some(i) = idx(o) { s.pts.push((l.pts[i].0 + nrm[i].0 * off, l.pts[i].1 + nrm[i].1 * off)); s.pressure.push(l.pressure[i] * 0.7); }
-                }
+                let s = build(o0, o0 + len as isize, off, off, 0.7);
                 if s.pts.len() >= 3 { out.push(s); }
             }
             r -= 1.0;

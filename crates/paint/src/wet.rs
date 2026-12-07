@@ -114,6 +114,16 @@ impl Latent {
     }
 
     #[inline(always)]
+    pub(crate) fn div_color(&mut self, divisor: f32, lat_len: usize) {
+        let mut m = self.mask & ((1u64 << lat_len) - 1);
+        while m != 0 {
+            let k = m.trailing_zeros() as usize;
+            m &= m - 1;
+            self.color[k] /= divisor;
+        }
+    }
+
+    #[inline(always)]
     pub(crate) fn scale_color(&mut self, factor: f32, lat_len: usize) {
         let mut m = self.mask & ((1u64 << lat_len) - 1);
         while m != 0 {
@@ -164,8 +174,7 @@ impl Latent {
         }
         let (volume, mut lat, hide) = Self::mix_layers(layers);
         if layers.len() > 1 {
-            let inv = 1.0 / volume;
-            for layer in layers.iter_mut() { layer.share *= inv; }
+            for layer in layers.iter_mut() { layer.share /= volume; }
             std::mem::swap(&mut lat.layers, layers);
         } else {
             layers.clear();

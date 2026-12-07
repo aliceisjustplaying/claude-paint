@@ -279,14 +279,13 @@ unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f3
         br.solvent += got_s;
         let got_v = got[VOL];
         if got_v > 0.0 {
-            let inv = 1.0 / got_v;
             let mut got_l = Latent::default();
-            if !got_parts.is_empty() { got_l.parts = got_parts; got_l.scale_parts(inv); }
+            if !got_parts.is_empty() { got_l.parts = got_parts; for p in &mut got_l.parts { p.1 /= got_v; } }
             got_l.mask = got_mask;
             let mut bits = got_mask;
-            while bits != 0 { let k = bits.trailing_zeros() as usize; bits &= bits - 1; got_l.color[k] = got[LAT0 + k] * inv; }
-            let got_h: Prop = std::array::from_fn(|k| got[HIDE0 + k] * inv);
-            br.cure = mix_cure(br.cure, br.vol, got[CURE] * inv, got_v);
+            while bits != 0 { let k = bits.trailing_zeros() as usize; bits &= bits - 1; got_l.color[k] = got[LAT0 + k] / got_v; }
+            let got_h: Prop = std::array::from_fn(|k| got[HIDE0 + k] / got_v);
+            br.cure = mix_cure(br.cure, br.vol, got[CURE] / got_v, got_v);
             mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
         }
         let pad = (off + 2.0) as usize;

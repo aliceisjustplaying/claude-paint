@@ -2,82 +2,65 @@
 
 use crate::canvas::Canvas;
 use crate::color::Rgb;
+use crate::form::{bisect, cross};
 use crate::graphite::{Drawing, cover, mask_bounds, project_rect, resin_darken, uncover};
+use crate::path::dist;
 use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_6, PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Section { Round { d_mm: f32 }, Square { side_mm: f32 } }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Stick {
-    pub section: Section,
-    pub length_mm: f32,
-    pub facets: Vec<[f32; 4]>,
-    pub hardness: f32,
-    pub wear: f32,
-    pub color: Rgb,
-}
+pub struct Stick { pub section: Section, pub length_mm: f32, pub facets: Vec<[f32; 4]>, pub hardness: f32, pub wear: f32, pub color: Rgb }
 
 pub const PARTICLE_UM: f32 = 6.0;
-const CRUST_UM: f32 = 3.0;
-const CRUST_WEAR: f32 = 0.5;
-const FACE_MM: f32 = 0.02;
-const MAX_FACETS: usize = 48;
 pub const LAND_S: f32 = 0.05;
 pub const LIFT_S: f32 = 0.04;
 pub const SHED: f32 = 1.0 - 1.0 / 6.6;
 pub const CRUMB_UM: f32 = 150.0;
 pub(crate) const CRUMB_MIN_UM: f32 = 5.0;
-const SETTLE_MM: f32 = 3.0;
+const CRUST_UM: f32 = 3.0; const CRUST_WEAR: f32 = 0.5; const FACE_MM: f32 = 0.02;
+const MAX_FACETS: usize = 48; const SETTLE_MM: f32 = 3.0;
+
+#[inline] pub(crate) fn particle_cover(v: f32) -> f32 { 1.0 - (-v / PARTICLE_UM).exp() }
+#[inline] pub(crate) fn seed_xy(x: f32, y: f32, salt: u64) -> crate::rng::Rng {
+    crate::rng::Rng::new((x.to_bits() as u64) << 32 ^ y.to_bits() as u64 ^ salt)
+}
 
 impl Stick {
-    fn mechanics(soft: f32) -> (f32, f32) {
+    fn new(section: Section, length_mm: f32, facets: Vec<[f32; 4]>, color: Rgb, soft: f32) -> Stick {
         let s = soft.clamp(0.0, 1.0);
-        (10f32.powf(crate::lerp(30f32.log10(), 2f32.log10(), s)), crate::lerp(0.01, 0.06, s))
+        let (hardness, wear) = (10f32.powf(crate::lerp(30f32.log10(), 2f32.log10(), s)), crate::lerp(0.01, 0.06, s));
+        Stick { section, length_mm, facets, hardness, wear, color }
     }
 
     pub fn round(color: Rgb, soft: f32, d_mm: f32) -> Stick {
-        let (r, mut facets) = (0.5 * d_mm, vec![[0.0, 0.0, -1.0, 0.0]]);
-        for k in 0..12 {
-            let (sa, ca) = (k as f32 * TAU / 12.0).sin_cos();
-            facets.push([FRAC_1_SQRT_2 * ca, FRAC_1_SQRT_2 * sa, -FRAC_1_SQRT_2, FRAC_1_SQRT_2 * (r - 0.4)]);
-        }
-        let (hardness, wear) = Self::mechanics(soft);
-        Stick { section: Section::Round { d_mm }, length_mm: 65.0, facets, hardness, wear, color }
+        let mut facets = vec![[0.0, 0.0, -1.0, 0.0]];
+        facets.extend((0..12).map(|k| { let (sa, ca) = (k as f32 * TAU / 12.0).sin_cos(); [FRAC_1_SQRT_2 * ca, FRAC_1_SQRT_2 * sa, -FRAC_1_SQRT_2, FRAC_1_SQRT_2 * (0.5 * d_mm - 0.4)] }));
+        Self::new(Section::Round { d_mm }, 65.0, facets, color, soft)
     }
 
-    pub fn square(color: Rgb, soft: f32, side_mm: f32) -> Stick {
-        let (hardness, wear) = Self::mechanics(soft);
-        Stick { section: Section::Square { side_mm }, length_mm: 75.0, facets: vec![[0.0, 0.0, -1.0, 0.0]], hardness, wear, color }
-    }
+    pub fn square(color: Rgb, soft: f32, side_mm: f32) -> Stick { Self::new(Section::Square { side_mm }, 75.0, vec![[0.0, 0.0, -1.0, 0.0]], color, soft) }
 
     pub fn pencil(color: Rgb, soft: f32, d_mm: f32) -> Stick {
         let ((c, s), mut facets) = (0.22f32.sin_cos(), vec![[0.0, 0.0, -1.0, -0.15]]);
-        for k in 0..8 {
-            let (sa, ca) = (k as f32 * TAU / 8.0 + 0.2).sin_cos();
-            facets.push([s * ca, s * sa, -c, 0.0]);
-        }
-        let (hardness, wear) = Self::mechanics(soft);
-        Stick { section: Section::Round { d_mm }, length_mm: 120.0, facets, hardness, wear, color }
+        facets.extend((0..8).map(|k| { let (sa, ca) = (k as f32 * TAU / 8.0 + 0.2).sin_cos(); [s * ca, s * sa, -c, 0.0] }));
+        Self::new(Section::Round { d_mm }, 120.0, facets, color, soft)
     }
 
-    fn radius(&self) -> f32 {
-        match self.section { Section::Round { d_mm } => 0.5 * d_mm, Section::Square { side_mm } => FRAC_1_SQRT_2 * side_mm }
-    }
+    fn radius(&self) -> f32 { match self.section { Section::Round { d_mm } => 0.5 * d_mm, Section::Square { side_mm } => FRAC_1_SQRT_2 * side_mm } }
 
     #[inline]
     fn ray(&self, q0: [f32; 3], e: [f32; 3], facet_ne: &[f32]) -> Option<f32> {
         let (mut lo, mut hi) = (f32::NEG_INFINITY, f32::INFINITY);
         let half = |lo: &mut f32, hi: &mut f32, a: f32, b: f32| {
             if a.abs() < 1e-9 { if b < 0.0 { *lo = f32::INFINITY; } }
-            else if a > 0.0 { *hi = hi.min(b / a); }
-            else { *lo = lo.max(b / a); }
+            else if a > 0.0 { *hi = hi.min(b / a); } else { *lo = lo.max(b / a); }
         };
         match self.section {
             Section::Square { side_mm } => {
                 let s = 0.5 * side_mm;
-                half(&mut lo, &mut hi, e[0], s - q0[0]); half(&mut lo, &mut hi, -e[0], s + q0[0]);
-                half(&mut lo, &mut hi, e[1], s - q0[1]); half(&mut lo, &mut hi, -e[1], s + q0[1]);
+                for i in 0..2 { half(&mut lo, &mut hi, e[i], s - q0[i]); half(&mut lo, &mut hi, -e[i], s + q0[i]); }
             }
             Section::Round { d_mm } => {
                 let (r, a) = (0.5 * d_mm, e[0] * e[0] + e[1] * e[1]);
@@ -87,8 +70,7 @@ impl Stick {
                     let disc = b * b - 4.0 * a * c;
                     if disc < 0.0 { return None; }
                     let sq = disc.sqrt();
-                    lo = lo.max((-b - sq) / (2.0 * a));
-                    hi = hi.min((-b + sq) / (2.0 * a));
+                    (lo, hi) = (lo.max((-b - sq) / (2.0 * a)), hi.min((-b + sq) / (2.0 * a)));
                 }
             }
         }
@@ -103,17 +85,16 @@ impl Stick {
 
     fn wear_face(&mut self, n: [f32; 3], d: f32, depth: f32) {
         let nd = d - depth;
-        if let Some(f) = self.facets.iter_mut().find(|f| f[0] * n[0] + f[1] * n[1] + f[2] * n[2] > 0.9976) {
-            f[3] = f[3].min(nd);
-            return;
-        }
+        if let Some(f) = self.facets.iter_mut().find(|f| f[0] * n[0] + f[1] * n[1] + f[2] * n[2] > 0.9976) { f[3] = f[3].min(nd); return; }
         self.facets.push([n[0], n[1], n[2], nd]);
         if self.facets.len() > MAX_FACETS { self.facets.remove(1); }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Pose { pub force: f32, pub alt: f32, pub az: f32, pub roll: f32 }
+#[derive(Clone, Copy, Debug)] pub struct Pose { pub force: f32, pub alt: f32, pub az: f32, pub roll: f32 }
+#[derive(Clone, Copy, Debug)] pub struct StrokePoint { pub x: f32, pub y: f32, pub pose: Pose, pub speed: f32 }
+#[derive(Default)] pub(crate) struct Seated { pub under: Vec<(usize, f32)>, pub surf: Vec<(f32, f32, f32)>, pub delta: f32, pub nb: [f32; 3] }
+#[derive(Clone, Copy, Debug, Default)] pub struct Laid { pub volume_mm3: f32, pub secs: f32, pub on_wet: f32 }
 
 fn frame(p: &Pose) -> [[f32; 3]; 3] {
     let ((sa, ca), (sz, cz), (sr, cr)) = (p.alt.sin_cos(), p.az.sin_cos(), p.roll.sin_cos());
@@ -122,25 +103,13 @@ fn frame(p: &Pose) -> [[f32; 3]; 3] {
     let bx = [cr * r0[0] + sr * r1[0], cr * r0[1] + sr * r1[1], cr * r0[2] + sr * r1[2]];
     [bx, cross(a, bx), a]
 }
-#[inline]
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
-
-#[derive(Clone, Copy, Debug)]
-pub struct StrokePoint { pub x: f32, pub y: f32, pub pose: Pose, pub speed: f32 }
-
-#[derive(Default)]
-pub(crate) struct Seated { pub under: Vec<(usize, f32)>, pub surf: Vec<(f32, f32, f32)>, pub delta: f32, pub nb: [f32; 3] }
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Laid { pub volume_mm3: f32, pub secs: f32, pub on_wet: f32 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lay_crumbs(d: &mut Drawing, film: &[f32], pxs: &mut [Rgb], bed: &[(usize, f32, bool)], vol: f32, color: Rgb, rng: &mut crate::rng::Rng, dmax: f32, px_um2: f32) -> f32 {
     let (mut cum, mut total) = (Vec::with_capacity(bed.len()), 0.0f32);
     for &(_, g, _) in bed { total += g; cum.push(total); }
     if vol <= 0.0 || total <= 0.0 { return 0.0; }
-    let (amin, r) = (CRUMB_MIN_UM * CRUMB_MIN_UM, CRUMB_MIN_UM / dmax);
-    let (mut left, mut lost) = (vol * px_um2, 0.0);
+    let (amin, r, mut left, mut lost) = (CRUMB_MIN_UM * CRUMB_MIN_UM, CRUMB_MIN_UM / dmax, vol * px_um2, 0.0);
     while left > 0.0 {
         let dia = (amin / (1.0 - rng.f() * (1.0 - r)).powi(2)).sqrt();
         let v = (FRAC_PI_6 * dia * dia * dia).min(left);
@@ -149,24 +118,18 @@ pub(crate) fn lay_crumbs(d: &mut Drawing, film: &[f32], pxs: &mut [Rgb], bed: &[
         let (i, _, wet) = bed[cum.partition_point(|&c| c < t).min(bed.len() - 1)];
         let dv = v / px_um2;
         if wet { lost += dv; continue; }
-        d.cells[i].deposit_pastel(&mut pxs[i], film[i], dv, 1.0 - (-dv / PARTICLE_UM).exp(), color);
+        d.cells[i].deposit_pastel(&mut pxs[i], film[i], dv, particle_cover(dv), color);
     }
     lost
 }
 
-#[inline]
-fn bearing(o: f32, mu: f32) -> f32 { if o <= 0.0 { 0.0 } else { 1.0 - (-o / mu.max(1e-3)).exp() } }
-
+#[inline] fn bearing(o: f32, mu: f32) -> f32 { if o <= 0.0 { 0.0 } else { 1.0 - (-o / mu.max(1e-3)).exp() } }
 pub(crate) fn seat_overlap(o: f32, mu: f32, k: f32, hard: f32) -> f32 { seat(o, mu, k, hard).1 }
 
 #[inline]
 fn seat(o: f32, mu: f32, k: f32, hard: f32) -> (f32, f32) {
     if o <= 0.0 { return (0.0, 0.0); }
-    let (mut lo, mut hi) = (0.0f32, o.min(hard / k));
-    for _ in 0..18 {
-        let u = 0.5 * (lo + hi);
-        if k * u < hard * bearing(o - u, mu) { lo = u; } else { hi = u; }
-    }
+    let (lo, hi) = bisect(0.0, o.min(hard / k), 18, |u| k * u < hard * bearing(o - u, mu));
     let u = 0.5 * (lo + hi);
     (k * u, o - u)
 }
@@ -176,39 +139,28 @@ impl Canvas {
         let mut out = Laid::default();
         if pts.len() < 2 { return out; }
         let (mmu, px) = (self.mm_per_unit, self.px_mm());
-        let (a_px_mm2, px_um2) = (px * px, (px * 1000.0).powi(2));
+        let (a_px_mm2, px_um2, px_mm3) = (px * px, (px * 1000.0).powi(2), px * px * 1e-3);
         let mut s = Vec::with_capacity(pts.len());
         s.push(0.0f32);
-        for w in pts.windows(2) { s.push(*s.last().unwrap() + ((w[1].x - w[0].x).powi(2) + (w[1].y - w[0].y).powi(2)).sqrt() * mmu); }
+        for w in pts.windows(2) { s.push(*s.last().unwrap() + dist((w[0].x, w[0].y), (w[1].x, w[1].y)) * mmu); }
         let total = *s.last().unwrap();
         if total <= 0.0 { return out; }
         let steps = ((total / px).ceil() as usize).max(1);
-        let ds = total / steps as f32;
+        let (ds, ds_um) = (total / steps as f32, total / steps as f32 * 1000.0);
         let at = |t: f32| -> StrokePoint {
             let k = s.partition_point(|&v| v < t).clamp(1, s.len() - 1);
-            let u = ((t - s[k - 1]) / (s[k] - s[k - 1]).max(1e-9)).clamp(0.0, 1.0);
-            let (a, b) = (pts[k - 1], pts[k]);
-            let l = |p: f32, q: f32| p + (q - p) * u;
-            let la = |p: f32, q: f32| {
-                let mut d = (q % TAU - p % TAU) % TAU;
-                if d > PI { d -= TAU; }
-                if d < -PI { d += TAU; }
-                p + d * u
-            };
+            let ((a, b), u) = ((pts[k - 1], pts[k]), ((t - s[k - 1]) / (s[k] - s[k - 1]).max(1e-9)).clamp(0.0, 1.0));
+            let la = |p: f32, q: f32| { let mut d = (q % TAU - p % TAU) % TAU; if d > PI { d -= TAU; } else if d < -PI { d += TAU; } p + d * u };
             StrokePoint {
-                x: l(a.x, b.x), y: l(a.y, b.y),
-                pose: Pose { force: l(a.pose.force, b.pose.force), alt: l(a.pose.alt, b.pose.alt), az: la(a.pose.az, b.pose.az), roll: la(a.pose.roll, b.pose.roll) },
-                speed: l(a.speed, b.speed).max(1.0),
+                x: crate::lerp(a.x, b.x, u), y: crate::lerp(a.y, b.y, u), speed: crate::lerp(a.speed, b.speed, u).max(1.0),
+                pose: Pose { force: crate::lerp(a.pose.force, b.pose.force, u), alt: crate::lerp(a.pose.alt, b.pose.alt, u), az: la(a.pose.az, b.pose.az), roll: la(a.pose.roll, b.pose.roll) },
             }
         };
         let (mut carried, mut last_bed, mut last_sheet_bed) = (0.0f32, Vec::<(usize, f32, bool)>::new(), Vec::<(usize, f32)>::new());
         let (mut seated, mut facet_ne, mut caught) = (Seated::default(), Vec::new(), Vec::new());
-        let settle = 1.0 - (-ds / SETTLE_MM).exp();
-        let soft = ((30.0 / stick.hardness).ln() / 15f32.ln()).clamp(0.0, 1.0);
-        let fmean = pts.iter().map(|p| p.pose.force).sum::<f32>() / pts.len() as f32;
-        let crumb_max = (80.0 + 220.0 * soft) * (fmean / 2.0).clamp(0.25, 2.0).powf(0.25);
-        let mut rng = crate::rng::Rng::new((pts[0].x.to_bits() as u64) << 32 ^ pts[0].y.to_bits() as u64 ^ (steps as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let ds_um = ds * 1000.0;
+        let (settle, soft) = (1.0 - (-ds / SETTLE_MM).exp(), ((30.0 / stick.hardness).ln() / 15f32.ln()).clamp(0.0, 1.0));
+        let crumb_max = (80.0 + 220.0 * soft) * (pts.iter().map(|p| p.pose.force).sum::<f32>() / pts.len() as f32 / 2.0).clamp(0.25, 2.0).powf(0.25);
+        let mut rng = seed_xy(pts[0].x, pts[0].y, (steps as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
         for k in 0..=steps {
             let t = k as f32 * ds;
             let mut sp = at(t);
@@ -219,8 +171,7 @@ impl Canvas {
             let (d, film, wet, pxs, sheet) = (self.drawing.as_deref_mut().unwrap(), &self.film, &self.wet.vol, &mut self.px, self.sheet.as_ref());
             caught.clear();
             let (mut worn_um3, mut wet_um3, mut laid) = (0.0f32, 0.0f32, false);
-            for (j, &(i, b)) in seated.under.iter().enumerate() {
-                let (hs, mu, sk) = seated.surf[j];
+            for (&(i, b), &(hs, mu, sk)) in seated.under.iter().zip(&seated.surf) {
                 let o = seat(hs - b * 1000.0 + seated.delta, mu, sk, stick.hardness).1;
                 if o <= 0.0 { continue; }
                 if sheet.is_some_and(|s| s.over[i]) {
@@ -235,34 +186,30 @@ impl Canvas {
                 let a_fill = if o > fill_at { (-fill_at / mu).exp() * bearing(o - fill_at, CRUST_UM) } else { 0.0 };
                 let dv = ds_um * stick.wear * (bearing(o.min(fill_at), mu) + CRUST_WEAR * if v > 0.0 { c.bound / v } else { 0.0 } * a_fill);
                 if dv <= 0.0 { continue; }
-                worn_um3 += dv;
-                carried += dv * SHED;
+                worn_um3 += dv; carried += dv * SHED;
                 let keep = dv * (1.0 - SHED);
                 if wet[i] > 1e-5 { wet_um3 += keep; continue; }
-                c.deposit_pastel(&mut pxs[i], film[i], keep, 1.0 - (-keep / PARTICLE_UM).exp(), stick.color);
+                c.deposit_pastel(&mut pxs[i], film[i], keep, particle_cover(keep), stick.color);
                 laid = true;
             }
-            last_bed.clear();
-            last_sheet_bed.clear();
-            for (j, &(i, b)) in seated.under.iter().enumerate() {
-                let gap = b * 1000.0 - seated.delta - seated.surf[j].0;
+            last_bed.clear(); last_sheet_bed.clear();
+            for (&(i, b), &(hs, _, _)) in seated.under.iter().zip(&seated.surf) {
+                let gap = b * 1000.0 - seated.delta - hs;
                 if gap > 0.0 && gap < CRUMB_UM {
-                    if sheet.is_some_and(|s| s.over[i]) { last_sheet_bed.push((i, gap)); }
-                    else { last_bed.push((i, gap, wet[i] > 1e-5)); }
+                    if sheet.is_some_and(|s| s.over[i]) { last_sheet_bed.push((i, gap)); } else { last_bed.push((i, gap, wet[i] > 1e-5)); }
                 }
             }
             let (gp, gs) = (last_bed.iter().map(|b| b.1).sum::<f32>(), last_sheet_bed.iter().map(|b| b.1).sum::<f32>());
-            let give = if gp + gs > 0.0 { carried * settle } else { 0.0 };
-            let to_sheet = if gp + gs > 0.0 { give * gs / (gp + gs) } else { 0.0 };
+            let (give, to_sheet) = if gp + gs > 0.0 { (carried * settle, carried * settle * gs / (gp + gs)) } else { (0.0, 0.0) };
             laid |= give - to_sheet > 0.0 && last_bed.iter().any(|b| !b.2);
             wet_um3 += lay_crumbs(d, film, pxs, &last_bed, give - to_sheet, stick.color, &mut rng, crumb_max, px_um2);
-            for &(i, g) in &last_sheet_bed { caught.push((i, to_sheet * g / gs)); }
+            caught.extend(last_sheet_bed.iter().map(|&(i, g)| (i, to_sheet * g / gs)));
             carried -= give;
             d.sticks |= laid;
             if !caught.is_empty() { self.sheet_catch(&caught, stick.color); }
-            let worn_mm3 = worn_um3 * a_px_mm2 * 1e-3;
-            out.volume_mm3 += worn_mm3 - wet_um3 * a_px_mm2 * 1e-3;
-            out.on_wet += wet_um3 * a_px_mm2 * 1e-3;
+            let worn_mm3 = worn_um3 * px_mm3;
+            out.volume_mm3 += worn_mm3 - wet_um3 * px_mm3;
+            out.on_wet += wet_um3 * px_mm3;
             let bmin = seated.under.iter().map(|&(_, b)| b).fold(f32::MAX, f32::min);
             let face = seated.under.iter().filter(|&&(_, b)| b - bmin < FACE_MM).count().max(1) as f32 * a_px_mm2;
             stick.wear_face(seated.nb, -bmin, worn_mm3 / face);
@@ -270,18 +217,17 @@ impl Canvas {
         if carried > 0.0 && !last_sheet_bed.is_empty() {
             let (gp, gs) = (last_bed.iter().map(|b| b.1).sum::<f32>(), last_sheet_bed.iter().map(|b| b.1).sum::<f32>());
             let to_sheet = carried * gs / (gp + gs).max(1e-9);
-            let c: Vec<(usize, f32)> = last_sheet_bed.iter().map(|&(i, g)| (i, to_sheet * g / gs.max(1e-9))).collect();
-            self.sheet_catch(&c, stick.color);
+            caught.clear();
+            caught.extend(last_sheet_bed.iter().map(|&(i, g)| (i, to_sheet * g / gs.max(1e-9))));
+            self.sheet_catch(&caught, stick.color);
             carried -= to_sheet;
         }
         if carried > 0.0 && !last_bed.is_empty() {
             self.drawing_mut();
             let lost = lay_crumbs(self.drawing.as_deref_mut().unwrap(), &self.film, &mut self.px, &last_bed, carried, stick.color, &mut rng, crumb_max, px_um2);
-            out.volume_mm3 -= lost * a_px_mm2 * 1e-3;
-            out.on_wet += lost * a_px_mm2 * 1e-3;
-            carried = 0.0;
+            out.volume_mm3 -= lost * px_mm3; out.on_wet += lost * px_mm3; carried = 0.0;
         }
-        if carried > 0.0 { out.volume_mm3 -= carried * a_px_mm2 * 1e-3; }
+        if carried > 0.0 { out.volume_mm3 -= carried * px_mm3; }
         if out.volume_mm3 + out.on_wet > 0.0 { out.on_wet /= out.volume_mm3 + out.on_wet; }
         out
     }
@@ -293,8 +239,7 @@ impl Canvas {
 
     fn seat_stick_into(&self, stick: &Stick, sp: &StrokePoint, out: &mut Seated, facet_ne: &mut Vec<f32>) -> bool {
         let (f, mmu, px) = (self.f, self.mm_per_unit, self.px_mm());
-        let (a_px_mm2, rmax, fr) = (px * px, stick.radius(), frame(&sp.pose));
-        let (ox, oy) = (sp.x * mmu, sp.y * mmu);
+        let (a_px_mm2, rmax, fr, ox, oy) = (px * px, stick.radius(), frame(&sp.pose), sp.x * mmu, sp.y * mmu);
         let reach_up = if sp.pose.alt.sin() < 1e-3 { stick.length_mm } else { (3.0 / sp.pose.alt.sin()).min(stick.length_mm) };
         let mut bb = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for zb in [0.0, reach_up] {
@@ -326,44 +271,28 @@ impl Canvas {
         }
         if out.under.is_empty() { return false; }
         let load = |delta: f32| -> f32 {
-            let mut p = 0.0;
-            for (j, &(_, b)) in out.under.iter().enumerate() {
-                let (hs, mu, k) = out.surf[j];
+            out.under.iter().zip(&out.surf).map(|(&(_, b), &(hs, mu, k))| {
                 let o = hs - b * 1000.0 + delta;
-                if o > 0.0 { p += seat(o, mu, k, stick.hardness).0; }
-            }
-            p * a_px_mm2
+                if o > 0.0 { seat(o, mu, k, stick.hardness).0 } else { 0.0 }
+            }).sum::<f32>() * a_px_mm2
         };
         let first = out.under.iter().zip(&out.surf).map(|(&(_, b), &(hs, _, _))| b * 1000.0 - hs).fold(f32::MAX, f32::min);
-        let (mut lo, mut hi) = (first, first + 50.0);
+        let mut hi = first + 50.0;
         while load(hi) < sp.pose.force && hi - first < 5000.0 { hi = first + 2.0 * (hi - first); }
-        for _ in 0..40 {
-            let m = 0.5 * (lo + hi);
-            if m == lo || m == hi { break; }
-            if load(m) < sp.pose.force { lo = m; } else { hi = m; }
-        }
+        let (lo, hi) = bisect(first, hi, 40, |m| load(m) < sp.pose.force);
         out.delta = 0.5 * (lo + hi);
         out.nb = [-e[0], -e[1], -e[2]];
         true
     }
 
     pub fn fix_pastel(&mut self, m: Option<&crate::Mask>, wet: f32) {
-        let (f, w) = (self.f, wet.clamp(0.0, 1.0));
-        let Some(d) = self.drawing.as_deref_mut() else { return };
-        let sheet = self.sheet.as_ref();
+        let (f, w, Some(d), sheet) = (self.f, wet.clamp(0.0, 1.0), self.drawing.as_deref_mut(), self.sheet.as_ref()) else { return };
         for (i, c) in d.cells.iter_mut().enumerate() {
             if m.is_some_and(|m| m.data[f.whole_index(i)] <= 0.5) || self.film[i] > c.film + 1e-4 || sheet.is_some_and(|s| s.over[i]) { continue; }
-            if c.optics.is_some() {
-                let before = (c.a, c.reflectance());
-                c.bind(w);
-                self.px[i] = c.repaint(self.px[i], before);
-                continue;
-            }
-            c.floor = c.a;
-            c.non_pastel_floor = c.non_pastel;
+            if c.optics.is_some() { let before = (c.a, c.reflectance()); c.bind(w); self.px[i] = c.repaint(self.px[i], before); continue; }
+            (c.floor, c.non_pastel_floor) = (c.a, c.non_pastel);
             if c.loose > 0.0 {
-                c.bound += c.loose;
-                c.loose = 0.0;
+                c.bound += c.loose; c.loose = 0.0;
                 let under = uncover(self.px[i], c.a, c.r);
                 c.r = resin_darken(c.r, w);
                 self.px[i] = cover(under, c.a, c.r);
@@ -374,19 +303,17 @@ impl Canvas {
     pub fn rub(&mut self, path: &[(f32, f32)], force: f32, pad_mm2: Option<f32>, speed: f32) -> f32 {
         if path.len() < 2 { return 0.0; }
         let (mmu, area) = (self.mm_per_unit, pad_area(force, pad_mm2));
-        let r_mm = (area / PI).sqrt();
-        if self.drawing.is_none() {
-            return path.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt() * mmu).sum::<f32>() / speed.max(1.0);
-        }
+        let (r_mm, sp) = ((area / PI).sqrt(), speed.max(1.0));
+        if self.drawing.is_none() { return path.windows(2).map(|w| dist(w[0], w[1]) * mmu).sum::<f32>() / sp; }
         let (mut secs, mut last, mut pad) = (0.0, (path[0].0 * mmu, path[0].1 * mmu), Pad::new(area, pad_mm2.is_none()));
         self.rubbing(|r| {
             for w in path.windows(2) {
                 let (a, b) = ((w[0].0 * mmu, w[0].1 * mmu), (w[1].0 * mmu, w[1].1 * mmu));
-                let n = ((((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt() / (r_mm * 0.5)).ceil() as usize).max(1);
+                let n = ((dist(a, b) / (r_mm * 0.5)).ceil() as usize).max(1);
                 for k in 1..=n {
                     let t = k as f32 / n as f32;
-                    let c = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-                    secs += ((c.0 - last.0).powi(2) + (c.1 - last.1).powi(2)).sqrt() / speed.max(1.0);
+                    let c = (crate::lerp(a.0, b.0, t), crate::lerp(a.1, b.1, t));
+                    secs += dist(last, c) / sp;
                     last = c;
                     r.press(&mut pad, c, r_mm);
                 }
@@ -410,10 +337,8 @@ impl Canvas {
         if !angle_deg.is_finite() || angle_deg.abs() > 360.0 { return Err("smudge: angle is degrees (-360 to 360)".into()); }
         let passes = o.passes.unwrap_or(SMUDGE_PASSES);
         if !(1..=SMUDGE_MAX_PASSES).contains(&passes) { return Err(format!("smudge: passes is a whole number, 1 to {SMUDGE_MAX_PASSES}")); }
-        let (mmu, px, pad_mm2, speed) = (self.mm_per_unit, self.px_mm(), o.pad_mm2, speed.max(1.0));
-        let full_area = pad_area(force, pad_mm2);
-        let r_full = (full_area / PI).sqrt();
-        let (radius, drift) = match pattern { Pattern::Strokes => (0.0, speed), Pattern::Circles => (0.5 * circle_mm, SMUDGE_DRIFT) };
+        let (mmu, px, pad_mm2, speed, full_area) = (self.mm_per_unit, self.px_mm(), o.pad_mm2, speed.max(1.0), pad_area(force, o.pad_mm2));
+        let (r_full, (radius, drift)) = ((full_area / PI).sqrt(), match pattern { Pattern::Strokes => (0.0, speed), Pattern::Circles => (0.5 * circle_mm, SMUDGE_DRIFT) });
         let plan = Plan { spacing: (2.0 * r_full + 2.0 * radius) * SMUDGE_LANE / mmu, angle_deg, passes, radius: radius / mmu, turns: if radius > 0.0 { speed / radius * mmu / drift } else { 0.0 } };
         let (lanes, pieces) = area_lanes(m, &plan, |v| v > SMUDGE_TRACE && force * v >= SMUDGE_MIN_FORCE)?;
         let r_lo = (pad_area(force * SMUDGE_TRACE.max(SMUDGE_MIN_FORCE / force), pad_mm2) / PI).sqrt();
@@ -428,10 +353,7 @@ impl Canvas {
             for p in &pieces {
                 let lane = &lanes[p.lane];
                 if let Some(q) = prev {
-                    secs += if q.lane == p.lane { (p.s0 - q.s1).abs() * mmu / drift } else {
-                        let (a, b) = (lanes[q.lane].at(q.s1), lane.at(p.s0));
-                        ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt() * mmu / speed
-                    };
+                    secs += if q.lane == p.lane { (p.s0 - q.s1).abs() * mmu / drift } else { dist(lanes[q.lane].at(q.s1), lane.at(p.s0)) * mmu / speed };
                 }
                 prev = Some(p);
                 secs += LAND_S + LIFT_S;
@@ -466,10 +388,7 @@ impl Canvas {
     }
 
     pub fn feel(&self, x: f32, y: f32) -> String {
-        let f = self.f;
-        let (gx, gy) = ((x * f.scale).floor() as isize - f.x0 as isize, (y * f.scale).floor() as isize - f.y0 as isize);
-        if gx < 0 || gy < 0 || gx >= f.w as isize || gy >= f.h as isize { return "off the canvas".into(); }
-        let i = gy as usize * f.w + gx as usize;
+        let Some(i) = self.win_px(x * self.f.scale, y * self.f.scale) else { return "off the canvas".into() };
         let mut out = if self.wet.vol[i] > 1e-5 {
             format!("wet paint, {}", match self.drying_at(x, y) { crate::Stage::Open => "open", crate::Stage::Setting => "setting", crate::Stage::Tacky => "tacky", crate::Stage::Dry => "dry" })
         } else if self.film[i] > 1e-3 {
@@ -480,51 +399,24 @@ impl Canvas {
             let tooth = if full >= 0.95 { "the tooth full" } else if full > 0.5 { "the tooth half full and more" } else if full > 0.2 { "the tooth taking it" } else { "a little in the tooth" };
             let fixed = if c.loose <= 0.0 { "fixed" } else if c.bound > 0.0 { "loose over fixed" } else { "loose" };
             out += &format!(": pastel, {fixed}, {tooth}");
-        } else {
-            out += ": the tooth open";
-        }
+        } else { out += ": the tooth open"; }
         out
     }
 }
 
-pub const FINGER_MM2: f32 = 135.0;
-pub const FINGER_EXP: f32 = 0.4;
-pub const FINGER_KNEE_N: f32 = 2.0;
-pub const FINGER_EXP_HIGH: f32 = 0.14;
-pub const SMUDGE_MIN_FORCE: f32 = 0.05;
-const PICK: f32 = 0.22;
-const PICK_LOADED: f32 = 1.0 / 3.0;
-const SKIN_HOLDS_UM: f32 = 0.45e-2 / 1.25 * 1e3;
-const LAY: f32 = 0.4;
-pub const SMUDGE_PATH_FORCE: f32 = 1.0;
-pub const SMUDGE_PATH_SPEED: f32 = 40.0;
-pub const STUMP_MAX_MM2: f32 = 60.0;
-pub const FINGER_FORCE: f32 = 0.6;
-pub const STUMP_FORCE: f32 = 1.0;
-pub const FINGER_SPEED: f32 = 80.0;
-pub const STUMP_SPEED: f32 = 40.0;
-pub const FINGER_CIRCLE_MM: f32 = 15.0;
-pub const STUMP_CIRCLE_MM: f32 = 5.0;
-pub const SMUDGE_CIRCLE_HZ: f32 = 2.0;
-pub const SMUDGE_DRIFT: f32 = 10.0;
-pub const SMUDGE_LANE: f32 = 0.5;
-pub const SMUDGE_PASSES: u32 = 2;
-pub const SMUDGE_CROSS_DEG: f32 = 90.0;
-pub const SMUDGE_ANGLE_DEG: f32 = 30.0;
-pub const SMUDGE_TRACE: f32 = 0.04;
-pub const SMUDGE_MAX_PASSES: u32 = 8;
-pub const SMUDGE_MAX_STROKES: usize = 20_000;
-pub const SMUDGE_MAX_VISITS: f32 = 1.0e9;
-pub const SMUDGE_MAX_SAMPLES: f64 = 5.0e7;
+pub const FINGER_MM2: f32 = 135.0; pub const FINGER_EXP: f32 = 0.4; pub const FINGER_KNEE_N: f32 = 2.0; pub const FINGER_EXP_HIGH: f32 = 0.14;
+pub const SMUDGE_MIN_FORCE: f32 = 0.05; pub const SMUDGE_PATH_FORCE: f32 = 1.0; pub const SMUDGE_PATH_SPEED: f32 = 40.0;
+pub const STUMP_MAX_MM2: f32 = 60.0; pub const FINGER_FORCE: f32 = 0.6; pub const STUMP_FORCE: f32 = 1.0;
+pub const FINGER_SPEED: f32 = 80.0; pub const STUMP_SPEED: f32 = 40.0; pub const FINGER_CIRCLE_MM: f32 = 15.0;
+pub const STUMP_CIRCLE_MM: f32 = 5.0; pub const SMUDGE_CIRCLE_HZ: f32 = 2.0; pub const SMUDGE_DRIFT: f32 = 10.0;
+pub const SMUDGE_LANE: f32 = 0.5; pub const SMUDGE_PASSES: u32 = 2; pub const SMUDGE_CROSS_DEG: f32 = 90.0;
+pub const SMUDGE_ANGLE_DEG: f32 = 30.0; pub const SMUDGE_TRACE: f32 = 0.04; pub const SMUDGE_MAX_PASSES: u32 = 8;
+pub const SMUDGE_MAX_STROKES: usize = 20_000; pub const SMUDGE_MAX_VISITS: f32 = 1.0e9; pub const SMUDGE_MAX_SAMPLES: f64 = 5.0e7;
+const PICK: f32 = 0.22; const PICK_LOADED: f32 = 1.0 / 3.0; const SKIN_HOLDS_UM: f32 = 0.45e-2 / 1.25 * 1e3; const LAY: f32 = 0.4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pattern { Circles, Strokes }
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct AreaRub { pub force: Option<f32>, pub pad_mm2: Option<f32>, pub speed: Option<f32>, pub angle_deg: Option<f32>, pub passes: Option<u32>, pub pattern: Option<Pattern> }
-
-#[derive(Clone, Copy, Debug)]
-pub struct Rubbed { pub secs: f32, pub strokes: usize, pub carried_mm3: f32, pub pattern: Pattern }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Pattern { Circles, Strokes }
+#[derive(Clone, Copy, Debug, Default)] pub struct AreaRub { pub force: Option<f32>, pub pad_mm2: Option<f32>, pub speed: Option<f32>, pub angle_deg: Option<f32>, pub passes: Option<u32>, pub pattern: Option<Pattern> }
+#[derive(Clone, Copy, Debug)] pub struct Rubbed { pub secs: f32, pub strokes: usize, pub carried_mm3: f32, pub pattern: Pattern }
 
 pub fn pad_area(force: f32, pad: Option<f32>) -> f32 {
     pad.unwrap_or_else(|| {
@@ -533,8 +425,7 @@ pub fn pad_area(force: f32, pad: Option<f32>) -> f32 {
     })
 }
 
-#[derive(Clone, Copy, Default)]
-struct Pad { load: f32, col: [f32; 3], holds: f32 }
+#[derive(Clone, Copy, Default)] struct Pad { load: f32, col: [f32; 3], holds: f32 }
 impl Pad { fn new(area: f32, skin: bool) -> Pad { Pad { holds: if skin { SKIN_HOLDS_UM * area } else { 0.0 }, ..Pad::default() } } }
 
 struct Rubbing<'a> { d: &'a mut Drawing, f: crate::Frame, px: f32, wet: &'a [f32], sheet: Option<&'a [bool]>, film: &'a [f32], pxs: &'a mut [Rgb], moved: bool, under: Vec<usize> }
@@ -546,11 +437,9 @@ impl Rubbing<'_> {
         let (y0, y1) = (((c.1 - r_mm) / px).floor().max(f.y0 as f32) as usize, (((c.1 + r_mm) / px).ceil() as usize).min(f.y0 + f.h));
         self.under.clear();
         for y in y0..y1 {
-            let dy = (y as f32 + 0.5) * px - c.1;
-            let dy2 = dy * dy;
+            let dy2 = ((y as f32 + 0.5) * px - c.1).powi(2);
             for x in x0..x1 {
-                let dx = (x as f32 + 0.5) * px - c.0;
-                if dx * dx + dy2 <= r2 {
+                if ((x as f32 + 0.5) * px - c.0).powi(2) + dy2 <= r2 {
                     let i = (y - f.y0) * f.w + (x - f.x0);
                     if !self.sheet.is_some_and(|s| s[i]) { self.under.push(i); }
                 }
@@ -576,8 +465,7 @@ impl Rubbing<'_> {
         let per = give / (self.under.len() as f32 * a_px);
         let q = 1.0 - (-per / (PARTICLE_UM / 3.0)).exp();
         for &i in &self.under {
-            if self.wet[i] > 1e-5 { continue; }
-            self.d.cells[i].deposit_pastel(&mut self.pxs[i], self.film[i], per, q, pad.col);
+            if self.wet[i] <= 1e-5 { self.d.cells[i].deposit_pastel(&mut self.pxs[i], self.film[i], per, q, pad.col); }
         }
         pad.load -= give;
     }
@@ -611,9 +499,7 @@ fn area_lanes(m: &crate::Mask, p: &Plan, down: impl Fn(f32) -> bool) -> Result<(
         if work > SMUDGE_MAX_SAMPLES {
             return Err(format!("smudge: too much to rub in one go ({} lanes across the mask); smudge a smaller mask, with fewer passes or a larger pad", n * (k as usize + 1)));
         }
-        let dv = if n > 1 { (v1 - v0) / (n - 1) as f32 } else { 0.0 };
-        let xy = |u: f32, v: f32| (u * ca - v * sa, u * sa + v * ca);
-        let there_and_back = p.radius <= 0.0;
+        let (dv, xy, there_and_back) = (if n > 1 { (v1 - v0) / (n - 1) as f32 } else { 0.0 }, |u: f32, v: f32| (u * ca - v * sa, u * sa + v * ca), p.radius <= 0.0);
         for li in 0..n {
             let v = if n > 1 { v0 + dv * li as f32 } else { 0.5 * (v0 + v1) };
             let lane = if there_and_back || li % 2 == 0 {
@@ -631,15 +517,13 @@ fn area_lanes(m: &crate::Mask, p: &Plan, down: impl Fn(f32) -> bool) -> Result<(
                     _ => {}
                 }
             }
+            lanes.push(lane);
             if there_and_back {
-                let back = Lane { o: lane.at(len), dir: (-lane.dir.0, -lane.dir.1), nrm: (-lane.nrm.0, -lane.nrm.1), radius: 0.0, turns: 0.0 };
-                let there: Vec<(f32, f32)> = pieces.iter().filter(|q| q.lane == idx).map(|q| (q.s0, q.s1)).collect();
-                lanes.push(lane);
+                let (o, dir, nrm) = (lanes[idx].at(len), lanes[idx].dir, lanes[idx].nrm);
                 let bi = lanes.len();
+                let there: Vec<(f32, f32)> = pieces.iter().filter(|q| q.lane == idx).map(|q| (q.s0, q.s1)).collect();
                 pieces.extend(there.iter().rev().map(|&(s0, s1)| Piece { lane: bi, s0: len - s1, s1: len - s0 }));
-                lanes.push(back);
-            } else {
-                lanes.push(lane);
+                lanes.push(Lane { o, dir: (-dir.0, -dir.1), nrm: (-nrm.0, -nrm.1), radius: 0.0, turns: 0.0 });
             }
         }
     }

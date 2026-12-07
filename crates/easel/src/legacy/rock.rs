@@ -1,6 +1,6 @@
 //! Legacy rocks inferred from a drawn outline and optional crack/plane lines.
 
-use super::geom::{P, bounds_of, edge_dist, inside_poly, seg_dist};
+use super::geom::{P, bilinear, bounds_of, dist2, dist2_sq, edge_dist, expand_bounds, inside_poly, lerp2, norm2, seg_dist};
 use paint::form::{Light, Shade, V3, fall_angle, unit};
 use paint::noise::Fbm;
 use paint::path::{arclen, length};
@@ -85,20 +85,17 @@ fn near_line(l: &[P], cum: &[f32], x: f32, y: f32) -> (f32, f32, f32, P) {
 fn resample_closed(p: &[P], n: usize) -> Vec<P> {
     let mut l = p.to_vec(); l.push(p[0]);
     let c = arclen(&l);
-    let total = *c.last().unwrap();
-    let (mut out, mut k) = (Vec::with_capacity(n), 0);
+    let (total, mut out, mut k) = (*c.last().unwrap(), Vec::with_capacity(n), 0);
     for i in 0..n {
         let s = total * i as f32 / n as f32;
         while k + 1 < c.len() - 1 && c[k + 1] < s { k += 1; }
-        let t = ((s - c[k]) / (c[k + 1] - c[k]).max(1e-6)).clamp(0.0, 1.0);
-        out.push((l[k].0 + (l[k + 1].0 - l[k].0) * t, l[k].1 + (l[k + 1].1 - l[k].1) * t));
+        out.push(lerp2(l[k], l[k + 1], ((s - c[k]) / (c[k + 1] - c[k]).max(1e-6)).clamp(0.0, 1.0)));
     }
     out
 }
 
 fn find_corners(p: &[P], w: usize, min_turn: f32, given: &[P]) -> Vec<usize> {
-    let n = p.len();
-    let dir = |a: P, b: P| (b.1 - a.1).atan2(b.0 - a.0);
+    let (n, dir) = (p.len(), |a: P, b: P| (b.1 - a.1).atan2(b.0 - a.0));
     let turn: Vec<f32> = (0..n).map(|i| {
         let mut d = dir(p[i], p[(i + w) % n]) - dir(p[(i + n - w) % n], p[i]);
         while d > PI { d -= 2.0 * PI; }
@@ -106,16 +103,11 @@ fn find_corners(p: &[P], w: usize, min_turn: f32, given: &[P]) -> Vec<usize> {
         d.abs()
     }).collect();
     let mut out: Vec<usize> = (0..n).filter(|&i| turn[i] > min_turn && (1..=w / 2 + 1).all(|k| turn[i] >= turn[(i + k) % n] && turn[i] >= turn[(i + n - k) % n])).collect();
-    for g in given {
-        if let Some(i) = (0..n).min_by(|&a, &b| ((p[a].0 - g.0).powi(2) + (p[a].1 - g.1).powi(2)).total_cmp(&((p[b].0 - g.0).powi(2) + (p[b].1 - g.1).powi(2)))) { out.push(i); }
-    }
+    for &g in given { if let Some(i) = (0..n).min_by(|&a, &b| dist2_sq(p[a], g).total_cmp(&dist2_sq(p[b], g))) { out.push(i); } }
     out.sort_unstable(); out.dedup();
     let mut merged: Vec<usize> = Vec::new();
     for i in out {
-        if let Some(&l) = merged.last() && i - l < w {
-            if turn[i] > turn[l] { *merged.last_mut().unwrap() = i; }
-            continue;
-        }
+        if let Some(&l) = merged.last() && i - l < w { if turn[i] > turn[l] { *merged.last_mut().unwrap() = i; } continue; }
         merged.push(i);
     }
     if merged.len() > 1 && merged[0] + n - merged[merged.len() - 1] < w { merged.pop(); }
@@ -127,37 +119,22 @@ fn box_blur(src: &[f32], nx: usize, ny: usize, rad: usize) -> Vec<f32> {
     let (mut a, mut b) = (src.to_vec(), vec![0.0; nx * ny]);
     for _ in 0..2 {
         b.par_chunks_mut(nx).enumerate().for_each(|(j, row)| {
-            let src_row = &a[j * nx..(j + 1) * nx];
+            let sr = &a[j * nx..(j + 1) * nx];
             let (mut acc, mut cnt) = (0.0f32, 0.0f32);
-            for &v in &src_row[..(rad + 1).min(nx)] { acc += v; cnt += 1.0; }
+            for &v in &sr[..(rad + 1).min(nx)] { acc += v; cnt += 1.0; }
             for (i, o) in row.iter_mut().enumerate() {
                 *o = acc / cnt;
-                if i + rad + 1 < nx { acc += src_row[i + rad + 1]; cnt += 1.0; }
-                if i >= rad { acc -= src_row[i - rad]; cnt -= 1.0; }
+                if i + rad + 1 < nx { acc += sr[i + rad + 1]; cnt += 1.0; }
+                if i >= rad { acc -= sr[i - rad]; cnt -= 1.0; }
             }
         });
-        let mut c = vec![0.0; nx * ny];
-        // O(1) per pixel sliding vertical sum over contiguous rows (cache-friendly!)
-        let mut acc = vec![0.0f32; nx];
-        let mut cnt = 0.0f32;
-        for j in 0..(rad + 1).min(ny) {
-            for i in 0..nx { acc[i] += b[j * nx + i]; }
-            cnt += 1.0;
-        }
+        let (mut c, mut acc, mut cnt) = (vec![0.0; nx * ny], vec![0.0f32; nx], 0.0f32);
+        for j in 0..(rad + 1).min(ny) { for i in 0..nx { acc[i] += b[j * nx + i]; } cnt += 1.0; }
         for j in 0..ny {
-            let inv = 1.0 / cnt;
-            let dst = &mut c[j * nx..(j + 1) * nx];
+            let (inv, dst) = (1.0 / cnt, &mut c[j * nx..(j + 1) * nx]);
             for i in 0..nx { dst[i] = acc[i] * inv; }
-            if j + rad + 1 < ny {
-                let add_row = &b[(j + rad + 1) * nx..(j + rad + 2) * nx];
-                for i in 0..nx { acc[i] += add_row[i]; }
-                cnt += 1.0;
-            }
-            if j >= rad {
-                let sub_row = &b[(j - rad) * nx..(j - rad + 1) * nx];
-                for i in 0..nx { acc[i] -= sub_row[i]; }
-                cnt -= 1.0;
-            }
+            if j + rad + 1 < ny { let r = &b[(j + rad + 1) * nx..(j + rad + 2) * nx]; for i in 0..nx { acc[i] += r[i]; } cnt += 1.0; }
+            if j >= rad { let r = &b[(j - rad) * nx..(j - rad + 1) * nx]; for i in 0..nx { acc[i] -= r[i]; } cnt -= 1.0; }
         }
         a = c;
     }
@@ -167,19 +144,16 @@ fn box_blur(src: &[f32], nx: usize, ny: usize, rad: usize) -> Vec<f32> {
 impl Rock {
     pub fn grow(outline: &[P], corners: &[P], cracks: &[Vec<P>], plane_lines: &[Vec<P>], spec: &RockSpec, light: Light, seed: u64) -> Rock {
         assert!(outline.len() >= 3, "a rock's outline needs at least three points");
-        let mut rng = Rng::new(seed.wrapping_mul(0x9E37_79B9).wrapping_add(17));
-        let bounds = bounds_of(outline);
+        let (mut rng, bounds) = (Rng::new(seed.wrapping_mul(0x9E37_79B9).wrapping_add(17)), bounds_of(outline));
         let (bw, bh) = (bounds.2 - bounds.0, bounds.3 - bounds.1);
         let size = bw.max(bh).max(1.0);
-        let per = length(&[outline, &outline[..1]].concat()).max(1.0);
-        let m = ((per / (size / 160.0)).round() as usize).clamp(48, 480);
+        let m = ((length(&[outline, &outline[..1]].concat()).max(1.0) / (size / 160.0)).round() as usize).clamp(48, 480);
         let poly = resample_closed(outline, m);
         let orient = (0..m).map(|i| poly[i].0 * poly[(i + 1) % m].1 - poly[(i + 1) % m].0 * poly[i].1).sum::<f32>().signum();
         let outward = |i: usize, k: usize| -> P {
             let (a, b) = (poly[(i + m - k) % m], poly[(i + k) % m]);
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let l = (dx * dx + dy * dy).sqrt().max(1e-6);
-            (dy / l * orient, -dx / l * orient)
+            let d = norm2((b.0 - a.0, b.1 - a.1));
+            (d.1 * orient, -d.0 * orient)
         };
         let step = (size / 520.0).clamp(0.25, 1.2);
         let (x0, y0, nx, ny) = (bounds.0 - 2.0 * step, bounds.1 - 2.0 * step, ((bw / step).ceil() as usize) + 5, ((bh / step).ceil() as usize) + 5);
@@ -197,8 +171,7 @@ impl Rock {
         let w = (m / 40).max(2);
         let mut cs = find_corners(&poly, w, 0.45, corners);
         if cs.len() < 3 { cs = (0..5).map(|k| k * m / 5).collect(); }
-        let max_span = (m as f32 / 7.0) as usize;
-        let mut spans = Vec::new();
+        let (max_span, mut spans) = ((m as f32 / 7.0) as usize, Vec::new());
         for k in 0..cs.len() {
             let (a, b) = (cs[k], cs[(k + 1) % cs.len()]);
             let len = match (b + m - a) % m { 0 => m, l => l };
@@ -215,8 +188,8 @@ impl Rock {
         let cut = |rng: &mut Rng, kind: PlaneKind, site: P, sink: f32, jitter: f32, bias: P| -> Plane {
             let e = (r * 0.06).max(step * 2.0);
             let gb = ((mass_at(site.0 + e, site.1) - mass_at(site.0 - e, site.1)) / (2.0 * e), (mass_at(site.0, site.1 + e) - mass_at(site.0, site.1 - e)) / (2.0 * e));
-            let a = rng.range(0.0, 2.0 * PI);
-            let mut g = (-gb.0 + jitter * a.cos() + bias.0, -gb.1 + jitter * a.sin() + bias.1);
+            let (sn, cs) = rng.range(0.0, 2.0 * PI).sin_cos();
+            let mut g = (-gb.0 + jitter * cs + bias.0, -gb.1 + jitter * sn + bias.1);
             if spec.kind != RockKind::Granite { g.0 *= 0.8; }
             Plane::new(kind, site, mass_at(site.0, site.1) - sink * bulge, g)
         };
@@ -224,8 +197,7 @@ impl Rock {
         for &(a, b) in &spans {
             let len = (b + m - a) % m;
             let mid = (a + len / 2) % m;
-            let o = outward(mid, (len / 2).max(1));
-            let inset = r * rng.range(0.1, 0.2);
+            let (o, inset) = (outward(mid, (len / 2).max(1)), r * rng.range(0.1, 0.2));
             let site = (poly[mid].0 - o.0 * inset, poly[mid].1 - o.1 * inset);
             if d_at(site.0, site.1) <= 0.0 { continue; }
             let bias = if o.1 > 0.5 { (0.0, 0.4 * t_hi) } else if o.1 < -0.5 { (0.0, -0.3 * t_hi) } else { (0.0, 0.0) };
@@ -236,8 +208,7 @@ impl Rock {
         while sites.len() < spec.facets && tries < 600 {
             tries += 1;
             let p = (rng.range(bounds.0, bounds.2), rng.range(bounds.1, bounds.3));
-            if d_at(p.0, p.1) < r * 0.3 { continue; }
-            if sites.iter().any(|s: &P| ((s.0 - p.0).powi(2) + (s.1 - p.1).powi(2)).sqrt() < r * 0.55 * (1.0 - tries as f32 / 700.0)) { continue; }
+            if d_at(p.0, p.1) < r * 0.3 || sites.iter().any(|&s| dist2(s, p) < r * 0.55 * (1.0 - tries as f32 / 700.0)) { continue; }
             sites.push(p);
         }
         if spec.kind != RockKind::Chalk {
@@ -247,12 +218,11 @@ impl Rock {
                 planes.push(cut(&mut rng, PlaneKind::Face, top, sink, t_lo, (0.0, lift)));
             }
         }
-        for st in &sites {
+        for &st in &sites {
             let v = ((st.1 - center.1) / half_h).clamp(-1.0, 1.0);
-            let bias = (0.0, if v < 0.0 { 0.6 * v * t_hi } else { 0.3 * v * t_hi });
             let q = rng.f();
             let (sink, jit) = (k_lo + (k_hi - k_lo) * q * q, rng.range(t_lo, t_hi));
-            planes.push(cut(&mut rng, PlaneKind::Face, *st, sink, jit, bias));
+            planes.push(cut(&mut rng, PlaneKind::Face, st, sink, jit, (0.0, if v < 0.0 { 0.6 } else { 0.3 } * v * t_hi)));
         }
 
         let mut seams: Vec<Seam> = cracks.iter().filter(|c| c.len() >= 2).map(|c| Seam::new(c.clone(), true, false))
@@ -262,12 +232,8 @@ impl Rock {
             let (a, b) = (poly[(c + m - w) % m], poly[(c + w) % m]);
             if ((poly[c].0 - a.0) * (b.1 - poly[c].1) - (poly[c].1 - a.1) * (b.0 - poly[c].0)) * orient >= 0.0 { continue; }
             let o = outward(c, w);
-            let mut dir = (-o.0, -o.1);
-            if spec.kind == RockKind::Sandstone { dir = (dir.0 * 0.35, dir.1 * 0.35 + if poly[c].1 < center.1 { 0.65 } else { -0.65 }); }
-            let l = (dir.0 * dir.0 + dir.1 * dir.1).sqrt().max(1e-6);
-            dir = (dir.0 / l, dir.1 / l);
-            let len = r * rng.range(0.6, 1.3);
-            let (mut pts, mut p) = (vec![(poly[c].0 + o.0 * step, poly[c].1 + o.1 * step)], poly[c]);
+            let dir = norm2(if spec.kind == RockKind::Sandstone { (-o.0 * 0.35, -o.1 * 0.35 + if poly[c].1 < center.1 { 0.65 } else { -0.65 }) } else { (-o.0, -o.1) });
+            let (len, mut pts, mut p) = (r * rng.range(0.6, 1.3), vec![(poly[c].0 + o.0 * step, poly[c].1 + o.1 * step)], poly[c]);
             for k in 1..=6 {
                 let wob = rng.normal() * 0.18;
                 p = (p.0 + (dir.0 - dir.1 * wob) * len / 6.0, p.1 + (dir.1 + dir.0 * wob) * len / 6.0);
@@ -277,11 +243,9 @@ impl Rock {
             if pts.len() >= 3 { seams.push(Seam::new(pts, true, true)); }
         }
         if spec.kind == RockKind::Sandstone {
-            let k = ((bw / r) * 0.6).round() as usize;
-            let kc = k.clamp(1, 4);
+            let kc = (((bw / r) * 0.6).round() as usize).clamp(1, 4);
             for q in 0..kc {
-                let x = bounds.0 + bw * (q as f32 + 0.5 + rng.normal() * 0.15) / kc as f32;
-                let (ya, yb) = (bounds.1 + rng.range(0.0, 0.4) * bh, bounds.1 + rng.range(0.6, 1.1) * bh);
+                let (x, ya, yb) = (bounds.0 + bw * (q as f32 + 0.5 + rng.normal() * 0.15) / kc as f32, bounds.1 + rng.range(0.0, 0.4) * bh, bounds.1 + rng.range(0.6, 1.1) * bh);
                 let mut pts = Vec::new();
                 for i in 0..=6 {
                     let y = ya + (yb - ya) * i as f32 / 6.0;
@@ -309,14 +273,13 @@ impl Rock {
             let w0 = (r * rng.range(0.12, 0.3), r * rng.range(0.04, 0.12));
             let wide = if rng.chance(0.5) { w0 } else { (w0.1, w0.0) };
             let pad = wide.0.max(wide.1) + spec.crack_width * 2.0;
-            let bb = s.pts.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, p| (b.0.min(p.0 - pad), b.1.min(p.1 - pad), b.2.max(p.0 + pad), b.3.max(p.1 + pad)));
+            let bb = s.pts.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |b, &p| expand_bounds(b, p, pad, pad));
             let (e0, e1) = (s.pts[0], *s.pts.last().unwrap());
             Groove { pts: s.pts.clone(), cum: s.cum.clone(), bb, depth: spec.crack_depth * r * rng.range(0.7, 1.3) * if s.grown { 0.8 } else { 1.0 }, wide, crevice: spec.crack_width * rng.range(0.8, 1.2), ends: (d_at(e0.0, e0.1) > r * 0.08, d_at(e1.0, e1.1) > r * 0.08) }
         }).collect();
 
         let bed = if spec.bed < 0.0 { (bh / 5.5).max(6.0) } else { spec.bed };
-        let bed_y0 = bounds.1 - rng.range(0.0, 1.0) * bed;
-        let mut beds = vec![0.0f32];
+        let (bed_y0, mut beds) = (bounds.1 - rng.range(0.0, 1.0) * bed, vec![0.0f32]);
         if bed > 0.0 {
             let span = bh + bw * spec.bed_tilt.abs() + 4.0 * bed;
             while *beds.last().unwrap() < span { beds.push(beds.last().unwrap() + bed * rng.range(0.55, 1.5)); }
@@ -332,8 +295,7 @@ impl Rock {
         let k_round = (spec.round * r).max(step * 0.5);
         let hs: Vec<(f32, u16, f32)> = (0..nx * ny).into_par_iter().map(|k| {
             if !inside[k] { return (0.0, 0, 0.0); }
-            let ((x, y), d) = (at(k % nx, k / nx), dist[k]);
-            let (mut best, mut all, mut n_all) = ((f32::MAX, 0usize), [0.0f32; 96], 0usize);
+            let ((x, y), d, mut best, mut all, mut n_all) = (at(k % nx, k / nx), dist[k], (f32::MAX, 0usize), [0.0f32; 96], 0usize);
             for (i, p) in planes.iter().enumerate() {
                 let v = p.z(x, y);
                 if v < best.0 { best = (v, i); }
@@ -347,28 +309,23 @@ impl Rock {
                 if x < g.bb.0 || x > g.bb.2 || y < g.bb.1 || y > g.bb.3 { continue; }
                 let (dc, t, side, _) = near_line(&g.pts, &g.cum, x, y);
                 let taper = ((if g.ends.0 { smoothstep(0.0, 0.25, t) } else { 1.0 }) * (if g.ends.1 { smoothstep(1.0, 0.75, t) } else { 1.0 })).max(0.08);
-                let v = (1.0 - dc / if side > 0.0 { g.wide.0 } else { g.wide.1 }).max(0.0);
-                let c = (1.0 - dc / g.crevice).max(0.0);
+                let (v, c) = ((1.0 - dc / if side > 0.0 { g.wide.0 } else { g.wide.1 }).max(0.0), (1.0 - dc / g.crevice).max(0.0));
                 h -= taper * (g.depth * v + g.depth * 0.6 * c.powf(1.5));
                 crack = crack.max(c.powf(0.7) * taper.sqrt());
             }
             if bed > 0.0 {
                 let (u, i) = bed_of(x, y);
                 h -= spec.bed_recess * r * (0.25 * (1.0 - u).powi(8) + 0.9 * u.powi(3) + 0.8 * bed_recess[i]) * smoothstep(0.0, r * 0.2, d);
-                let joint = (1.0 - (u.min(1.0 - u) * (beds[(i + 1).min(beds.len() - 1)] - beds[i])) / (spec.crack_width * 0.8)).max(0.0);
-                crack = crack.max(joint * 0.8 * smoothstep(0.0, r * 0.1, d));
+                crack = crack.max((1.0 - (u.min(1.0 - u) * (beds[(i + 1).min(beds.len() - 1)] - beds[i])) / (spec.crack_width * 0.8)).max(0.0) * 0.8 * smoothstep(0.0, r * 0.1, d));
             }
             if spec.flutes > 0.0 {
                 let per = (r * 0.16).max(6.0);
                 h -= spec.flutes * r * (1.0 - flute.get(x / per, y / (per * 14.0)).abs()).powi(3) * smoothstep(0.0, r * 0.15, d);
             }
-            h += spec.lumps * r * lumps.get(x, y) * smoothstep(0.0, r * 0.2, d) + spec.grain * r * grain.get(x, y);
-            (h, best.1 as u16, crack)
+            (h + spec.lumps * r * lumps.get(x, y) * smoothstep(0.0, r * 0.2, d) + spec.grain * r * grain.get(x, y), best.1 as u16, crack)
         }).collect();
         let (h, facet, crack): (Vec<_>, Vec<_>, Vec<_>) = (hs.iter().map(|v| v.0).collect(), hs.iter().map(|v| v.1).collect(), hs.iter().map(|v| v.2).collect());
-        let hz = |i: isize, j: isize| -> Option<f32> {
-            (i >= 0 && j >= 0 && i < nx as isize && j < ny as isize && inside[j as usize * nx + i as usize]).then(|| h[j as usize * nx + i as usize])
-        };
+        let hz = |i: isize, j: isize| (i >= 0 && j >= 0 && i < nx as isize && j < ny as isize && inside[j as usize * nx + i as usize]).then(|| h[j as usize * nx + i as usize]);
         let diff = |a: Option<f32>, c: f32, b: Option<f32>| match (a, b) { (Some(a), Some(b)) => (b - a) / (2.0 * step), (None, Some(b)) => (b - c) / step, (Some(a), None) => (c - a) / step, _ => 0.0 };
         let n: Vec<V3> = (0..nx * ny).into_par_iter().map(|k| {
             if !inside[k] { return [0.0, 0.0, 1.0]; }
@@ -380,9 +337,7 @@ impl Rock {
         let (b1, b2) = (box_blur(&hf, nx, ny, ((r * 0.05 / step).round() as usize).max(2)), box_blur(&hf, nx, ny, ((r * 0.18 / step).round() as usize).max(3)));
         let ao: Vec<f32> = (0..nx * ny).into_par_iter().map(|k| {
             if !inside[k] { return 0.0; }
-            let c1 = (b1[k] - h[k]).max(0.0) / (r * 0.02);
-            let c2 = (b2[k] - h[k] - r * 0.04).max(0.0) / (r * 0.08);
-            (1.0 - (-(c1 + c2)).exp()).max(crack[k] * 0.7).min(1.0)
+            (1.0 - (-((b1[k] - h[k]).max(0.0) / (r * 0.02) + (b2[k] - h[k] - r * 0.04).max(0.0) / (r * 0.08))).exp()).max(crack[k] * 0.7).min(1.0)
         }).collect();
         if bed > 0.0 {
             for bi in 1..beds.len() {
@@ -399,8 +354,8 @@ impl Rock {
                 if run.len() >= 3 { seams.push(Seam::new(run, true, true)); }
             }
         }
-        let foot: Vec<P> = (0..m).filter(|&i| outward(i, w).1 > 0.3 && poly[i].1 > bounds.1 + bh * 0.55).map(|i| poly[i]).collect();
-        let tops: Vec<P> = (0..m).filter(|&i| outward(i, w).1 < -0.45).map(|i| poly[i]).collect();
+        let foot = (0..m).filter(|&i| outward(i, w).1 > 0.3 && poly[i].1 > bounds.1 + bh * 0.55).map(|i| poly[i]).collect();
+        let tops = (0..m).filter(|&i| outward(i, w).1 < -0.45).map(|i| poly[i]).collect();
         let mut rock = Rock {
             kind: spec.kind, outline: poly, seams, planes, light, r, bounds, base: bounds.3, foot, tops,
             bed, bed_tilt: spec.bed_tilt, bed_y0, beds, x0, y0, step, nx, ny, inside, h, n, facet, crack, ao,
@@ -417,13 +372,11 @@ impl Rock {
         let (sx, sy, rise) = (l.dir[0] / lxy, l.dir[1] / lxy, l.dir[2] / lxy);
         self.hmin = self.h.iter().zip(&self.inside).filter(|(_, i)| **i).map(|(v, _)| *v).fold(0.0f32, f32::min);
         let (hmax, step, pen) = (self.h.iter().copied().fold(0.0f32, f32::max), self.step, l.penumbra);
-        self.cast = (0..self.nx * self.ny).into_par_iter().map(|k| {
-            if !self.inside[k] { return 0.0; }
+        self.cast = (0..self.nx * self.ny).into_par_iter().map(|k| if !self.inside[k] { 0.0 } else {
             self.trace(self.x0 + (k % self.nx) as f32 * step, self.y0 + (k / self.nx) as f32 * step, self.h[k] + step * 0.5, sx, sy, rise, hmax, pen, false)
         }).collect();
         let (b, size) = (self.bounds, (self.bounds.2 - self.bounds.0).max(self.bounds.3 - self.bounds.1));
-        let reach = if rise > 0.02 { ((hmax - self.hmin) / rise).min(size * 2.5) } else { size * 2.5 };
-        let gstep = (step * 2.0).max(0.5);
+        let (reach, gstep) = (if rise > 0.02 { ((hmax - self.hmin) / rise).min(size * 2.5) } else { size * 2.5 }, (step * 2.0).max(0.5));
         let (gx0, gx1, gy0, gy1) = (b.0.min(b.0 - sx * reach) - size * 0.05, b.2.max(b.2 - sx * reach) + size * 0.05, b.1, (b.3 - sy * reach).max(b.3) + size * 0.2);
         let (gnx, gny, base) = (((gx1 - gx0) / gstep).ceil() as usize + 1, ((gy1 - gy0) / gstep).ceil() as usize + 1, self.base);
         self.gcast = (0..gnx * gny).into_par_iter().map(|k| {
@@ -445,10 +398,7 @@ impl Rock {
                 let k = j as usize * self.nx + i as usize;
                 if self.inside[k] {
                     let hq = if ground { self.h[k] - self.hmin } else { self.h[k] };
-                    if !ground || ray > -hq {
-                        occl = occl.max(0.5 + 0.5 * (hq - ray) / (pen * t + 0.3));
-                        if occl >= 1.0 { break; }
-                    }
+                    if !ground || ray > -hq { occl = occl.max(0.5 + 0.5 * (hq - ray) / (pen * t + 0.3)); if occl >= 1.0 { break; } }
                 }
             }
             t += self.step;
@@ -464,8 +414,7 @@ impl Rock {
     pub fn sample(&self, x: f32, y: f32) -> Option<RockSample> {
         if x < self.x0 || y < self.y0 || x > self.x0 + (self.nx - 1) as f32 * self.step || y > self.y0 + (self.ny - 1) as f32 * self.step { return None; }
         let (fx, fy) = (((x - self.x0) / self.step).clamp(0.0, (self.nx - 1) as f32 - 1e-3), ((y - self.y0) / self.step).clamp(0.0, (self.ny - 1) as f32 - 1e-3));
-        let ((i, j), (tx, ty)) = ((fx as usize, fy as usize), (fx - fx.floor(), fy - fy.floor()));
-        let (mut acc, mut wsum, mut best) = ([0.0f32; 7], 0.0, (0.0f32, 0usize));
+        let ((i, j), (tx, ty), mut acc, mut wsum, mut best) = ((fx as usize, fy as usize), (fx - fx.floor(), fy - fy.floor()), [0.0f32; 7], 0.0, (0.0f32, 0usize));
         for (a, b, wgt) in [(i, j, (1.0 - tx) * (1.0 - ty)), (i + 1, j, tx * (1.0 - ty)), (i, j + 1, (1.0 - tx) * ty), (i + 1, j + 1, tx * ty)] {
             let k = b * self.nx + a;
             if !self.inside[k] { continue; }
@@ -515,29 +464,19 @@ impl Rock {
         let foot: Vec<P> = self.foot.iter().step_by((self.foot.len() / 120).max(1)).copied().collect();
         if foot.is_empty() { return Mask::empty(f); }
         let (b, reach, sil) = (self.bounds, inside.max(outside) * 3.0, self.mask(f));
-        let mut m = Mask::from_fn(f, |x, y| {
+        let falloff = |w: f32, ys: f32, below: bool| Mask::from_fn(f, |x, y| {
             if x < b.0 - reach || x > b.2 + reach || y < b.1 || y > b.3 + reach { return 0.0; }
-            let d = foot.iter().map(|p| ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt()).fold(f32::MAX, f32::min);
-            if d > reach { 0.0 } else { (-(d / inside.max(0.1))).exp() }
+            let d = foot.iter().filter(|p| !below || y >= p.1 - 1.0).map(|p| ((p.0 - x).powi(2) + ((p.1 - y) * ys).powi(2)).sqrt()).fold(f32::MAX, f32::min);
+            if d > reach { 0.0 } else { (-(d / w.max(0.1))).exp() }
         });
-        let mo = Mask::from_fn(f, |x, y| {
-            if x < b.0 - reach || x > b.2 + reach || y < b.1 || y > b.3 + reach { return 0.0; }
-            let d = foot.iter().filter(|p| y >= p.1 - 1.0).map(|p| ((p.0 - x).powi(2) + ((p.1 - y) * 1.6).powi(2)).sqrt()).fold(f32::MAX, f32::min);
-            if d > reach { 0.0 } else { (-(d / outside.max(0.1))).exp() }
-        });
+        let (mut m, mo) = (falloff(inside, 1.0, false), falloff(outside, 1.6, true));
         for ((v, s), o) in m.data.iter_mut().zip(&sil.data).zip(&mo.data) { *v = *v * s + o * (1.0 - s); }
         m
     }
     pub fn cast(&self, f: Frame) -> Mask {
         if self.gcast.is_empty() { return Mask::empty(f); }
         let (sil, gx1, gy1) = (self.mask(f), self.gx0 + (self.gnx - 1) as f32 * self.gstep, self.gy0 + (self.gny - 1) as f32 * self.gstep);
-        let mut m = Mask::from_fn(f, |x, y| {
-            if x < self.gx0 || y < self.gy0 || x > gx1 || y > gy1 { return 0.0; }
-            let (fx, fy) = (((x - self.gx0) / self.gstep).min((self.gnx - 1) as f32 - 1e-3), ((y - self.gy0) / self.gstep).min((self.gny - 1) as f32 - 1e-3));
-            let ((i, j), (tx, ty)) = ((fx as usize, fy as usize), (fx - fx.floor(), fy - fy.floor()));
-            let g = |a: usize, b: usize| self.gcast[b * self.gnx + a];
-            (g(i, j) * (1.0 - tx) + g(i + 1, j) * tx) * (1.0 - ty) + (g(i, j + 1) * (1.0 - tx) + g(i + 1, j + 1) * tx) * ty
-        });
+        let mut m = Mask::from_fn(f, |x, y| if x < self.gx0 || y < self.gy0 || x > gx1 || y > gy1 { 0.0 } else { bilinear(&self.gcast, self.gx0, self.gy0, self.gstep, self.gnx, self.gny, x, y, |a, b, t| a + (b - a) * t) });
         for (v, s) in m.data.iter_mut().zip(&sil.data) { *v *= 1.0 - s; }
         m
     }
@@ -550,7 +489,7 @@ impl Rock {
             match self.sample(x, y) {
                 Some(s) if self.inside_at(x, y) => smoothstep(lo, lo + 0.12, s.up() + brk - 0.4 * s.crack),
                 _ => {
-                    let best = tops.iter().map(|p| (((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt(), p.1 - y)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f32::MAX, 0.0));
+                    let best = tops.iter().map(|&p| (dist2(p, (x, y)), p.1 - y)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((f32::MAX, 0.0));
                     if best.0 > depth * 2.0 || best.1 < -0.5 { return 0.0; }
                     let th = depth * (0.55 + 1.2 * brk + 0.5 * amount).max(0.0);
                     smoothstep(th, th * 0.6, best.0)
@@ -563,20 +502,14 @@ impl Rock {
 
     pub fn fall(&self, x: f32, y: f32) -> f32 { self.sample(x, y).map_or(PI * 0.5, |s| fall_angle(s.n)) }
     pub fn across(&self, x: f32, y: f32) -> f32 { self.fall(x, y) - PI * 0.5 }
-    pub fn plane_fall(&self, x: f32, y: f32) -> f32 {
-        self.sample(x, y).map_or(PI * 0.5, |s| { let n = self.planes[s.plane].n; if n[0].abs() + n[1].abs() < 0.08 { PI * 0.5 } else { fall_angle(n) } })
-    }
+    pub fn plane_fall(&self, x: f32, y: f32) -> f32 { self.sample(x, y).map_or(PI * 0.5, |s| { let n = self.planes[s.plane].n; if n[0].abs() + n[1].abs() < 0.08 { PI * 0.5 } else { fall_angle(n) } }) }
     pub fn along_crack(&self, x: f32, y: f32) -> f32 {
         let mut best = (f32::MAX, 0.0f32);
-        for s in &self.seams {
-            let (d, _, _, dir) = near_line(&s.pts, &s.cum, x, y);
-            if d < best.0 { best = (d, dir.1.atan2(dir.0)); }
-        }
+        for s in &self.seams { let (d, _, _, dir) = near_line(&s.pts, &s.cum, x, y); if d < best.0 { best = (d, dir.1.atan2(dir.0)); } }
         if self.bed > 0.0 {
             let v = y - self.bed_y0 + (x - self.bounds.0) * self.bed_tilt.tan();
             let i = self.beds.partition_point(|b| *b <= v).max(1) - 1;
-            let d = (v - self.beds[i]).min(self.beds[(i + 1).min(self.beds.len() - 1)] - v).abs();
-            if d < best.0 { best = (d, self.bed_tilt); }
+            if (v - self.beds[i]).min(self.beds[(i + 1).min(self.beds.len() - 1)] - v).abs() < best.0 { best.1 = self.bed_tilt; }
         }
         best.1
     }

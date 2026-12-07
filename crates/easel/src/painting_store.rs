@@ -84,33 +84,26 @@ pub struct Manifest {
 }
 
 pub struct PaintingStore {
-    dir: PathBuf,
-    _writer: File,
-    gate: File,
+    dir: PathBuf, _writer: File, gate: File,
     pub current: Option<(String, Manifest)>,
-    budget: u64,
-    runtime: String,
-    poisoned: bool,
+    budget: u64, runtime: String, poisoned: bool,
 }
 
 pub struct ReadRevision {
-    dir: PathBuf,
-    _gate: File,
-    pub id: String,
-    pub manifest: Manifest,
-    pub source: String,
+    dir: PathBuf, _gate: File,
+    pub id: String, pub manifest: Manifest, pub source: String,
 }
 
 struct GateGuard<'a>(&'a File);
-impl<'a> GateGuard<'a> {
-    fn lock(file: &'a File) -> io::Result<Self> { file.lock()?; Ok(Self(file)) }
-}
+impl<'a> GateGuard<'a> { fn lock(file: &'a File) -> io::Result<Self> { file.lock()?; Ok(Self(file)) } }
 impl Drop for GateGuard<'_> { fn drop(&mut self) { let _ = self.0.unlock(); } }
 
 fn invalid(msg: impl Into<String>) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, msg.into()) }
 fn valid_id(id: &str) -> bool { id.len() == 64 && id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) }
 fn object_path(dir: &Path, id: &str) -> PathBuf { dir.join("objects").join(format!("{id}.zst")) }
+fn store_dirs(dir: &Path) -> [PathBuf; 3] { [dir.to_path_buf(), dir.join("objects"), dir.join("revisions")] }
 fn sync_dir(path: &Path) -> io::Result<()> { File::open(path)?.sync_all() }
+fn open_lock(path: &Path) -> io::Result<File> { OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path) }
 
 fn digest(kind: &str, bytes: &[u8]) -> String {
     let mut h = Sha256::new();
@@ -129,8 +122,7 @@ fn root(dir: &Path) -> io::Result<Option<String>> {
     let bytes = bounded(&dir.join("CURRENT"), 65)?;
     if bytes == b"none\n" { return Ok(None); }
     let text = std::str::from_utf8(&bytes).map_err(|_| invalid("invalid current revision"))?;
-    let id = text.strip_suffix('\n').filter(|s| valid_id(s)).ok_or_else(|| invalid("invalid current revision"))?;
-    Ok(Some(id.into()))
+    Ok(Some(text.strip_suffix('\n').filter(|s| valid_id(s)).ok_or_else(|| invalid("invalid current revision"))?.into()))
 }
 
 fn manifest(dir: &Path, id: &str) -> io::Result<Manifest> {
@@ -153,8 +145,7 @@ fn manifest(dir: &Path, id: &str) -> io::Result<Manifest> {
 
 fn verify_object(dir: &Path, object: &Object, kind: &str, limit: u64, collect: bool) -> io::Result<Vec<u8>> {
     if !valid_id(&object.id) || object.bytes > limit { return Err(invalid("invalid object ID or object budget")); }
-    let mut reader = ObjectReader::new(dir, object, kind)?;
-    let mut result = Vec::new();
+    let (mut reader, mut result) = (ObjectReader::new(dir, object, kind)?, Vec::new());
     if collect { io::copy(&mut reader, &mut result)?; } else { io::copy(&mut reader, &mut io::sink())?; }
     Ok(result)
 }
@@ -197,7 +188,7 @@ fn protect_output(dir: &Path, path: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    for directory in [dir.to_path_buf(), dir.join("objects"), dir.join("revisions")] {
+    for directory in store_dirs(dir) {
         for entry in std::fs::read_dir(directory)? {
             let meta = std::fs::metadata(entry?.path())?;
             if meta.is_file() && (meta.dev(), meta.ino()) == (output.dev(), output.ino()) {
@@ -221,7 +212,12 @@ fn temp_named(dir: &Path, suffix: &str) -> io::Result<(PathBuf, File)> {
     Err(invalid("no exclusive temporary file available"))
 }
 
-fn temp(dir: &Path) -> io::Result<(PathBuf, File)> { temp_named(dir, "") }
+fn with_temp<T>(dir: &Path, f: impl FnOnce(&Path, File) -> io::Result<T>) -> io::Result<T> {
+    let (pending, file) = temp_named(dir, "")?;
+    let res = f(&pending, file);
+    if res.is_err() { let _ = std::fs::remove_file(&pending); }
+    res
+}
 
 pub fn atomic_output(path: &Path, render: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     if image::ImageFormat::from_path(path).map_err(|e| e.to_string())? != image::ImageFormat::Png {
@@ -230,14 +226,9 @@ pub fn atomic_output(path: &Path, render: impl FnOnce(&Path) -> Result<(), Strin
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let (part, file) = temp_named(dir, ".png").map_err(|e| e.to_string())?;
-    let result = (|| {
-        render(&part)?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        std::fs::rename(&part, path).map_err(|e| e.to_string())?;
-        sync_dir(dir).map_err(|e| e.to_string())
-    })();
-    if result.is_err() { let _ = std::fs::remove_file(part); }
-    result
+    let res = render(&part).and_then(|()| file.sync_all().and_then(|()| std::fs::rename(&part, path)).and_then(|()| sync_dir(dir)).map_err(|e| e.to_string()));
+    if res.is_err() { let _ = std::fs::remove_file(part); }
+    res
 }
 
 fn commit_readonly(pending: &Path, file: File, dest: &Path, phase: &str, step: &mut dyn FnMut(&str) -> io::Result<()>) -> io::Result<()> {
@@ -257,6 +248,7 @@ impl HashCount {
         Self { hash, bytes: 0, limit }
     }
     fn id(&self) -> String { format!("{:x}", self.hash.clone().finalize()) }
+    fn matches(&self, id: &str, bytes: u64) -> bool { self.bytes == bytes && self.id() == id }
 }
 impl Write for HashCount {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -320,7 +312,7 @@ impl Read for ObjectReader {
         let n = self.decoder.read(bytes)?;
         self.hash.write_all(&bytes[..n])?;
         if n == 0 {
-            if self.hash.bytes != self.object.bytes || self.hash.id() != self.object.id { return Err(invalid("object integrity check failed")); }
+            if !self.hash.matches(&self.object.id, self.object.bytes) { return Err(invalid("object integrity check failed")); }
             self.done = true;
         }
         Ok(n)
@@ -347,7 +339,7 @@ impl Read for CheckpointReader {
                 self.reader = None;
             }
             let Some(object) = self.checkpoint.objects().get(self.next) else {
-                if let Some(h) = &self.hash && (h.bytes != self.checkpoint.bytes() || h.id() != self.checkpoint.id()) {
+                if let Some(h) = &self.hash && !h.matches(self.checkpoint.id(), self.checkpoint.bytes()) {
                     return Err(invalid("checkpoint aggregate integrity check failed"));
                 }
                 self.done = true;
@@ -413,29 +405,25 @@ impl PaintingStore {
             std::fs::create_dir_all(&p)?;
             if std::fs::symlink_metadata(p)?.file_type().is_symlink() { return Err(invalid("store directories cannot be symlinks")); }
         }
-        let writer = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("writer.lock"))?;
+        let writer = open_lock(&dir.join("writer.lock"))?;
         writer.try_lock().map_err(|_| invalid("another writer owns the painting store"))?;
-        let gate = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("readers.lock"))?;
-        let _guard = GateGuard::lock(&gate)?;
-        if !dir.join("CURRENT").exists() {
-            if std::fs::read_dir(dir.join("objects"))?.next().is_some() || std::fs::read_dir(dir.join("revisions"))?.next().is_some() {
-                return Err(invalid("painting store lost its current pointer; accepted objects will not be collected"));
+        let gate = open_lock(&dir.join("readers.lock"))?;
+        let current = {
+            let _guard = GateGuard::lock(&gate)?;
+            if !dir.join("CURRENT").exists() {
+                if std::fs::read_dir(dir.join("objects"))?.next().is_some() || std::fs::read_dir(dir.join("revisions"))?.next().is_some() {
+                    return Err(invalid("painting store lost its current pointer; accepted objects will not be collected"));
+                }
+                with_temp(&dir, |pending, mut f| { f.write_all(b"none\n")?; f.sync_all()?; std::fs::rename(pending, dir.join("CURRENT")) })?;
             }
-            let (pending, mut f) = temp(&dir)?;
-            let res = (|| { f.write_all(b"none\n")?; f.sync_all()?; std::fs::rename(&pending, dir.join("CURRENT")) })();
-            if res.is_err() { let _ = std::fs::remove_file(pending); }
-            res?;
-        }
-        for anc in dir.ancestors() {
-            sync_dir(anc)?;
-            if anc == existing { break; }
-        }
-        let current = root(&dir)?.map(|id| manifest(&dir, &id).map(|m| (id, m))).transpose()?;
-        if let Some((_, m)) = &current {
-            verify_revision(&dir, m)?;
-            if m.runtime_sha256 != runtime { return Err(invalid("recorded painter runtime differs; use the original runtime to continue")); }
-        }
-        drop(_guard);
+            for anc in dir.ancestors() { sync_dir(anc)?; if anc == existing { break; } }
+            let current = root(&dir)?.map(|id| manifest(&dir, &id).map(|m| (id, m))).transpose()?;
+            if let Some((_, m)) = &current {
+                verify_revision(&dir, m)?;
+                if m.runtime_sha256 != runtime { return Err(invalid("recorded painter runtime differs; use the original runtime to continue")); }
+            }
+            current
+        };
         let store = Self { dir, _writer: writer, gate, current, budget, runtime, poisoned: false };
         {
             let _g = GateGuard::lock(&store.gate)?;
@@ -507,22 +495,21 @@ impl PaintingStore {
             sync_dir(&self.dir.join("objects"))?;
             step("objects.synced")?;
             let id = digest("easel-revision/1", &bytes);
-            self.install(&self.dir.join("revisions").join(format!("{id}.json")), &bytes, "manifest.synced", step)?;
-            sync_dir(&self.dir.join("revisions"))?;
+            let rev_dir = self.dir.join("revisions");
+            with_temp(&rev_dir, |pending, mut f| { f.write_all(&bytes)?; commit_readonly(pending, f, &rev_dir.join(format!("{id}.json")), "manifest.synced", step) })?;
+            sync_dir(&rev_dir)?;
             step("manifest.installed")?;
             let _guard = GateGuard::lock(&self.gate)?;
             if root(&self.dir)? != m.parent { return Err(invalid("current revision changed before publication")); }
-            let (pending, mut f) = temp(&self.dir)?;
-            let ptr = (|| {
+            let cur_path = self.dir.join("CURRENT");
+            with_temp(&self.dir.clone(), |pending, mut f| {
                 writeln!(f, "{id}")?; f.sync_all()?; step("pointer.synced")?;
-                std::fs::rename(&pending, self.dir.join("CURRENT"))?;
+                std::fs::rename(pending, &cur_path)?;
                 self.current = Some((id, m));
                 step("pointer.installed")?;
                 sync_dir(&self.dir)?;
                 step("pointer.directory.synced")
-            })();
-            if ptr.is_err() { let _ = std::fs::remove_file(pending); }
-            ptr?;
+            })?;
             if let Err(e) = self.prune() { eprintln!("state store: revision is committed but garbage collection was deferred: {e}"); }
             Ok(())
         })();
@@ -551,25 +538,15 @@ impl PaintingStore {
     fn write_object(&self, object: &Object, kind: &str, phase: &str, step: &mut dyn FnMut(&str) -> io::Result<()>, write: impl FnOnce(&mut CheckedEncoder<'_>) -> io::Result<()>) -> io::Result<()> {
         let path = object_path(&self.dir, &object.id);
         if path.exists() { verify_object(&self.dir, object, kind, object.bytes, false)?; return Ok(()); }
-        let (pending, file) = temp(&self.dir.join("objects"))?;
-        let result = (|| {
+        with_temp(&self.dir.join("objects"), |pending, file| {
             let mut encoder = zstd::stream::write::Encoder::new(LimitedFile { file, remaining: zstd::zstd_safe::compress_bound(object.bytes as usize) as u64 }, 1)?;
             encoder.include_checksum(true)?;
             if object.bytes >= 1 << 20 { let _ = encoder.multithread(rayon::current_num_threads() as u32); }
             let mut writer = CheckedEncoder { encoder, hash: HashCount::new(kind, object.bytes) };
             write(&mut writer)?;
-            if writer.hash.id() != object.id || writer.hash.bytes != object.bytes { return Err(invalid("state changed while its object was being written")); }
-            commit_readonly(&pending, writer.encoder.finish()?.file, &path, phase, step)
-        })();
-        if result.is_err() { let _ = std::fs::remove_file(pending); }
-        result
-    }
-
-    fn install(&self, path: &Path, bytes: &[u8], phase: &str, step: &mut dyn FnMut(&str) -> io::Result<()>) -> io::Result<()> {
-        let (pending, mut file) = temp(path.parent().unwrap())?;
-        let result = (|| { file.write_all(bytes)?; commit_readonly(&pending, file, path, phase, step) })();
-        if result.is_err() { let _ = std::fs::remove_file(pending); }
-        result
+            if !writer.hash.matches(&object.id, object.bytes) { return Err(invalid("state changed while its object was being written")); }
+            commit_readonly(pending, writer.encoder.finish()?.file, &path, phase, step)
+        })
     }
 
     fn prune(&self) -> io::Result<()> {
@@ -603,7 +580,7 @@ impl PaintingStore {
 
     pub fn disk_bytes(&self) -> io::Result<u64> {
         let mut total = 0u64;
-        for dir in [&self.dir, &self.dir.join("objects"), &self.dir.join("revisions")] {
+        for dir in store_dirs(&self.dir) {
             for entry in std::fs::read_dir(dir)? {
                 let meta = entry?.metadata()?;
                 if meta.is_file() { total = total.checked_add(meta.len()).ok_or_else(|| invalid("disk byte counter overflow"))?; }

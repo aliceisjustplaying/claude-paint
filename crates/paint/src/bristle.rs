@@ -1,6 +1,6 @@
 //! Simulated bristle brushes, touches, spatter, and painting knives.
 
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, ContactLevel};
 use crate::mask::Mask;
 use crate::path::densify;
 use crate::rng::Rng;
@@ -479,18 +479,28 @@ impl Canvas {
         if self.engine >= 3 { self.wet.ensure_solvent(); }
         let wt = &self.wet;
         assert!([self.height.len(), self.px.len(), self.film.len(), wt.vol.len(), wt.lat.len(), wt.hide.len(), wt.stroke.len(), wt.touched.len(), wt.floor.len(), wt.cover.len()].iter().all(|&l| l == n), "canvas buffers out of sync with frame");
-        if !crate::engine7::active(self.engine) && self.base.as_ref().map(|b| b.0) != Some(self.surf_gen) {
-            use rayon::prelude::*;
-            let mut base = self.base.take().map(|b| b.1).unwrap_or_default();
-            base.resize(n, 0.0);
-            let low = contact_level(&self.height, self.f.w, self.f.h, ((1.5 / self.px_mm()).round() as usize).max(1));
-            base.par_iter_mut().zip(self.height.par_iter().zip(low.par_iter())).for_each(|(b, (&hgt, &lo))| *b = (0.5 + (hgt - lo) / (2.0 * TOOTH_UM)).clamp(-0.2, 1.3));
-            self.base = Some((self.surf_gen, base));
-        }
         let base = if crate::engine7::active(self.engine) {
             let px_mm = self.px_mm();
-            self.e7_contact.refresh(&self.height, self.surf_gen, self.f.w, self.f.h, px_mm).as_ptr()
-        } else { self.base.as_ref().unwrap().1.as_ptr() };
+            let cache = match &mut self.base {
+                Some(ContactLevel::Block(c)) => c,
+                slot => match slot.insert(ContactLevel::Block(Default::default())) {
+                    ContactLevel::Block(c) => c,
+                    _ => unreachable!(),
+                },
+            };
+            cache.refresh(&self.height, self.surf_gen, self.f.w, self.f.h, px_mm).as_ptr()
+        } else {
+            if !matches!(&self.base, Some(ContactLevel::Whole(g, _)) if *g == self.surf_gen) {
+                use rayon::prelude::*;
+                let mut base = match self.base.take() { Some(ContactLevel::Whole(_, v)) => v, _ => Vec::new() };
+                base.resize(n, 0.0);
+                let low = contact_level(&self.height, self.f.w, self.f.h, ((1.5 / self.px_mm()).round() as usize).max(1));
+                base.par_iter_mut().zip(self.height.par_iter().zip(low.par_iter())).for_each(|(b, (&hgt, &lo))| *b = (0.5 + (hgt - lo) / (2.0 * TOOTH_UM)).clamp(-0.2, 1.3));
+                self.base = Some(ContactLevel::Whole(self.surf_gen, base));
+            }
+            match &self.base { Some(ContactLevel::Whole(_, v)) => v.as_ptr(), _ => unreachable!() }
+        };
+        let (adaptive_sweep, brush_skim) = (self.adaptive_sweep(), self.brush_skim());
         Surf {
             w: self.f.w, h: self.f.h, ox: self.f.x0, oy: self.f.y0, fw: self.f.full_w, fh: self.f.full_h, scale: self.f.scale,
             vol: self.wet.vol.as_mut_ptr(), lat: self.wet.lat.as_mut_ptr(), hide: self.wet.hide.as_mut_ptr(),
@@ -503,9 +513,9 @@ impl Canvas {
             solv: if self.wet.solv.len() == n { self.wet.solv.as_mut_ptr() } else { std::ptr::null_mut() },
             laid: if self.wet.laid.len() == n { self.wet.laid.as_mut_ptr() } else { std::ptr::null_mut() },
             laid_id: if self.wet.laid_id.len() == n { self.wet.laid_id.as_mut_ptr() } else { std::ptr::null_mut() },
-            sweep_spacing: None, adaptive_sweep: self.adaptive_sweep, film: self.film_pass,
+            sweep_spacing: None, adaptive_sweep, film: self.film_pass,
             receptive: self.receptive.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()),
-            skim: if self.brush_skim { BRUSH_SKIM_COATS } else { 0.0 },
+            skim: if brush_skim { BRUSH_SKIM_COATS } else { 0.0 },
             e7: crate::engine7::active(self.engine), volume_latent: self.engine >= crate::PIGMENT_MIXER,
             reach_end: self.engine >= crate::REACH_END, layers: self.engine >= crate::PIGMENT_MIXER,
         }
@@ -1063,14 +1073,13 @@ pub(crate) unsafe fn exchange(
         else { br.vol = (br.vol - dep_total * (sum_r / sum_w).min(1.0)).max(0.0); }
         br.solvent += got_s;
         if got_v > 0.0 {
-            let inv = 1.0 / got_v;
             let mut got_l = Latent::default();
             got_l.mask = got_mask;
             let mut m = got_mask;
-            while m != 0 { let k = m.trailing_zeros() as usize; m &= m - 1; got_l.color[k] = *got_ptr.add(k) * inv; }
-            if !got_parts.is_empty() { got_l.parts = got_parts; got_l.scale_parts(inv); }
-            for g in &mut got_h { *g *= inv; }
-            br.cure = mix_cure(br.cure, br.vol, got_c * inv, got_v);
+            while m != 0 { let k = m.trailing_zeros() as usize; m &= m - 1; got_l.color[k] = *got_ptr.add(k) / got_v; }
+            if !got_parts.is_empty() { got_l.parts = got_parts; for p in &mut got_l.parts { p.1 /= got_v; } }
+            for g in &mut got_h { *g /= got_v; }
+            br.cure = mix_cure(br.cure, br.vol, got_c / got_v, got_v);
             crate::wet::mix_into_n(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h, lat_len);
         }
         let pad = (off + 2.0) as usize;
@@ -1400,7 +1409,7 @@ impl Canvas {
         self.assert_thinner_supported(k.solvent > 0.0, "Canvas::knife");
         k.spectral_films = self.spectral_films();
         self.tally.stroke(&Tool::hog_flat(k.width), pts, self.mm_per_unit);
-        let (id, tears, skim) = (self.next_stroke_ids(1), self.engine >= 5, self.knife_skim);
+        let (id, tears, skim) = (self.next_stroke_ids(1), self.engine >= 5, self.knife_skim());
         let (mut held, mut held_solvent, tseed) = (0.0f32, 0.0f32, (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x7EA2);
         let (height, s_mm, sf) = (self.height.as_ptr(), self.px_mm(), self.surf());
         let (s, px_area) = (sf.scale, 1.0 / (sf.scale * sf.scale));

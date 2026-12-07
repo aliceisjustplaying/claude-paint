@@ -21,63 +21,34 @@ const FILM_REACH: f32 = 0.97;
 const SCALE_RANGE: (f32, f32) = (0.15, 6.0);
 
 pub struct Handling<'a> {
-    pub dip_with: Option<Dip<'a>>,
-    pub tool: Tool,
-    pub length: (f32, f32),
-    pub coverage: f32,
-    pub angle: Field<'a, f32>,
-    pub angle_jitter: f32,
-    pub color: Field<'a, Rgb>,
-    pub jitter: (f32, f32),
-    pub hiding: f32,
-    pub stiff: f32,
-    pub mix_jitter: f32,
-    pub pile: Option<(&'a Palette, crate::palette::Mixture, f32)>,
-    pub thinner: f32,
-    pub load_at: Option<Field<'a, f32>>,
-    pub scale_at: Option<Field<'a, f32>>,
+    pub dip_with: Option<Dip<'a>>, pub tool: Tool, pub length: (f32, f32), pub coverage: f32,
+    pub angle: Field<'a, f32>, pub angle_jitter: f32, pub color: Field<'a, Rgb>, pub jitter: (f32, f32),
+    pub hiding: f32, pub stiff: f32, pub mix_jitter: f32,
+    pub pile: Option<(&'a Palette, crate::palette::Mixture, f32)>, pub thinner: f32,
+    pub load_at: Option<Field<'a, f32>>, pub scale_at: Option<Field<'a, f32>>,
     pub piles_at: Option<Vec<(crate::palette::Mixture, f32, f32, Field<'a, f32>)>>,
-    pub cut_in: Option<Tool>,
-    pub pressure: (f32, f32),
-    pub orient: Orient,
-    pub dip_every: usize,
-    pub load: f32,
-    pub wipe: f32,
-    pub blender: bool,
-    pub scrub: usize,
-    pub film: Option<f32>,
-    pub clip: bool,
-    pub limit: Option<std::sync::Arc<Mask>>,
-    pub fence: Option<std::sync::Arc<crate::fence::Fence>>,
-    pub fill: Option<bool>,
-    pub hug: bool,
-    pub threshold: f32,
-    pub ramps: (f32, f32),
-    pub shake: f32,
-    pub curve: f32,
-    pub wave: f32,
-    pub cross: f32,
-    pub drift: (f32, f32),
-    pub tail: f32,
-    pub broken: f32,
-    pub swell: f32,
-    pub clump: f32,
-    pub order: Option<Order>,
-    pub part: crate::bristle::Part,
-    pub second: Option<Second<'a>>,
+    pub cut_in: Option<Tool>, pub pressure: (f32, f32), pub orient: Orient,
+    pub dip_every: usize, pub load: f32, pub wipe: f32, pub blender: bool, pub scrub: usize,
+    pub film: Option<f32>, pub clip: bool, pub limit: Option<std::sync::Arc<Mask>>,
+    pub fence: Option<std::sync::Arc<crate::fence::Fence>>, pub fill: Option<bool>, pub hug: bool,
+    pub threshold: f32, pub ramps: (f32, f32), pub shake: f32, pub curve: f32, pub wave: f32,
+    pub cross: f32, pub drift: (f32, f32), pub tail: f32, pub broken: f32, pub swell: f32,
+    pub clump: f32, pub order: Option<Order>, pub part: crate::bristle::Part, pub second: Option<Second<'a>>,
 }
 
 pub struct Second<'a> {
-    pub palette: &'a Palette,
-    pub pile: crate::palette::Mixture,
-    pub medium: f32,
-    pub thinner: f32,
-    pub load: f32,
-    pub part: crate::bristle::Part,
+    pub palette: &'a Palette, pub pile: crate::palette::Mixture, pub medium: f32,
+    pub thinner: f32, pub load: f32, pub part: crate::bristle::Part,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Order { #[default] Passages, Sweep(f32), Scatter }
+
+macro_rules! handling_setters {
+    ($($name:ident($($arg:ident: $ty:ty),+) => |$s:ident| $body:expr;)*) => {$(
+        pub fn $name(mut self, $($arg: $ty),+) -> Self { let $s = &mut self; $body; self }
+    )*};
+}
 
 impl<'a> Handling<'a> {
     pub fn new(tool: Tool) -> Self {
@@ -93,47 +64,48 @@ impl<'a> Handling<'a> {
         }
     }
     pub fn ruler(mut self) -> Self {
-        self.curve = 0.0; self.cross = 0.0; self.drift.0 = 0.0; self.tail = 0.0;
-        self.broken = 0.0; self.swell = 0.0; self.clump = 0.0;
+        (self.curve, self.cross, self.drift.0, self.tail, self.broken, self.swell, self.clump) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         self.order(Order::Scatter)
     }
-    pub fn curve(mut self, bow: f32, wave: f32) -> Self { self.curve = bow; self.wave = wave; self }
-    pub fn cross(mut self, angle: f32) -> Self { self.cross = angle; self }
-    pub fn drift(mut self, amount: f32, scale: f32) -> Self { self.drift = (amount, scale.max(1.0)); self }
-    pub fn tail(mut self, share: f32) -> Self { self.tail = share.clamp(0.0, 1.0); self }
-    pub fn broken(mut self, share: f32) -> Self { self.broken = share.clamp(0.0, 1.0); self }
-    pub fn swell(mut self, sd: f32) -> Self { self.swell = sd; self }
-    pub fn clump(mut self, amount: f32) -> Self { self.clump = amount.clamp(0.0, 1.0); self }
-    pub fn order(mut self, order: Order) -> Self { self.order = Some(order); self }
+    handling_setters! {
+        curve(bow: f32, wave: f32) => |s| { s.curve = bow; s.wave = wave; };
+        cross(angle: f32) => |s| s.cross = angle;
+        drift(amount: f32, scale: f32) => |s| s.drift = (amount, scale.max(1.0));
+        tail(share: f32) => |s| s.tail = share.clamp(0.0, 1.0);
+        broken(share: f32) => |s| s.broken = share.clamp(0.0, 1.0);
+        swell(sd: f32) => |s| s.swell = sd;
+        clump(amount: f32) => |s| s.clump = amount.clamp(0.0, 1.0);
+        order(order: Order) => |s| s.order = Some(order);
+        length(a: f32, b: f32) => |s| s.length = (a, b);
+        angle_jitter(a: f32) => |s| s.angle_jitter = a;
+        jitter(l: f32, hue: f32) => |s| s.jitter = (l, hue);
+        paint(hiding: f32, stiff: f32) => |s| { s.hiding = hiding; s.stiff = stiff; };
+        thinner(t: f32) => |s| s.thinner = t;
+        cut_in(tool: Tool) => |s| s.cut_in = Some(tool);
+        mix_jitter(sd: f32) => |s| s.mix_jitter = sd;
+        load(amount: f32) => |s| s.load = amount;
+        pressure(a: f32, b: f32) => |s| s.pressure = (a, b);
+        orient(o: Orient) => |s| s.orient = o;
+        dips(every: usize, load: f32, wipe: f32) => |s| { s.dip_every = every.max(1); s.load = load; s.wipe = wipe; };
+        scrub(n: usize) => |s| s.scrub = n;
+        fence(fence: std::sync::Arc<crate::fence::Fence>) => |s| { s.fence = Some(fence); s.clip = true; };
+        clip(on: bool) => |s| s.clip = on;
+        fill(on: bool) => |s| s.fill = Some(on);
+        limit(m: std::sync::Arc<Mask>) => |s| s.limit = Some(m);
+        hug(on: bool) => |s| s.hug = on;
+        threshold(t: f32) => |s| s.threshold = t;
+        ramps(attack: f32, release: f32) => |s| s.ramps = (attack, release);
+        shake(k: f32) => |s| s.shake = k;
+    }
     pub fn sweep(self, angle: f32) -> Self { self.order(Order::Sweep(angle)) }
-    pub fn length(mut self, a: f32, b: f32) -> Self { self.length = (a, b); self }
     pub fn coverage(mut self, c: f32) -> Self { assert!(c.is_finite() && c >= 0.0, "Handling::coverage must be finite and ≥ 0, got {c}"); self.coverage = c; self }
     pub fn angle(mut self, f: impl Fn(f32, f32) -> f32 + Sync + 'a) -> Self { self.angle = Box::new(f); self }
-    pub fn angle_jitter(mut self, a: f32) -> Self { self.angle_jitter = a; self }
     pub fn color(mut self, f: impl Fn(f32, f32) -> Rgb + Sync + 'a) -> Self { self.color = Box::new(f); self }
-    pub fn jitter(mut self, l: f32, hue: f32) -> Self { self.jitter = (l, hue); self }
-    pub fn paint(mut self, hiding: f32, stiff: f32) -> Self { self.hiding = hiding; self.stiff = stiff; self }
     pub fn piled(mut self, palette: &'a Palette, pile: crate::palette::Mixture, medium: f32) -> Self { self.pile = Some((palette, pile, medium.clamp(-0.5, 1.0))); self }
-    pub fn thinner(mut self, t: f32) -> Self { self.thinner = t; self }
-    pub fn cut_in(mut self, tool: Tool) -> Self { self.cut_in = Some(tool); self }
     pub fn load_at(mut self, f: impl Fn(f32, f32) -> f32 + Sync + 'a) -> Self { self.load_at = Some(Box::new(f)); self }
-    pub fn mix_jitter(mut self, sd: f32) -> Self { self.mix_jitter = sd; self }
-    pub fn load(mut self, amount: f32) -> Self { self.load = amount; self }
-    pub fn pressure(mut self, a: f32, b: f32) -> Self { self.pressure = (a, b); self }
-    pub fn orient(mut self, o: Orient) -> Self { self.orient = o; self }
-    pub fn dips(mut self, every: usize, load: f32, wipe: f32) -> Self { self.dip_every = every.max(1); self.load = load; self.wipe = wipe; self }
     pub fn blender(mut self) -> Self { self.blender = true; self }
     pub fn film(mut self, coats: f32) -> Self { assert!(coats.is_finite() && coats > 0.0, "Handling::film must be finite and > 0, got {coats}"); self.film = Some(coats); self }
-    pub fn scrub(mut self, n: usize) -> Self { self.scrub = n; self }
-    pub fn fence(mut self, fence: std::sync::Arc<crate::fence::Fence>) -> Self { self.fence = Some(fence); self.clip = true; self }
-    pub fn clip(mut self, on: bool) -> Self { self.clip = on; self }
-    pub fn fill(mut self, on: bool) -> Self { self.fill = Some(on); self }
     pub fn fills(&self) -> bool { self.fill.unwrap_or(false) }
-    pub fn limit(mut self, m: std::sync::Arc<Mask>) -> Self { self.limit = Some(m); self }
-    pub fn hug(mut self, on: bool) -> Self { self.hug = on; self }
-    pub fn threshold(mut self, t: f32) -> Self { self.threshold = t; self }
-    pub fn ramps(mut self, attack: f32, release: f32) -> Self { self.ramps = (attack, release); self }
-    pub fn shake(mut self, k: f32) -> Self { self.shake = k; self }
     pub fn scale_here(&self, f: Frame, x: f32, y: f32) -> f32 { scale_of(self, f, x, y) }
 
     fn mean_length(&self) -> f32 {
@@ -143,23 +115,27 @@ impl<'a> Handling<'a> {
 }
 
 struct Plan {
-    sources: Vec<(usize, f32)>,
-    dip_seed: u64,
-    dip2_seed: u64,
-    pts: Vec<(f32, f32)>,
-    pressure: f32,
-    fade: f32,
-    dip: Option<Paint>,
-    load: f32,
-    swell: Vec<f32>,
-    passage: u32,
-    fresh: bool,
-    id: Option<u32>,
-    want: Rgb,
-    dip2: Option<(Paint, f32, Rgb)>,
-    tool: Option<Tool>,
-    sized: bool,
-    pickup: Option<Rgb>,
+    sources: Vec<(usize, f32)>, dip_seed: u64, dip2_seed: u64, pts: Vec<(f32, f32)>,
+    pressure: f32, fade: f32, dip: Option<Paint>, load: f32, swell: Vec<f32>,
+    passage: u32, fresh: bool, id: Option<u32>, want: Rgb,
+    dip2: Option<(Paint, f32, Rgb)>, tool: Option<Tool>, sized: bool, pickup: Option<Rgb>,
+}
+
+#[inline]
+fn in_frame(f: Frame, p: (f32, f32)) -> bool { p.0 >= 0.0 && p.1 >= 0.0 && p.0 < f.width() && p.1 < f.height() }
+
+#[inline]
+fn extend_reach(ex: &mut f32, ey: &mut f32, f: Frame, c: (f32, f32), rect: Option<Rect>) {
+    if let Some(r) = rect {
+        let (px, py) = (c.0 * f.scale, c.1 * f.scale);
+        *ex = ex.max((px - r.0 as f32).max(r.2 as f32 - px) / f.scale);
+        *ey = ey.max((py - r.1 as f32).max(r.3 as f32 - py) / f.scale);
+    }
+}
+
+#[inline]
+fn step_polyline(dense: &[(f32, f32)], a: usize, b: usize) -> Vec<(f32, f32)> {
+    dense[a..=b].iter().step_by(4).copied().chain(std::iter::once(dense[b])).collect()
 }
 
 impl Canvas {
@@ -185,8 +161,7 @@ impl Canvas {
         let centers = match &hd.scale_at {
             None => place(hd, f, gap, mean_len, 1.0, seed, &mut rng),
             Some(_) => {
-                let mut kmin = f32::MAX;
-                let mut y = 0.0;
+                let (mut kmin, mut y) = (f32::MAX, 0.0);
                 while y <= f.height() {
                     let mut x = 0.0;
                     while x <= f.width() {
@@ -207,8 +182,7 @@ impl Canvas {
             }
         };
         let drift = crate::noise::Fbm::new((seed as u32) ^ 0xD21F, 3, hd.drift.1);
-        let reach_in = hd.clip && hd.cut_in.is_none();
-        let carry = !hd.clip && hd.cut_in.is_none() && hd.hug && !hd.blender;
+        let (reach_in, carry) = (hd.clip && hd.cut_in.is_none(), !hd.clip && hd.cut_in.is_none() && hd.hug && !hd.blender);
         let (mut plans, mut ex, mut ey) = (Vec::with_capacity(centers.len()), 0.0f32, 0.0f32);
         for &(cx, cy, passage) in &centers {
             let mut inside = mask_at(mask, cx, cy) >= hd.threshold;
@@ -239,16 +213,12 @@ impl Canvas {
                 let st = stool.as_ref().unwrap_or(&hd.tool);
                 let n_knots = 2 + (len / (4.0 * st.width.max(1.0))).clamp(1.0, 4.0) as usize;
                 let (rect, mut plan) = finish_plan(self, hd, st, (cx, cy), piece, &mut rng);
-                if stool.is_some() { plan.tool = stool.clone(); plan.sized = true; plan.fresh = kp == 0; }
-                if kp > 0 { plan.dip = None; plan.dip2 = None; }
+                if stool.is_some() { (plan.tool, plan.sized, plan.fresh) = (stool.clone(), true, kp == 0); }
+                if kp > 0 { (plan.dip, plan.dip2) = (None, None); }
                 plan.passage = passage as u32;
                 plan.load *= (len0 / hd.length.0.max(1e-3)).clamp(0.25, 1.0);
                 if hd.swell > 0.0 { plan.swell = (0..n_knots).map(|_| (1.0 + rng.normal() * hd.swell).clamp(0.35, 1.6)).collect(); }
-                if let Some(r) = rect {
-                    let (px, py) = (cx * f.scale, cy * f.scale);
-                    ex = ex.max((px - r.0 as f32).max(r.2 as f32 - px) / f.scale);
-                    ey = ey.max((py - r.1 as f32).max(r.3 as f32 - py) / f.scale);
-                }
+                extend_reach(&mut ex, &mut ey, f, (cx, cy), rect);
                 plans.push((cx, cy, rect, plan));
             }
         }
@@ -288,9 +258,7 @@ impl Canvas {
             }
         }
         let px_area = 1.0 / (f.scale * f.scale);
-        let least = (0.005 * w * w).max(1.5 * px_area);
-        let drift = crate::noise::Fbm::new((seed as u32) ^ 0xD21F, 3, hd.drift.1);
-        let len = (0.5 * hd.length.0).clamp(w, 2.0 * w);
+        let (least, drift, len) = ((0.005 * w * w).max(1.5 * px_area), crate::noise::Fbm::new((seed as u32) ^ 0xD21F, 3, hd.drift.1), (0.5 * hd.length.0).clamp(w, 2.0 * w));
         let (bx0, by0, bx1, by1) = mask_cells(mask, thr, cell, cw, ch);
         let first = if bx1 >= bx0 && by1 >= by0 { self.next_stroke_ids(((bx1 + 1 - bx0) * (by1 + 1 - by0)) as u32) } else { 0 };
         let kmax = if hd.scale_at.is_none() { 1.0 } else {
@@ -314,7 +282,7 @@ impl Canvas {
             let pts = hand_trace(hd, &drift, c.0, c.1, len * k, bend, &mut rng);
             let (rect, mut plan) = finish_plan(self, hd, dtool.as_ref().unwrap_or(&hd.tool), c, pts, &mut rng);
             plan.load *= (len / hd.length.0.max(1e-3)).clamp(0.25, 1.0);
-            plan.fresh = true; plan.tool = dtool; plan.passage = 0x8000_0000 | key as u32;
+            (plan.fresh, plan.tool, plan.passage) = (true, dtool, 0x8000_0000 | key as u32);
             plan.id = Some(first.wrapping_add(((ky - by0) * (bx1 + 1 - bx0) + kx - bx0) as u32));
             plans.push((c.0, c.1, rect, plan));
         }
@@ -325,7 +293,7 @@ impl Canvas {
 
     fn cut_in_edges(&mut self, mask: &Mask, tool: &Tool, hd: &Handling, seed: u64, rng: &mut Rng, piles: &mut Piles) {
         let (f, step) = (mask.f, (tool.width * 0.5).max(1.0 / mask.f.scale));
-        let inside = |p: (f32, f32)| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < f.width() && p.1 < f.height() && mask.data[f.index(p.0, p.1)] >= 0.5;
+        let inside = |p: (f32, f32)| in_frame(f, p) && mask.data[f.index(p.0, p.1)] >= 0.5;
         let lines = crate::edge::contours(mask, step);
         let kmax = if hd.scale_at.is_none() { 1.0 } else { lines.iter().flatten().map(|&((x, y), _)| scale_of(hd, f, x, y)).fold(SCALE_RANGE.0, f32::max) };
         let reach = (hd.tool.width * kmax * 0.5 + tool.width * 0.5).max(tool.width * 0.5);
@@ -350,11 +318,7 @@ impl Canvas {
                         let pts = run[k..=j].to_vec();
                         let c = pts[pts.len() / 2];
                         let (rect, plan) = finish_plan(self, hd, tool, c, pts, rng);
-                        if let Some(r) = rect {
-                            let (px, py) = (c.0 * f.scale, c.1 * f.scale);
-                            ex = ex.max((px - r.0 as f32).max(r.2 as f32 - px) / f.scale);
-                            ey = ey.max((py - r.1 as f32).max(r.3 as f32 - py) / f.scale);
-                        }
+                        extend_reach(&mut ex, &mut ey, f, c, rect);
                         plans.push((c.0, c.1, rect, plan));
                         if j + 1 >= run.len() { break; }
                         k = (k + (j - k) * 2 / 3).max(k + 1);
@@ -376,8 +340,7 @@ impl Canvas {
         } else { (ex, ey) };
         let (mut tile_x, mut tile_y) = ((2.0 * ex + margin).max(gap * 2.0), (2.0 * ey + margin).max(gap * 2.0));
         let (mut tw, mut th) = ((f.width() / tile_x).ceil().max(1.0) as usize, (f.height() / tile_y).ceil().max(1.0) as usize);
-        let small_tiles = self.work_tile_mode();
-        let mut quarter_tiles = false;
+        let (small_tiles, mut quarter_tiles) = (self.work_tile_mode(), false);
         if matches!(small_tiles.as_deref(), Some("1" | "quarter")) && plans.iter().all(|(_, _, _, p)| p.id.is_none()) {
             let mut counts = vec![0usize; tw * th];
             for (cx, cy, rect, _) in &plans {
@@ -420,7 +383,7 @@ impl Canvas {
         let order = if hd.order.is_some() { TileOrder::Asked(order) } else if quarter_tiles { TileOrder::Quarter(order) } else { TileOrder::Default(order) };
         let slice = self.covering_slice_secs(slice, tiles.iter().flatten().flat_map(|p| p.dip.clone().into_iter().chain(p.dip2.clone().map(|(paint, _, _)| paint))), &secs);
         let pass = crate::sched::Pass { grid: (tw, th), order, rects, secs, ids, slice };
-        if hd.blender && self.blend_feather { self.receptive = Some(self.receptive(tool)); }
+        if hd.blender && self.blend_feather() { self.receptive = Some(self.receptive(tool)); }
         let engine = self.engine;
         self.paint_pass(pass, hd.dip_with.is_some(), |surf, ti, first_id| {
             let surf = if hd.blender { crate::bristle::Surf { skim: 0.0, ..surf } } else { surf };
@@ -479,11 +442,8 @@ fn finish_plan(cv: &Canvas, hd: &Handling, tool: &Tool, c: (f32, f32), pts: Vec<
     let f = cv.f;
     let rect = if crate::engine7::active(cv.engine) {
         crate::engine7::Footprint::planned(tool, &pts, hd.shake, hd.orient, f.scale, f.full_w, f.full_h)
-    } else {
-        footprint(tool, &pts, hd.shake, f.scale, f.full_w, f.full_h)
-    };
-    let (pressure, fade) = (rng.range(hd.pressure.0, hd.pressure.1), rng.range(0.75, 1.05));
-    let load_k = hd.load_at.as_ref().map_or(1.0, |f| f(c.0, c.1).max(0.0));
+    } else { footprint(tool, &pts, hd.shake, f.scale, f.full_w, f.full_h) };
+    let (pressure, fade, load_k) = (rng.range(hd.pressure.0, hd.pressure.1), rng.range(0.75, 1.05), hd.load_at.as_ref().map_or(1.0, |f| f(c.0, c.1).max(0.0)));
     if let Some((pal, pile0, medium0)) = &hd.pile {
         let mut sources = vec![(hd.piles_at.as_ref().map_or(0, Vec::len), 1.0)];
         let graded = hd.piles_at.as_ref().and_then(|ps| {
@@ -505,11 +465,13 @@ fn finish_plan(cv: &Canvas, hd: &Handling, tool: &Tool, c: (f32, f32), pts: Vec<
                 med += wk * md; thinner += wk * th; solv += wk * m.solvent; oilr += wk * m.oil_rate;
             }
             let mut mix = pal.pile(parts);
-            mix.solvent = solv; mix.oil_rate = oilr;
+            (mix.solvent, mix.oil_rate) = (solv, oilr);
             Some((mix, med, thinner, main, next))
         });
-        let (pile, medium, thinner) = match &graded { Some((m, md, t, _, _)) => (m, *md, *t), None => (pile0, *medium0, hd.thinner) };
-        let (want, pickup) = match &graded { Some((_, _, _, main, next)) => (*main, *next), None => (pile.color, None) };
+        let ((pile, medium, thinner), (want, pickup)) = match &graded {
+            Some((m, md, t, main, next)) => ((m, *md, *t), (*main, *next)),
+            None => ((pile0, *medium0, hd.thinner), (pile0.color, None)),
+        };
         let dip_seed = rng.next_u64();
         let mut prng = Rng::new(dip_seed);
         let paint = pal.remix(pile, hd.mix_jitter, &mut prng).laid(medium);
@@ -542,7 +504,7 @@ fn nearest_idx(pts: &[(f32, f32)], c: (f32, f32)) -> usize {
 
 fn trim_inside(mask: &Mask, pts: &[(f32, f32)], c: (f32, f32), width: f32) -> Vec<(f32, f32)> {
     let (f, dense, clear) = (mask.f, resample_unit(pts), width * 0.45);
-    let at = |p: (f32, f32)| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < f.width() && p.1 < f.height() && mask.data[f.index(p.0, p.1)] >= 0.5;
+    let at = |p: (f32, f32)| in_frame(f, p) && mask.data[f.index(p.0, p.1)] >= 0.5;
     let inside_at = |i: usize| {
         let (a, b) = (dense[i.saturating_sub(1)], dense[(i + 1).min(dense.len() - 1)]);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -558,15 +520,14 @@ fn trim_inside(mask: &Mask, pts: &[(f32, f32)], c: (f32, f32), width: f32) -> Ve
     let back = (width * 0.5).round() as usize;
     if a > 0 { a = (a + back).min(ci); }
     if b + 1 < dense.len() { b = b.saturating_sub(back).max(ci); }
-    if b <= a { return vec![dense[ci], dense[(ci + 1).min(dense.len() - 1)]]; }
-    dense[a..=b].iter().step_by(4).copied().chain(std::iter::once(dense[b])).collect()
+    if b <= a { vec![dense[ci], dense[(ci + 1).min(dense.len() - 1)]] } else { step_polyline(&dense, a, b) }
 }
 
 fn hug_edge(hd: &Handling, mask: &Mask, c: (f32, f32), w: f32) -> Option<(f32, f32)> {
     let f = mask.f;
     let (sa, ca) = (hd.angle)(c.0.clamp(0.0, f.width()), c.1.clamp(0.0, f.height())).sin_cos();
     let (nx, ny) = (-sa, ca);
-    let at = |p: (f32, f32)| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < f.width() && p.1 < f.height() && mask_at(mask, p.0, p.1) >= hd.threshold;
+    let at = |p: (f32, f32)| in_frame(f, p) && mask_at(mask, p.0, p.1) >= hd.threshold;
     let k = [0.15f32, -0.15, 0.3, -0.3, 0.5, -0.5].into_iter().find(|k| at((c.0 + nx * k * w, c.1 + ny * k * w)))?;
     let deeper = if hd.clip { k } else { k + k.signum() * 0.25 };
     let p = (c.0 + nx * deeper * w, c.1 + ny * deeper * w);
@@ -575,7 +536,7 @@ fn hug_edge(hd: &Handling, mask: &Mask, c: (f32, f32), w: f32) -> Option<(f32, f
 
 fn carry_in(mask: &Mask, pts: &[(f32, f32)], c: (f32, f32), width: f32, threshold: f32) -> Vec<(f32, f32)> {
     let (f, dense) = (mask.f, resample_unit(pts));
-    let at = |p: (f32, f32)| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < f.width() && p.1 < f.height() && mask_at(mask, p.0, p.1) >= threshold;
+    let at = |p: (f32, f32)| in_frame(f, p) && mask_at(mask, p.0, p.1) >= threshold;
     let (ci, over) = (nearest_idx(&dense, c), (0.25 * width).ceil() as usize);
     let grow = |step: isize| -> usize {
         let (mut i, mut out) = (ci as isize, 0usize);
@@ -594,7 +555,7 @@ fn carry_in(mask: &Mask, pts: &[(f32, f32)], c: (f32, f32), width: f32, threshol
     let (gx, gy) = (m(c.0 + h, c.1) - m(c.0 - h, c.1), m(c.0, c.1 + h) - m(c.0, c.1 - h));
     let (dn, gn) = ((dx * dx + dy * dy).sqrt(), (gx * gx + gy * gy).sqrt());
     if dn <= 1e-6 || gn <= 1e-6 || ((dx * gx + dy * gy) / (dn * gn)).abs() < 0.5 { return Vec::new(); }
-    let mut run: Vec<(f32, f32)> = dense[a..=b].iter().step_by(4).copied().chain(std::iter::once(dense[b])).collect();
+    let mut run = step_polyline(&dense, a, b);
     if at(dense[a]) && !at(dense[b]) { run.reverse(); }
     run
 }
@@ -716,7 +677,7 @@ fn break_stroke(hd: &Handling, pts: Vec<(f32, f32)>, w: f32, rng: &mut Rng) -> V
 fn entry(mask: &Mask, f: Frame, pts: &[(f32, f32)], c: (f32, f32), threshold: f32) -> Option<(f32, f32)> {
     let mut best: Option<((f32, f32), f32)> = None;
     let mut consider = |p: (f32, f32)| {
-        if p.0 < 0.0 || p.1 < 0.0 || p.0 >= f.width() || p.1 >= f.height() || mask_at(mask, p.0, p.1) < threshold { return; }
+        if !in_frame(f, p) || mask_at(mask, p.0, p.1) < threshold { return; }
         let d = (p.0 - c.0).powi(2) + (p.1 - c.1).powi(2);
         if best.is_none_or(|(_, bd)| d < bd) { best = Some((p, d)); }
     };

@@ -86,44 +86,36 @@ pub static PROGRESS: Progress = Progress {
 };
 
 impl Progress {
-    fn begin(&self, lines: usize, st: &Studio) {
-        let marks = st.canvas.as_ref().map_or(0, |c| { let t = c.tally(); t.strokes + t.touches });
+    fn reset(&self, lines: usize, marks: u64, clock: u64) {
         self.lines.store(lines, Ordering::Relaxed);
         self.line.store(0, Ordering::Relaxed);
         self.marks0.store(marks, Ordering::Relaxed);
         self.marks.store(marks, Ordering::Relaxed);
-        self.clock0.store(st.clock.to_bits(), Ordering::Relaxed);
-        self.clock.store(st.clock.to_bits(), Ordering::Relaxed);
+        self.clock0.store(clock, Ordering::Relaxed);
+        self.clock.store(clock, Ordering::Relaxed);
     }
-    pub fn clear(&self) {
-        self.lines.store(0, Ordering::Relaxed); self.line.store(0, Ordering::Relaxed);
-        self.marks0.store(0, Ordering::Relaxed); self.marks.store(0, Ordering::Relaxed);
-        self.clock0.store(0, Ordering::Relaxed); self.clock.store(0, Ordering::Relaxed);
-        self.kept.store(0, Ordering::Relaxed);
+    fn begin(&self, lines: usize, st: &Studio) {
+        let marks = st.canvas.as_ref().map_or(0, |c| { let t = c.tally(); t.strokes + t.touches });
+        self.reset(lines, marks, st.clock.to_bits());
     }
+    pub fn clear(&self) { self.reset(0, 0, 0); self.kept.store(0, Ordering::Relaxed); }
     pub fn keep(&self, n: usize) { self.kept.store(n, Ordering::Release); }
     pub fn kept(&self) -> usize { self.kept.load(Ordering::Acquire) }
     pub fn verb(&self, st: &Studio) {
-        if let Some(c) = st.canvas.as_ref() {
-            let t = c.tally();
-            self.marks.store(t.strokes + t.touches, Ordering::Relaxed);
-        }
+        if let Some(c) = st.canvas.as_ref() { let t = c.tally(); self.marks.store(t.strokes + t.touches, Ordering::Relaxed); }
         self.clock.store(st.clock.to_bits(), Ordering::Relaxed);
     }
     pub fn report(&self, elapsed: Duration) -> String {
+        let ran = minutes_seconds(elapsed.as_secs_f64());
         let kept = self.kept();
-        if kept > 0 {
-            return format!("the chunk is in the log (chunk {kept}); the easel is finishing its reply, running for {}", minutes_seconds(elapsed.as_secs_f64()));
-        }
+        if kept > 0 { return format!("the chunk is in the log (chunk {kept}); the easel is finishing its reply, running for {ran}"); }
         let (line, lines) = (self.line.load(Ordering::Relaxed), self.lines.load(Ordering::Relaxed));
+        if lines == 0 { return format!("painting a chunk: starting, running for {ran}"); }
         let marks = self.marks.load(Ordering::Relaxed).saturating_sub(self.marks0.load(Ordering::Relaxed));
         let clock = f64::from_bits(self.clock.load(Ordering::Relaxed));
         let spent = (clock - f64::from_bits(self.clock0.load(Ordering::Relaxed))).max(0.0) * 60.0;
-        if lines == 0 {
-            return format!("painting a chunk: starting, running for {}", minutes_seconds(elapsed.as_secs_f64()));
-        }
         let at = if line > 0 { format!("at line {line} of {lines}") } else { format!("{lines} lines") };
-        format!("painting a chunk ({at}): {marks} strokes and touches so far, {} on the painting's clock (now {}), running for {}", minutes_seconds(spent), crate::time::time_of_day(clock), minutes_seconds(elapsed.as_secs_f64()))
+        format!("painting a chunk ({at}): {marks} strokes and touches so far, {} on the painting's clock (now {}), running for {ran}", minutes_seconds(spent), crate::time::time_of_day(clock))
     }
 }
 
@@ -134,10 +126,7 @@ fn minutes_seconds(secs: f64) -> String {
 
 pub struct Chunk { pub src: String, pub mark_effects: u64 }
 
-struct CanvasSnapshot {
-    file: std::fs::File,
-    aside: paint::checkpoint::Aside,
-}
+struct CanvasSnapshot { file: std::fs::File, aside: paint::checkpoint::Aside }
 
 impl CanvasSnapshot {
     fn take(canvas: &Canvas) -> std::io::Result<Self> {
@@ -160,17 +149,9 @@ impl CanvasSnapshot {
 }
 
 struct Snap {
-    recording_ground: u64,
-    canvas: Option<CanvasSnapshot>,
-    style: Option<Rc<Style>>,
-    setup: Option<String>,
-    canvas_src: Option<String>,
-    seed: u64,
-    clock: f64,
-    clock0: f64,
-    hand: crate::time::Hand,
-    board: crate::board::Board,
-    view: Option<crate::world::ViewU>,
+    recording_ground: u64, canvas: Option<CanvasSnapshot>, style: Option<Rc<Style>>,
+    setup: Option<String>, canvas_src: Option<String>, seed: u64, clock: f64, clock0: f64,
+    hand: crate::time::Hand, board: crate::board::Board, view: Option<crate::world::ViewU>,
     heap: Table,
     brushes: Vec<(Rc<RefCell<Held>>, Held)>,
     knives: Vec<(Rc<RefCell<paint::Knife>>, paint::Knife)>,
@@ -241,13 +222,19 @@ impl Session {
             }
             None => Ok(mlua::VmState::Continue),
         })?;
-        let own = global_values(&lua)?;
-        let globals = own.iter().map(|(k, v)| (k.clone(), (v.clone(), 0))).collect();
-        Ok(Session {
+        let mut s = Session {
             lua: ManuallyDrop::new(lua), state, st, log: Vec::new(), replay: false,
             deadline, chunk_limit: chunk_limit_for(width), heap: Some((snap_f, restore_f)), prelude: Some(prelude),
-            stale: false, unrestored: false, globals, own, chunks_before: 0, resting: None, _serials: serials,
-        })
+            stale: false, unrestored: false, globals: BTreeMap::new(), own: BTreeMap::new(), chunks_before: 0, resting: None, _serials: serials,
+        };
+        s.reset_globals()?;
+        Ok(s)
+    }
+
+    fn reset_globals(&mut self) -> mlua::Result<()> {
+        self.own = global_values(&self.lua)?;
+        self.globals = self.own.iter().map(|(k, v)| (k.clone(), (v.clone(), 0))).collect();
+        Ok(())
     }
 
     #[cfg(test)]
@@ -260,35 +247,28 @@ impl Session {
     }
 
     pub fn tube_box(&self) -> Palette { (*self.st.borrow().tubes).clone() }
-
     pub fn with_paper(mut self, on: bool) -> mlua::Result<Self> { self.set_paper(on)?; Ok(self) }
+    pub fn set_replaying(&mut self, on: bool) { self.replay = on; }
 
     pub fn set_paper(&mut self, on: bool) -> mlua::Result<()> {
         debug_assert!(self.log.is_empty());
-        let cur = self.st.borrow().paper;
-        match (cur, on) {
+        let was = self.st.borrow().paper;
+        match (was, on) {
             (false, true) => {
                 self.st.borrow_mut().paper = true;
                 api::install_paper(&self.lua, self.st.clone())?;
-                self.own = global_values(&self.lua)?;
-                self.globals = self.own.iter().map(|(k, v)| (k.clone(), (v.clone(), 0))).collect();
-                Ok(())
+                self.reset_globals()
             }
             (true, false) => Err(mlua::Error::runtime("the paper-and-pastel switch, once on, stays on")),
             _ => Ok(()),
         }
     }
 
-    pub fn set_replaying(&mut self, on: bool) { self.replay = on; }
-
     fn snap(&mut self) -> mlua::Result<Snap> {
         let (snap_f, _) = self.heap.as_ref().unwrap();
         let strings = self.lua.load("return getmetatable('')").eval::<Value>().ok();
         let skip = self.prelude.as_ref().unwrap().1.clone();
-        self._serials.mode.set(AllocMode::Snapshotting);
-        let heap = snap_f.call::<Table>((skip, self.lua.globals(), strings));
-        self._serials.mode.set(AllocMode::Normal);
-        let heap = heap?;
+        let heap = self._serials.with_mode(AllocMode::Snapshotting, || snap_f.call::<Table>((skip, self.lua.globals(), strings)))?;
         let mut s = self.st.borrow_mut();
         let brushes = s.live_brushes().into_iter().map(|b| { let h = b.borrow().clone(); (b, h) }).collect();
         let knives = s.live_knives().into_iter().map(|k| { let h = k.borrow().clone(); (k, h) }).collect();
@@ -299,19 +279,15 @@ impl Session {
 
     fn restore(&mut self, snap: Snap) -> mlua::Result<usize> {
         let (_, restore_f) = self.heap.as_ref().unwrap();
-        self._serials.mode.set(AllocMode::Restoring);
-        let mismatches = restore_f.call::<usize>(snap.heap.clone());
-        self._serials.mode.set(AllocMode::Normal);
-        let mismatches = mismatches?;
+        let mismatches = self._serials.with_mode(AllocMode::Restoring, || restore_f.call::<usize>(snap.heap.clone()))?;
         for (b, h) in &snap.brushes { *b.borrow_mut() = h.clone(); }
         for (k, h) in &snap.knives { *k.borrow_mut() = h.clone(); }
         for (r, v) in &snap.rags { *r.borrow_mut() = v.clone(); }
         let mut s = self.st.borrow_mut();
         s.canvas = None;
         s.canvas = snap.canvas.map(CanvasSnapshot::restore).transpose().map_err(|e| mlua::Error::runtime(format!("the canvas couldn't be put back from where it was put aside: {e}")))?;
-        s.style = snap.style; s.setup = snap.setup; s.canvas_src = snap.canvas_src;
-        s.recording_ground = snap.recording_ground; s.seed = snap.seed; s.clock = snap.clock;
-        s.clock0 = snap.clock0; s.hand = snap.hand; s.board = snap.board; s.view = snap.view;
+        (s.style, s.setup, s.canvas_src, s.recording_ground, s.seed, s.clock, s.clock0, s.hand, s.board, s.view) =
+            (snap.style, snap.setup, snap.canvas_src, snap.recording_ground, snap.seed, snap.clock, snap.clock0, snap.hand, snap.board, snap.view);
         Ok(mismatches)
     }
 
@@ -320,9 +296,8 @@ impl Session {
     pub fn rebuild_with_progress(&mut self, mut progress: impl FnMut(usize, usize)) -> Result<(), String> {
         progress(0, self.log.len());
         let (width, tubes, paper) = { let s = self.st.borrow(); (s.width, (*s.tubes).clone(), s.paper) };
-        let mut fresh = Session::with_box(width, tubes).and_then(|s| s.with_paper(paper)).map_err(|e| e.to_string())?;
+        let mut fresh = Session::replay_with(width, tubes).and_then(|s| s.with_paper(paper)).map_err(|e| e.to_string())?;
         fresh.chunk_limit = self.chunk_limit;
-        fresh.replay = true;
         for (i, c) in self.log.iter().enumerate() {
             fresh.run(&c.src).map_err(|e| format!("rebuilding from the log failed at chunk {}: {e}", i + 1))?;
             progress(i + 1, self.log.len());
@@ -342,7 +317,7 @@ impl Session {
         self.wake().map_err(|e| format!("the canvas couldn't be brought back: {e}"))?;
         let trace = (!self.replay).then(crate::replay_checkpoint::mark);
         crate::replay_checkpoint::hold_tools(&self.st);
-        let mut snap = if !self.replay { Some(self.snap().map_err(|e| e.to_string())?) } else { None };
+        let mut snap = (!self.replay).then(|| self.snap().map_err(|e| e.to_string())).transpose()?;
         let n = (self.chunks_before + self.log.len()) as u64 + 1;
         self.prelude.as_ref().unwrap().0.call::<()>(()).map_err(|e| e.to_string())?;
         let had_canvas = {
@@ -389,8 +364,7 @@ impl Session {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.restore(snap))) {
                 Ok(Ok(mismatches)) => self.stale = mismatches > 0,
                 r => {
-                    self.stale = true;
-                    self.unrestored = true;
+                    (self.stale, self.unrestored) = (true, true);
                     let why = match r { Ok(Err(e)) => e.to_string(), Err(p) => format!("engine panic: {}", panic_text(&p)), Ok(Ok(_)) => unreachable!() };
                     e.push_str(&format!("\n(the easel couldn't put back what the chunk did ({why}), so it rebuilds the painting from its log before it paints again)"));
                 }
@@ -406,10 +380,7 @@ impl Session {
             if let Some(mark) = trace { crate::replay_checkpoint::rollback(mark); }
             return Err(format!("{out}{e}"));
         }
-        let mark_effects = {
-            let st = self.st.borrow();
-            st.mark_effects + u64::from(!had_canvas && st.canvas.is_some())
-        };
+        let mark_effects = { let st = self.st.borrow(); st.mark_effects + u64::from(!had_canvas && st.canvas.is_some()) };
         self.log.push(Chunk { src, mark_effects });
         Ok(Ran { out, secs })
     }
@@ -449,23 +420,19 @@ impl Session {
         if t.drain { let _ = writeln!(s, "{DRAIN_MARK}"); }
         if st.paper { let _ = writeln!(s, "{PAPER_MARK}"); }
         if t.material != 0 { let _ = writeln!(s, "{MATERIAL_MARK} {}", t.material); }
-        for (i, c) in self.log.iter().enumerate() {
-            let _ = writeln!(s, "\n{MARK} {}\n{}", i + 1, c.src);
-        }
+        for (i, c) in self.log.iter().enumerate() { let _ = writeln!(s, "\n{MARK} {}\n{}", i + 1, c.src); }
         s
     }
 
     fn next_globals(&self, n: usize) -> mlua::Result<BTreeMap<String, (Value, usize)>> {
-        let mut next = BTreeMap::new();
-        for (k, v) in global_values(&self.lua)? {
+        global_values(&self.lua)?.into_iter().map(|(k, v)| {
             let chunk = match self.globals.get(&k) {
                 Some((old, c)) if same(old, &v) => *c,
                 _ if self.own.get(&k).is_some_and(|o| same(o, &v)) => 0,
                 _ => n,
             };
-            next.insert(k, (v, chunk));
-        }
-        Ok(next)
+            Ok((k, (v, chunk)))
+        }).collect()
     }
 
     pub fn globals(&self) -> String {
@@ -487,10 +454,8 @@ impl Session {
         if let Some((Value::UserData(u), c)) = self.globals.get(name) && *c > 0 {
             if let Ok(k) = u.borrow::<api::KnifeU>() {
                 let k = k.k.borrow();
-                return match k.paint() {
-                    Some(p) => Ok((p, k.width, k.fullness().clamp(0.0, 1.0))),
-                    None => Err(format!("look --hold {name}: the knife is clean; load it first (k:load(pile))")),
-                };
+                return k.paint().map(|p| (p, k.width, k.fullness().clamp(0.0, 1.0)))
+                    .ok_or_else(|| format!("look --hold {name}: the knife is clean; load it first (k:load(pile))"));
             }
             if let Ok(p) = u.borrow::<api::PileU>() {
                 let st = self.st.borrow();
@@ -499,9 +464,7 @@ impl Session {
                 let mut projected = p.clone();
                 if let Some(h) = board.heap(p.heap).filter(|h| h.changed) {
                     projected.mix = st.tubes.pile(h.fractions());
-                    projected.mix.solvent = h.solvent;
-                    projected.mix.oil_rate = h.oil_rate;
-                    projected.medium = h.medium;
+                    (projected.mix.solvent, projected.mix.oil_rate, projected.medium) = (h.solvent, h.oil_rate, h.medium);
                     projected.thinner = projected.thinner.map(|_| h.thinner);
                 }
                 return Ok((projected.paint(), 30.0, 1.0));
@@ -511,19 +474,16 @@ impl Session {
             .filter(|(k, (v, c))| *c > 0 && is_name(k) && matches!(v, Value::UserData(u) if u.borrow::<api::KnifeU>().is_ok() || u.borrow::<api::PileU>().is_ok()))
             .map(|(k, _)| k.as_str()).collect();
         names.sort();
-        Err(format!("look --hold {name}: no global of that name holds a knife or a pile ({})", if names.is_empty() { "there is none yet".to_string() } else { names.join(", ") }))
+        Err(format!("look --hold {name}: no global of that name holds a knife or a pile ({})", if names.is_empty() { "there is none yet".into() } else { names.join(", ") }))
     }
 
     pub fn held_stick(&self, name: &str) -> Result<(paint::pastel::Stick, f32), String> {
         let mut parts = name.split('.');
         let mut v: Value = self.lua.globals().raw_get(parts.next().unwrap_or("")).map_err(|e| e.to_string())?;
-        for p in parts {
-            v = match v { Value::Table(t) => t.raw_get(p).map_err(|e| e.to_string())?, _ => Value::Nil };
-        }
+        for p in parts { v = match v { Value::Table(t) => t.raw_get(p).map_err(|e| e.to_string())?, _ => Value::Nil }; }
         match v {
-            Value::Table(t) if t.raw_get::<Option<String>>("kind").ok().flatten().as_deref() == Some("stick") => {
-                Ok((crate::api::draw_pencil::stick_of(&t).map_err(|e| e.to_string())?, t.raw_get::<Option<f32>>("turned").ok().flatten().unwrap_or(0.0)))
-            }
+            Value::Table(t) if t.raw_get::<Option<String>>("kind").ok().flatten().as_deref() == Some("stick") =>
+                Ok((crate::api::draw_pencil::stick_of(&t).map_err(|e| e.to_string())?, t.raw_get::<Option<f32>>("turned").ok().flatten().unwrap_or(0.0))),
             _ => Err(format!("look --hold {name}: that holds no pastel stick")),
         }
     }
@@ -536,8 +496,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.heap = None;
-        self.prelude = None;
+        (self.heap, self.prelude) = (None, None);
         self.globals.clear();
         self.own.clear();
         let _ = self.lua.gc_collect();
@@ -547,10 +506,7 @@ impl Drop for Session {
 
 fn global_values(lua: &Lua) -> mlua::Result<BTreeMap<String, Value>> {
     let mut m = BTreeMap::new();
-    lua.globals().for_each(|k: Value, v: Value| {
-        if let Value::String(k) = k { m.insert(k.to_string_lossy(), v); }
-        Ok(())
-    })?;
+    lua.globals().for_each(|k: Value, v: Value| { if let Value::String(k) = k { m.insert(k.to_string_lossy(), v); } Ok(()) })?;
     Ok(m)
 }
 
@@ -605,12 +561,8 @@ fn describe(v: &Value) -> String {
 enum AllocMode { Normal, Snapshotting, Restoring }
 
 pub struct Serials {
-    next: Cell<i64>,
-    used: Cell<usize>,
-    cap: Cell<usize>,
-    held: Cell<usize>,
-    mode: Cell<AllocMode>,
-    capped: Cell<bool>,
+    next: Cell<i64>, used: Cell<usize>, cap: Cell<usize>, held: Cell<usize>,
+    mode: Cell<AllocMode>, capped: Cell<bool>,
     inner: RefCell<BTreeMap<usize, (i64, usize)>>,
 }
 
@@ -632,13 +584,12 @@ unsafe extern "C" fn counting_alloc(ud: *mut c_void, ptr: *mut c_void, osize: us
             if nsize.saturating_add(HDR) > h.room() { h.capped.set(true); return std::ptr::null_mut(); }
             let b = std::alloc::alloc(layout(nsize));
             if b.is_null() { return b as *mut c_void; }
-            h.used.set(h.used.get() + nsize + HDR);
-            let snap = if h.mode.get() == AllocMode::Snapshotting { h.held.set(h.held.get() + nsize + HDR); SNAP } else { 0 };
+            let snap = if h.mode.get() == AllocMode::Snapshotting { SNAP } else { 0 };
+            h.adjust(0, nsize + HDR, snap != 0);
             let kind = match osize as i32 { LUA_TTABLE | LUA_TFUNCTION => AT_START, LUA_TUSERDATA | LUA_TTHREAD => LISTED, _ => PLAIN };
             let n = if kind != PLAIN { let n = h.next.get(); h.next.set(n + 1); n } else { 0 };
             let hd = b as *mut i64;
-            *hd = n;
-            *hd.add(1) = kind | snap;
+            (*hd, *hd.add(1)) = (n, kind | snap);
             let p = b.add(HDR);
             if kind == LISTED { h.inner.borrow_mut().insert(p as usize, (n, nsize)); }
             return p as *mut c_void;
@@ -648,20 +599,28 @@ unsafe extern "C" fn counting_alloc(ud: *mut c_void, ptr: *mut c_void, osize: us
         if nsize == 0 {
             if kind & !SNAP == LISTED { h.inner.borrow_mut().remove(&(ptr as usize)); }
             std::alloc::dealloc(b, layout(osize));
-            h.used.set(h.used.get().saturating_sub(osize + HDR));
-            if kind & SNAP != 0 { h.held.set(h.held.get().saturating_sub(osize + HDR)); }
+            h.adjust(osize + HDR, 0, kind & SNAP != 0);
             return std::ptr::null_mut();
         }
         if nsize > osize && nsize - osize > h.room() { h.capped.set(true); return std::ptr::null_mut(); }
         let nb = std::alloc::realloc(b, layout(osize), nsize + HDR);
         if nb.is_null() { return nb as *mut c_void; }
-        h.used.set(h.used.get().saturating_sub(osize) + nsize);
-        if kind & SNAP != 0 { h.held.set(h.held.get().saturating_sub(osize) + nsize); }
+        h.adjust(osize, nsize, kind & SNAP != 0);
         nb.add(HDR) as *mut c_void
     }
 }
 
 impl Serials {
+    fn adjust(&self, sub: usize, add: usize, is_snap: bool) {
+        self.used.set(self.used.get().saturating_sub(sub) + add);
+        if is_snap { self.held.set(self.held.get().saturating_sub(sub) + add); }
+    }
+    fn with_mode<T>(&self, mode: AllocMode, f: impl FnOnce() -> T) -> T {
+        self.mode.set(mode);
+        let r = f();
+        self.mode.set(AllocMode::Normal);
+        r
+    }
     fn room(&self) -> usize {
         if self.mode.get() != AllocMode::Normal { usize::MAX } else { self.cap.get().saturating_sub(self.used.get().saturating_sub(self.held.get())) }
     }
@@ -672,10 +631,7 @@ impl Serials {
             Ok(match &v {
                 Value::Function(f) if f.info().what == "C" && f.info().num_upvalues == 0 => None,
                 Value::Table(_) | Value::Function(_) => Some(unsafe { *((p - HDR) as *const i64) }),
-                Value::UserData(_) | Value::Thread(_) => {
-                    let inner = unsafe { &*me }.inner.borrow();
-                    inner.range(..=p).next_back().filter(|(a, (_, len))| p < *a + *len).map(|(_, (n, _))| *n)
-                }
+                Value::UserData(_) | Value::Thread(_) => unsafe { &*me }.inner.borrow().range(..=p).next_back().filter(|(a, (_, len))| p < *a + *len).map(|(_, (n, _))| *n),
                 _ => None,
             })
         })
@@ -696,30 +652,28 @@ fn fixed_lua(libs: StdLib) -> mlua::Result<(Lua, *mut mlua::ffi::lua_State, Box<
     }
 }
 
+fn with_temp_lua<T>(f: impl FnOnce(&Lua) -> mlua::Result<T>) -> mlua::Result<T> {
+    let (lua, state, _s) = fixed_lua(StdLib::NONE)?;
+    let r = f(&lua);
+    drop(lua);
+    unsafe { mlua::ffi::lua_close(state) };
+    r
+}
+
 #[repr(C)]
 struct TableHead { next: *const c_void, tt: u8, marked: u8, flags: u8, lsizenode: u8, asize: u32, array: *const u32 }
 
 fn table_layout(t: &Table) -> (u32, u32) {
-    unsafe {
-        let h = &*(t.to_pointer() as *const TableHead);
-        (h.asize, if h.asize > 0 && !h.array.is_null() { *h.array } else { 0 })
-    }
+    unsafe { let h = &*(t.to_pointer() as *const TableHead); (h.asize, if h.asize > 0 && !h.array.is_null() { *h.array } else { 0 }) }
 }
 
 fn table_layout_reads_right() -> bool {
     static OK: OnceLock<bool> = OnceLock::new();
-    *OK.get_or_init(|| {
-        (|| -> mlua::Result<bool> {
-            let (lua, state, _s) = fixed_lua(StdLib::NONE)?;
-            let t: Table = lua.load("return {1, 2, 3, 4, 5, 6, 7, 8}").eval()?;
-            let (before, n, after) = (table_layout(&t), t.raw_len(), table_layout(&t));
-            let e = lua.create_table()?;
-            let empty = table_layout(&e);
-            drop((t, e, lua));
-            unsafe { mlua::ffi::lua_close(state) };
-            Ok((before, n, after, empty) == ((8, 4), 8, (8, 8), (0, 0)))
-        })().unwrap_or(false)
-    })
+    *OK.get_or_init(|| with_temp_lua(|lua| {
+        let t: Table = lua.load("return {1, 2, 3, 4, 5, 6, 7, 8}").eval()?;
+        let (before, n, after, empty) = (table_layout(&t), t.raw_len(), table_layout(&t), table_layout(&lua.create_table()?));
+        Ok((before, n, after, empty) == ((8, 4), 8, (8, 8), (0, 0)))
+    }).unwrap_or(false))
 }
 
 fn layout_probe(lua: &Lua) -> mlua::Result<Option<Function>> {
@@ -728,16 +682,13 @@ fn layout_probe(lua: &Lua) -> mlua::Result<Option<Function>> {
 }
 
 pub fn hash_probe() -> String {
-    (|| -> mlua::Result<String> {
-        let (lua, state, _s) = fixed_lua(StdLib::NONE)?;
+    with_temp_lua(|lua| {
         let t = lua.create_table()?;
         for i in 0..32 { t.set(format!("k{}", i * 7919), i)?; }
         let mut o = String::new();
         for kv in t.pairs::<String, i64>() { let _ = write!(o, "{},", kv?.1); }
-        drop((t, lua));
-        unsafe { mlua::ffi::lua_close(state) };
         Ok(o)
-    })().unwrap_or_default()
+    }).unwrap_or_default()
 }
 
 const HASH_PROBE: &str = "31,24,5,8,28,22,12,6,19,26,4,20,1,3,30,11,0,15,14,10,9,17,7,27,2,18,13,21,16,29,23,25,";
@@ -798,10 +749,7 @@ fn unaddressed(e: &str) -> String {
     out
 }
 
-fn head_lines(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK))
-}
-
+fn head_lines(text: &str) -> impl Iterator<Item = &str> { text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)) }
 fn head_has(text: &str, mark: &str) -> bool { head_lines(text).any(|l| l == mark) }
 
 fn head_single<T>(text: &str, mark: &str, parse: impl Fn(&str) -> Option<T>, bad: impl Fn(&str) -> String, dup: &str) -> Result<Option<T>, String> {
@@ -854,16 +802,20 @@ pub fn logged_quarter_tiles(text: &str) -> Result<bool, String> {
     Ok(found)
 }
 
+pub(crate) fn exe_sibling(name: &str) -> Result<Option<(String, String)>, String> {
+    let Some(f) = std::env::current_exe().ok().and_then(|e| e.canonicalize().ok()).and_then(|e| e.parent().map(|d| d.join(name))).filter(|f| f.exists()) else { return Ok(None) };
+    Ok(Some((std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?, f.display().to_string())))
+}
+
 pub fn configured_box() -> Result<Option<(String, String)>, String> {
     if let Some(name) = crate::studio::box_name() { return Ok(Some((name.into(), "the studio setting".into()))); }
-    let from_file = match std::env::current_exe().ok().and_then(|e| e.canonicalize().ok()).and_then(|e| e.parent().map(|d| d.join("box"))) {
-        Some(f) if f.exists() => {
-            let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+    let from_file = match exe_sibling("box")? {
+        Some((text, path)) => {
             let name = text.trim();
-            if name.is_empty() || name.contains('\n') { return Err(format!("{} holds one line, the name of a box (it holds {text:?})", f.display())); }
-            Some((name.to_string(), f.display().to_string()))
+            if name.is_empty() || name.contains('\n') { return Err(format!("{path} holds one line, the name of a box (it holds {text:?})")); }
+            Some((name.to_string(), path))
         }
-        _ => None,
+        None => None,
     };
     let from_env = std::env::var("EASEL_BOX").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(|v| (v, "EASEL_BOX".into()));
     match (from_file, from_env) {
@@ -874,9 +826,7 @@ pub fn configured_box() -> Result<Option<(String, String)>, String> {
 }
 
 pub fn find_box(name: &str) -> Result<Palette, String> {
-    if let Some(own) = crate::studio::box_name() && name != own {
-        return Err("this studio paints from its own box only; nothing ran".into());
-    }
+    if let Some(own) = crate::studio::box_name() && name != own { return Err("this studio paints from its own box only; nothing ran".into()); }
     Palette::named_box(name).ok_or_else(|| format!("this easel has no box {name:?} (its boxes: {})", Palette::box_names().iter().map(|b| format!("{b:?}")).collect::<Vec<_>>().join(", ")))
 }
 
@@ -884,18 +834,16 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     let configured = configured_box()?;
     let Some(text) = log else {
         let mut b = find_box(configured.as_ref().map_or(Palette::fallback_box(), |c| c.0.as_str()))?;
-        b.engine = paint::PIGMENT_MIXER;
+        (b.engine, b.drain) = (paint::PIGMENT_MIXER, true);
         for &(_, _, set) in PALETTE_FLAGS { set(&mut b, true); }
-        b.drain = true;
         return Ok(b);
     };
-    let (engine, material) = (logged_engine(text)?, logged_material(text)?);
+    let (engine, material, adaptive_sweep, drain) = (logged_engine(text)?, logged_material(text)?, head_has(text, "--@ adaptive-sweep"), logged_drain(text));
     if material != 0 && engine != paint::PIGMENT_MIXER { return Err(format!("the log's {MATERIAL_MARK} line (engine 9's material revision) requires engine 9; this log names engine {engine}; nothing ran")); }
-    if logged_paper(text) && engine < 5 { return Err(format!("the log's {PAPER_MARK} line (the paper-and-pastel switch) is engine 5's and later's; this log names engine {engine}; nothing ran")); }
-    let adaptive_sweep = head_has(text, "--@ adaptive-sweep");
+    for (on, mark, label) in [(logged_paper(text), PAPER_MARK, "paper-and-pastel"), (drain, DRAIN_MARK, "drain")] {
+        if on && engine < 5 { return Err(format!("the log's {mark} line (the {label} switch) is engine 5's and later's; this log names engine {engine}; nothing ran")); }
+    }
     if adaptive_sweep && engine != 5 { return Err("the log's adaptive sweep switch requires engine 5".into()); }
-    let drain = logged_drain(text);
-    if drain && engine < 5 { return Err(format!("the log's {DRAIN_MARK} line (the drain switch) is engine 5's and later's; this log names engine {engine}; nothing ran")); }
     let logged = logged_box(text)?;
     let name = logged.as_deref().unwrap_or(paint::palette::DEFAULT_BOX);
     if let Some((c, from)) = &configured && c != name {
@@ -910,13 +858,13 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     (b.engine, b.quarter_tiles, b.adaptive_sweep, b.drain, b.material) = (engine, logged_quarter_tiles(text)?, adaptive_sweep, drain, material);
     for &(mark, _, set) in PALETTE_FLAGS { set(&mut b, head_has(text, mark)); }
     let e789 = paint::engine7::active(engine);
-    if b.knife_skim && !e789 { return Err(format!("the log's knife skim switch ({KNIFE_SKIM_MARK}) requires engine 7, 8 or 9")); }
+    for (on, label, mark) in [(b.knife_skim, "knife skim", KNIFE_SKIM_MARK), (b.glaze_film, "glaze film", GLAZE_FILM_MARK), (b.rag_lift, "rag lift", RAG_LIFT_MARK)] {
+        if on && !e789 { return Err(format!("the log's {label} switch ({mark}) requires engine 7, 8 or 9")); }
+    }
     for (on, mark) in [(b.blend_feather, BLEND_FEATHER_MARK), (b.brush_skim, BRUSH_SKIM_MARK)] {
         if on && !e789 { return Err(format!("the log's switch {mark:?} requires engine 7, 8 or 9")); }
     }
     if b.liquid_film_levels && engine < 4 { return Err(format!("the log's liquid film leveling switch ({LIQUID_FILM_LEVELS_MARK}) requires engine 4 or later")); }
-    if b.glaze_film && !e789 { return Err(format!("the log's glaze film switch ({GLAZE_FILM_MARK}) requires engine 7, 8 or 9")); }
-    if b.rag_lift && !e789 { return Err(format!("the log's rag lift switch ({RAG_LIFT_MARK}) requires engine 7, 8 or 9")); }
     Ok(b)
 }
 
@@ -936,15 +884,12 @@ pub fn parse_program(text: &str) -> Vec<String> {
 
 pub fn root() -> PathBuf {
     if let Some(r) = crate::studio::root() { return r.to_path_buf(); }
-    if let Some(r) = std::env::var_os("EASEL_ROOT").filter(|r| !r.is_empty()) {
-        let r = PathBuf::from(r);
-        return r.canonicalize().unwrap_or(r);
-    }
+    let resolve = |r: PathBuf| r.canonicalize().unwrap_or(r);
+    if let Some(r) = std::env::var_os("EASEL_ROOT").filter(|r| !r.is_empty()) { return resolve(PathBuf::from(r)); }
     if let Ok(cwd) = std::env::current_dir() && let Some(r) = cwd.ancestors().find(|d| d.join("crates/easel/Cargo.toml").is_file()) {
-        return r.canonicalize().unwrap_or_else(|_| r.to_path_buf());
+        return resolve(r.to_path_buf());
     }
-    let r = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    r.canonicalize().unwrap_or(r)
+    resolve(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 
 #[cfg(test)]
@@ -961,11 +906,7 @@ mod tests {
     fn as_engine(text: &str, engine: u32) -> String {
         text.replace(&format!("{ENGINE_MARK} {}", paint::PIGMENT_MIXER), &format!("--@ engine {engine}")).replace(&format!("{MATERIAL_MARK} {}\n", paint::skin::MATERIAL), "")
     }
-    fn state_bytes(s: &Session) -> Vec<u8> {
-        let mut b = Vec::new();
-        s.canvas().unwrap().write_state(&mut b, "").unwrap();
-        b
-    }
+    fn state_bytes(s: &Session) -> Vec<u8> { let mut b = Vec::new(); s.canvas().unwrap().write_state(&mut b, "").unwrap(); b }
     fn replay_log(w: usize, log: &str) -> Session {
         let mut s = Session::replay_with(w, box_for(Some(log)).unwrap()).unwrap().with_paper(logged_paper(log)).unwrap();
         for c in parse_program(log) { s.run(&c).unwrap(); }

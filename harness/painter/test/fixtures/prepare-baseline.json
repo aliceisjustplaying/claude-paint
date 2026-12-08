@@ -1,5 +1,4 @@
 {
-  "source_revision": "08edd574e (normalized paths and run-config source revision only)",
   "without_critic": {
     "studio/BRIEF.md": "d7abc2ca50ac44ef9b5f4e981af2c6c9d9a0df958746e6de6b768f63f094ce8c",
     "studio/bin/box": "3d86f9da0ece02876db7be03bb82165d008f9d278d52a2bc410e3006d67ec31f",
@@ -16,14 +15,14 @@
     "runner/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f"
   },
   "with_critic": {
-    "studio/BRIEF.md": "070beb04a23e3e3fbfa3da6cc63539e7e04fa99d3e986f96e73e903c2033717d",
+    "studio/BRIEF.md": "1b4a07bc5329d096d680d750413ee657b8becd06b2e7b5c09aabef8896ef2d3a",
     "studio/bin/box": "3d86f9da0ece02876db7be03bb82165d008f9d278d52a2bc410e3006d67ec31f",
     "studio/notes/reference-library.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
     "studio/notes/journal.md": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "studio/notes/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/defaults_used.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/brief_template.md": "27144bf8a9748a440b6c6e6658abdfd5a0126d2021868b981ea936764216dd0b",
-    "runner/r21_chains.py": "6aaf2c5033962a99741272e1e6b553dc621a85308390174b8172d8bfb0e516b2",
+    "runner/r21_chains.py": "aeec79cf2ba15e25d7f82912c55d987a7022c21f59d9cec1fdc6dd7a5e3336fe",
     "runner/log_copy.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/copied_shapes.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/run-config.json": "1165c8bf759b13e27e4c2382101809179613475011e4831593e0f540e9b36d11",

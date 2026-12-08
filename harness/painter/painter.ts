@@ -253,6 +253,8 @@ export default function painter(pi: ExtensionAPI) {
 
 	registerEaselTools(pi, process.cwd(), limits);
 	if (critic) {
+		let askCount = 0;
+		const MAX_ASKS_PER_SITTING = 3;
 		pi.registerTool({
 			...defineTool({
 				name: "ask_critic",
@@ -260,11 +262,17 @@ export default function painter(pi: ExtensionAPI) {
 				description:
 					"Ask the critic to visit the studio now. The critic looks at the painting and reads your journal and your note, " +
 					`then writes back whether it thinks the picture is finished and, if not, what matters most to the picture and why. Its notes are this tool's reply, and are saved as ${CRITIQUE}. ` +
+					"Use sparingly (at most 3 times per sitting; call end_sitting for a fresh sitting and visit after that). " +
 					`note: what you'd like the critic to know or look at; it stays in ${TO_CRITIC} for later visits until you leave another.`,
 				parameters: Type.Object({ note: Type.Optional(Type.String()) }),
 				async execute(_id, p, signal) {
+					if (askCount >= MAX_ASKS_PER_SITTING) {
+						throw new Error(`ask_critic: you have already asked the critic ${MAX_ASKS_PER_SITTING} times in this sitting; end this sitting to return with fresh eyes and the end-of-sitting critic visit`);
+					}
 					if (p.note?.trim()) leaveNote(studio, critic, p.note);
-					return text(await visit(studio, critic, "asked", signal ? AbortSignal.any([sitting.signal, signal]) : sitting.signal));
+					const reply = await visit(studio, critic, "asked", signal ? AbortSignal.any([sitting.signal, signal]) : sitting.signal);
+					askCount += 1;
+					return text(reply);
 				},
 			}),
 			executionMode: "sequential",

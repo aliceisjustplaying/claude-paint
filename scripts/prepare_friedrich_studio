@@ -32,7 +32,7 @@ READING = (
 TOOLS = "paint,look,probe,note,status,log,read,reference,reference_list"
 DIE_ROLL_SECTION = (
     "## Choosing the picture\n"
-    "Before you paint, write sixteen different pictures you could make from this brief in notes/concepts.md, numbered 1 to 16, each in a sentence or two. After each one, write your estimate of how many painters out of a hundred given this brief would make that picture. The studio sets aside the ten with the highest estimates, rolls a die among the other six and tells you which one is yours. You make every decision from there, and the picture can develop wherever the painting takes it.\n\n"
+    "Before you paint, write sixteen different pictures you could make from this brief in notes/concepts.md, numbered 1 to 16, each in a sentence or two. Give every concept — including the rarest, lowest-estimate ones — genuine spatial depth (foreground forms, midground structure, and distant atmosphere or sky) and varied silhouettes, rather than a bare geometric symmetry. After each one, write your estimate of how many painters out of a hundred given this brief would make that picture. The studio sets aside the ten with the highest estimates, rolls a die among the other six and tells you which one is yours. You make every decision from there, and the picture can develop wherever the painting takes it.\n\n"
 )
 # --critic (harness/painter/visit.ts): a second painter visits as a critic
 CRITIC_READING = (
@@ -45,7 +45,9 @@ CRITIC_READING = (
     "most to the picture and why, in notes/critic.md, which you get at the start\n"
     "of your next sitting or as `ask_critic`'s reply. It doesn't see your code,\n"
     "masks or mixtures: weigh what it sees against the picture, and treat a\n"
-    "method it suggests as one way to try, at the passage's real scale."
+    "method it suggests as one way to try, at the passage's real scale. Use\n"
+    "`ask_critic` sparingly (up to three times in a sitting); after that, call\n"
+    "`end_sitting` so you return with fresh eyes and the end-of-sitting visit."
 )
 
 

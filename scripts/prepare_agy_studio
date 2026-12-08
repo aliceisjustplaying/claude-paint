@@ -19,7 +19,9 @@ CRITIC_READING = (
     "most to the picture and why, in notes/critic.md, which you get at the start\n"
     "of your next sitting or as `ask_critic`'s reply. It doesn't see your code,\n"
     "masks or mixtures: weigh what it sees against the picture, and treat a\n"
-    "method it suggests as one way to try, at the passage's real scale."
+    "method it suggests as one way to try, at the passage's real scale. Use\n"
+    "`ask_critic` sparingly (up to three times in a sitting); after that, call\n"
+    "`end_sitting` so you return with fresh eyes and the end-of-sitting visit."
 )
 
 

@@ -248,6 +248,35 @@ class CriticTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result.content[0].text.startswith("You're back at the easel."))
         self.assertFalse((self.critic / "calls.jsonl").exists())
 
+    async def test_ask_critic_capped_per_sitting_and_status_chunk_nudge(self):
+        params = self.parameters()
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                for _ in range(3):
+                    r = await session.call_tool("ask_critic", {})
+                    self.assertFalse(r.isError, r.content)
+                fourth = await session.call_tool("ask_critic", {})
+                self.assertTrue(fourth.isError)
+                self.assertIn("end_sitting", fourth.content[0].text)
+                # Write 25 painting chunks to trigger the sitting chunk nudge in status.
+                lua = self.studio / "paintings/lua/painting.lua"
+                lua.parent.mkdir(parents=True, exist_ok=True)
+                lua.write_text("".join(f"--@ chunk {i}\nwork(everywhere(), {{}})\n" for i in range(1, 26)))
+                st = await session.call_tool("status", {})
+                self.assertFalse(st.isError, st.content)
+                joined = "\n".join(c.text for c in st.content if hasattr(c, "text"))
+                self.assertIn("25 chunks in this sitting", joined)
+                self.assertIn("end_sitting", joined)
+                # After end_sitting, ask_critic budget resets and status nudge clears.
+                ended = await session.call_tool("end_sitting", {})
+                self.assertFalse(ended.isError, ended.content)
+                after = await session.call_tool("ask_critic", {})
+                self.assertFalse(after.isError, after.content)
+                st2 = await session.call_tool("status", {})
+                joined2 = "\n".join(c.text for c in st2.content if hasattr(c, "text"))
+                self.assertNotIn("chunks in this sitting", joined2)
+
 
 if __name__ == "__main__":
     unittest.main()

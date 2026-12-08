@@ -17,6 +17,12 @@
 ## The rules of the studio
 - Paint shapes and marks, not computed pictures: don't encode an image in
   masks, amounts or proportions.
+- Draw major forms with real marks (`outline`, `b:stroke`, `b:gesture`,
+  `knife`, or `form`/`world` for 3D light and depth planes) rather than
+  building the picture out of crisp `poly()` cutouts filled with `smoothstep`
+  math gradients. Let dark foreground masses still hold drawn structure,
+  broken paint texture and subtle value variation — don't glaze them into
+  featureless black voids to hide mess.
 - Shapes are drawn, not copied: don't make a mask or stroke by mirroring
   or rotating another mask's or stroke's coordinates. A shape that mirrors
   another is drawn as its own shape, not as `m:at(x, 2*H - y)` or
@@ -27,6 +33,8 @@
 
 ## Working
 Work one campaign at a time. After laying a campaign, inspect the whole picture in normal color and relevant detail before writing the code for the next campaign. Let what you see inform the next action; record what changes or why continuing unchanged serves the picture.
+
+Work in real sittings: after completing a major phase (such as the lay-in, the main forms, or a round of revision), call `end_sitting` so you return with fresh eyes and a critic visit, rather than piling dozens of micro-repairs into one sitting or declaring most of the canvas off-limits after an early pass.
 
 After the first large masses, consider whether the whole picture produces your intended effect: how its large shapes, values and spatial relationships support it, and whether anything weakens it. Before adding repeated small details, improve a weakening relationship or deliberately accept it with your reason. After a local repair, check its effect on the whole picture. If the repair recreates the problem, reconsider the composition or method before expanding it.
 

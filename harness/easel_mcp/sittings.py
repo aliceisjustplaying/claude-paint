@@ -72,6 +72,10 @@ class ReadingEasel(Easel):
         return [types.TextContent(type="text", text=text)]
 
 
+MAX_ASK_CRITIC_PER_SITTING = 3
+SITTING_CHUNK_NUDGE = 25
+
+
 class SittingEasel(ReadingEasel):
     def __init__(self, studio, break_seconds=0, sitting_seconds=None):
         super().__init__(studio)
@@ -116,7 +120,7 @@ class SittingEasel(ReadingEasel):
             clock = re.findall(r"^day \d+, \d\d:\d\d$", said, re.MULTILINE)[-1]
             look = await super().call("look", {})
             self.state.update(sitting=self.state["sitting"] + 1, started=time.time(),
-                              painting_before=self.painting_count(), whole=False, detail=False, due=None)
+                              painting_before=self.painting_count(), whole=False, detail=False, due=None, asks=0)
             self.save()
             journal = self.journal()
             message = Path(__file__).with_name("sitting-message.txt").read_text().strip()
@@ -126,8 +130,16 @@ class SittingEasel(ReadingEasel):
             return [types.TextContent(type="text", text=self.reply(text)), *look]
         if name == "paint" and (self.state["due"] is not None or self.state["complete"]):
             raise ValueError("paint: the painting is complete" if self.state["complete"] else "paint: this sitting has ended; end_sitting starts the next one")
+        if name == "ask_critic" and self.state.get("asks", 0) >= MAX_ASK_CRITIC_PER_SITTING:
+            raise ValueError(
+                f"ask_critic: you have already asked the critic {MAX_ASK_CRITIC_PER_SITTING} times in sitting {self.state['sitting']}; "
+                "call end_sitting to step back with fresh eyes and get the end-of-sitting critic visit"
+            )
         before = self.painting_count() if name == "paint" and not params.get("scratch") else None
         result = await super().call(name, params)
+        if name == "ask_critic":
+            self.state["asks"] = self.state.get("asks", 0) + 1
+            self.save()
         if self.page_bytes and name == "ask_critic":
             result[0] = types.TextContent(type="text", text=self.reply(result[0].text))
         if before is not None and self.watercolor and count_painting_chunks("--@ chunk 1\n" + params["lua"], WATERCOLOR_VERBS, WATERCOLOR_METHODS):
@@ -146,7 +158,11 @@ class SittingEasel(ReadingEasel):
             result[0] = types.TextContent(type="text", text=page_of(result[0].text, params.get("page"), lambda n, total: LOG_PAGE.format(n=n, total=total, next=n + 1, call=json.dumps({**again, "page": n + 1}, ensure_ascii=False)), "log", self.page_bytes))
         if name == "status":
             remaining = "untimed" if self.sitting_seconds is None else f"{max(0, self.sitting_seconds - (time.time() - self.state['started'])):.0f} of {self.sitting_seconds:.0f} seconds left"
-            result.append(types.TextContent(type="text", text=f"Sitting {self.state['sitting']}, {remaining}"))
+            chunks_in_sitting = max(0, self.painting_count() - self.state.get("painting_before", 0))
+            note = ""
+            if chunks_in_sitting >= SITTING_CHUNK_NUDGE:
+                note = f" ({chunks_in_sitting} chunks in this sitting — consider calling end_sitting soon to return with fresh eyes and a critic visit)"
+            result.append(types.TextContent(type="text", text=f"Sitting {self.state['sitting']}, {remaining}{note}"))
         return result
 
     async def visit_critic(self):

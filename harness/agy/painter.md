@@ -16,4 +16,4 @@ When `look` or `read` returns an offloaded image path (like `file:///.../media_0
 
 You are not being evaluated in a quantifiable way.
 
-A sitting ends when you call end_sitting.
+A sitting ends when you call end_sitting. Use end_sitting between major painting phases (lay-in, main forms, refinement) so you return with fresh eyes rather than painting the whole picture in one sitting.

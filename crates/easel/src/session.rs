@@ -43,7 +43,7 @@ pub const CHUNK_LIMIT: Duration = Duration::from_secs(600);
 pub const WIDTH_MARK: &str = "--@ width";
 pub const LEGACY_WIDTH: usize = crate::LIVE_WIDTH;
 pub const WIDTHS: [usize; 2] = [2400, 4800];
-const HOOK_EVERY: u32 = 1_000_000;
+const HOOK_EVERY: u32 = 200_000;
 
 type FlagSpec = (&'static str, fn(&Palette) -> bool, fn(&mut Palette, bool));
 const PALETTE_FLAGS: &[FlagSpec] = &[
@@ -156,6 +156,21 @@ struct Snap {
     brushes: Vec<(Rc<RefCell<Held>>, Held)>,
     knives: Vec<(Rc<RefCell<paint::Knife>>, paint::Knife)>,
     rags: Vec<(Rc<RefCell<paint::rag::Rag>>, paint::rag::Rag)>,
+}
+
+struct DeadlineGuard<'a>(&'a Cell<Option<Instant>>);
+impl<'a> DeadlineGuard<'a> {
+    fn set(cell: &'a Cell<Option<Instant>>, deadline: Option<Instant>, limit_min: u64) -> Self {
+        cell.set(deadline);
+        api::set_deadline(deadline, limit_min);
+        Self(cell)
+    }
+}
+impl Drop for DeadlineGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set(None);
+        api::set_deadline(None, 0);
+    }
 }
 
 pub struct Session {
@@ -331,7 +346,8 @@ impl Session {
         let chunk = self.lua.load(src.as_str()).set_name(format!("chunk {n}")).set_mode(mlua::chunk::ChunkMode::Text);
         let (check, guard) = { let p = self.prelude.as_ref().unwrap(); (p.2.clone(), p.3.clone()) };
         let deadline = (!self.replay).then(|| t0 + self.chunk_limit);
-        self.deadline.set(deadline);
+        let limit_min = self.chunk_limit.as_secs() / 60;
+        let dl_guard = DeadlineGuard::set(&self.deadline, deadline, limit_min);
         self._serials.capped.set(false);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             guard.call::<()>(chunk.into_function()?)?;
@@ -343,7 +359,7 @@ impl Session {
             crate::replay_checkpoint::check()?;
             self.next_globals(n as usize)
         }));
-        self.deadline.set(None);
+        drop(dl_guard);
         let secs = t0.elapsed().as_secs_f64();
         let feedback = crate::replay_checkpoint::effect(&self.st, "drying feedback", || {
             crate::pass_feedback::finish(&mut self.st.borrow_mut());
@@ -373,9 +389,9 @@ impl Session {
         if let Some(g) = globals { self.globals = g; }
         drop(snap);
         crate::replay_checkpoint::chunk_end();
-        self.deadline.set(deadline);
+        let _gc_dl = DeadlineGuard::set(&self.deadline, deadline, limit_min);
         let _ = self.lua.gc_collect();
-        self.deadline.set(None);
+        drop(_gc_dl);
         if let Some(e) = fail {
             if let Some(mark) = trace { crate::replay_checkpoint::rollback(mark); }
             return Err(format!("{out}{e}"));

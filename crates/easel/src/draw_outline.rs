@@ -161,12 +161,14 @@ impl UserData for OutlineU {
             });
         }
         m.add_method("mask", |_, o, ()| {
+            crate::api::forbid_in_callback("outline:mask")?;
             if o.o.is_open() { return err("outline:mask(): this line is open; use :below() or :above() (or closed=true)"); }
             Ok(wrap(o.o.mask(frame(&o.st)?)))
         });
-        m.add_method("below", |_, o, bottom: Option<f32>| { let f = frame(&o.st)?; Ok(wrap(o.o.below(f, bottom.unwrap_or(f.height() + 1.0)))) });
-        m.add_method("above", |_, o, ()| Ok(wrap(o.o.above(frame(&o.st)?))));
+        m.add_method("below", |_, o, bottom: Option<f32>| { crate::api::forbid_in_callback("outline:below")?; let f = frame(&o.st)?; Ok(wrap(o.o.below(f, bottom.unwrap_or(f.height() + 1.0)))) });
+        m.add_method("above", |_, o, ()| { crate::api::forbid_in_callback("outline:above")?; Ok(wrap(o.o.above(frame(&o.st)?))) });
         m.add_method("band", |_, o, (w, taper): (f32, Option<f32>)| {
+            crate::api::forbid_in_callback("outline:band")?;
             if w.is_nan() || w <= 0.0 { return err("band(width): want > 0"); }
             Ok(wrap(o.o.band(frame(&o.st)?, w, taper.unwrap_or(0.0).clamp(0.0, 1.0))))
         });

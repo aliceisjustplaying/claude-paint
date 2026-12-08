@@ -144,21 +144,23 @@ pub(crate) fn layer_depth(w: &World, v: &Value) -> Result<LayerDepth> {
 }
 
 pub fn view_methods<M: UserDataMethods<ViewU>>(m: &mut M) {
-    m.add_method("visible", |_, v, x: Value| Ok(wrap(visible_of(&v.0.world, v.0.view.depths(), &x, |m| m)?)));
+    m.add_method("visible", |_, v, x: Value| { crate::api::forbid_in_callback("view:visible")?; Ok(wrap(visible_of(&v.0.world, v.0.view.depths(), &x, |m| m)?)) });
     m.add_method("front", |lua, v, x: Value| {
+        crate::api::forbid_in_callback("view:front")?;
         if let Some(st) = agreeing(lua) { return Ok(wrap(front_of(&st, &v.0.world, v.0.view.depths(), &x)?)); }
         let s = sel_of(&v.0.world, &x)?;
         Ok(wrap(v.0.view.depths().front(&|t| s.has(t))))
     });
     m.add_method("behind", |lua, v, x: Value| {
+        crate::api::forbid_in_callback("view:behind")?;
         if let Some(st) = agreeing(lua) {
             return Ok(wrap(behind_of(&st, &v.0.world, v.0.view.depths(), &x, Mask::full(crate::api::frame(&st)?))?));
         }
         let s = sel_of(&v.0.world, &x)?;
         Ok(wrap(v.0.view.depths().behind(&|t| s.has(t))))
     });
-    m.add_method("at_depth", |_, v, z: Value| Ok(wrap(v.0.view.depths().at_depth(meters(&v.0.world, &z)?))));
-    m.add_method("between", |_, v, (a, b): (Value, Value)| Ok(wrap(v.0.view.depths().between(meters(&v.0.world, &a)?, meters(&v.0.world, &b)?))));
+    m.add_method("at_depth", |_, v, z: Value| { crate::api::forbid_in_callback("view:at_depth")?; Ok(wrap(v.0.view.depths().at_depth(meters(&v.0.world, &z)?))) });
+    m.add_method("between", |_, v, (a, b): (Value, Value)| { crate::api::forbid_in_callback("view:between")?; Ok(wrap(v.0.view.depths().between(meters(&v.0.world, &a)?, meters(&v.0.world, &b)?))) });
     m.add_method("seen", |lua, v, (x, y): (f32, f32)| {
         let out = lua.create_table()?;
         for (i, (th, d, share)) in v.0.view.depths().seen_at(x, y).into_iter().enumerate() {
@@ -178,6 +180,7 @@ pub fn view_methods<M: UserDataMethods<ViewU>>(m: &mut M) {
     });
     m.add_method("layers", |_, v, ()| Ok(v.0.world.layers.iter().map(|l| l.name.clone()).collect::<Vec<_>>()));
     m.add_method("cast_shadow", |_, v, o: Option<Table>| {
+        crate::api::forbid_in_callback("view:cast_shadow")?;
         let (soft, from) = match &o {
             Some(o) => { check_keys(o, &["soft", "from"], "cast_shadow")?; (num(o, "soft")?.unwrap_or(1.0), o.get::<Value>("from")?) }
             None => (1.0, Value::Nil),
@@ -186,6 +189,7 @@ pub fn view_methods<M: UserDataMethods<ViewU>>(m: &mut M) {
         Ok(wrap(v.0.view.soft_shadows(soft, &s.bodies())))
     });
     m.add_method("contact_shadow", |_, v, o: Option<Table>| {
+        crate::api::forbid_in_callback("view:contact_shadow")?;
         let (reach, from) = match &o {
             Some(o) => { check_keys(o, &["reach", "from"], "contact_shadow")?; (num(o, "reach")?.unwrap_or(0.4), o.get::<Value>("from")?) }
             None => (0.4, Value::Nil),

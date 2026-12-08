@@ -143,13 +143,14 @@ impl UserData for ViewU {
         m.add_method("cast", |_, v, (x, y): (f32, f32)| Ok(v.0.view.cast(x, y)));
         m.add_method("ground_depth", |_, v, (x, y): (f32, f32)| Ok(v.0.view.ground_depth(x, y)));
         m.add_method("part", |_, v, b: usize| Ok(v.0.view.part(b.saturating_sub(1))));
-        m.add_method("sky", |_, v, ()| Ok(wrap(v.0.view.sky())));
-        m.add_method("land", |_, v, ()| Ok(wrap(v.0.view.land())));
-        m.add_method("water", |_, v, ()| Ok(wrap(v.0.view.water())));
-        m.add_method("shadows", |_, v, ()| Ok(wrap(v.0.view.shadows())));
-        m.add_method("contact", |_, v, reach: Option<f32>| Ok(wrap(v.0.view.contact(reach.unwrap_or(0.25)))));
-        m.add_method("reflections", |_, v, bodies: Value| Ok(wrap(v.0.view.reflections(&bodies_of(bodies, v.0.world.bodies.len())?))));
+        m.add_method("sky", |_, v, ()| { crate::api::forbid_in_callback("view:sky")?; Ok(wrap(v.0.view.sky())) });
+        m.add_method("land", |_, v, ()| { crate::api::forbid_in_callback("view:land")?; Ok(wrap(v.0.view.land())) });
+        m.add_method("water", |_, v, ()| { crate::api::forbid_in_callback("view:water")?; Ok(wrap(v.0.view.water())) });
+        m.add_method("shadows", |_, v, ()| { crate::api::forbid_in_callback("view:shadows")?; Ok(wrap(v.0.view.shadows())) });
+        m.add_method("contact", |_, v, reach: Option<f32>| { crate::api::forbid_in_callback("view:contact")?; Ok(wrap(v.0.view.contact(reach.unwrap_or(0.25)))) });
+        m.add_method("reflections", |_, v, bodies: Value| { crate::api::forbid_in_callback("view:reflections")?; Ok(wrap(v.0.view.reflections(&bodies_of(bodies, v.0.world.bodies.len())?))) });
         m.add_method("bodies_mask", |_, v, bodies: Value| {
+            crate::api::forbid_in_callback("view:bodies_mask")?;
             let b = bodies_of(bodies, v.0.world.bodies.len())?;
             Ok(wrap(v.0.view.mask(|p| matches!(p.what, What::Body(i) if b.contains(&i)) as u8 as f32)))
         });
@@ -168,6 +169,7 @@ impl UserData for ViewU {
             }
         });
         m.add_method("mask", |lua, v, g: Function| {
+            crate::api::forbid_in_callback("view:mask")?;
             let f = v.0.view.f;
             let inv = 1.0 / f.scale;
             let mut data = vec![0.0f32; f.w * f.h];
@@ -175,9 +177,13 @@ impl UserData for ViewU {
             t.raw_set("at", at_tbl.clone())?;
             t.raw_set("n", n_tbl.clone())?;
             t.raw_set("shade", sh_tbl.clone())?;
+            let _cb = crate::api::enter_callback();
+            let mut n = 0usize;
             for y in 0..f.h {
                 let uy = (y as f32 + 0.5) * inv;
                 for x in 0..f.w {
+                    if n & 63 == 0 { crate::api::check_deadline()?; }
+                    n += 1;
                     let p = v.0.view.at((x as f32 + 0.5) * inv, uy);
                     if p.what != What::Off {
                         fill_point(&t, &at_tbl, &n_tbl, &sh_tbl, &p)?;

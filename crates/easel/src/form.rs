@@ -206,6 +206,7 @@ impl UserData for FormU {
             Ok(FieldU { form: fu.src.clone(), kind, span: span.unwrap_or(2.5) })
         });
         m.add_method("parts_mask", |_, fu, parts: Value| {
+            crate::api::forbid_in_callback("form:parts_mask")?;
             let ps = match parts {
                 Value::Integer(p) => vec![p as u16],
                 Value::Table(t) => t.sequence_values::<u16>().collect::<Result<_>>()?,
@@ -216,6 +217,7 @@ impl UserData for FormU {
         });
         for (name, inv) in [("lit", false), ("shadow", true)] {
             m.add_method(name, move |_, fu, o: Option<Table>| {
+                crate::api::forbid_in_callback(if inv { "form:shadow" } else { "form:lit" })?;
                 if let Some(o) = &o { check_keys(o, &["parts", "soft"], name)?; }
                 let ps = parts_of(o.as_ref(), fu.parts)?;
                 let soft = softness(o.as_ref().map(|o| num(o, "soft")).transpose()?.flatten(), name)?;
@@ -223,6 +225,7 @@ impl UserData for FormU {
             });
         }
         m.add_method("silhouette", |_, fu, o: Option<Table>| {
+            crate::api::forbid_in_callback("form:silhouette")?;
             if let Some(o) = &o { check_keys(o, &["parts", "soft", "haze"], "silhouette")?; }
             let ps = parts_of(o.as_ref(), fu.parts)?;
             let soft = o.as_ref().map(|o| num(o, "soft")).transpose()?.flatten().unwrap_or(0.4);
@@ -230,6 +233,7 @@ impl UserData for FormU {
             Ok(wrap(fu.f().silhouette(&ps, |s| match haze { Some((k, vis)) => soft + k * aerial(s.dist, vis).powi(2), None => soft })))
         });
         m.add_method("edges", |_, fu, o: Option<Table>| {
+            crate::api::forbid_in_callback("form:edges")?;
             let (mut turn, mut step, mut span, mut concave) = (0.8, 3.0, 2.5, false);
             if let Some(o) = &o {
                 check_keys(o, &["turn", "step", "span", "concave"], "edges")?;
@@ -247,15 +251,20 @@ impl UserData for FormU {
             Ok(wrap(e))
         });
         m.add_method("mask", |lua, fu, g: mlua::Function| {
+            crate::api::forbid_in_callback("form:mask")?;
             let f = fu.f().f;
             let mut data = vec![0.0f32; f.w * f.h];
             let (t, n_tbl, sh_tbl) = (lua.create_table_with_capacity(0, 9)?, lua.create_table_with_capacity(3, 0)?, lua.create_table_with_capacity(0, 6)?);
             t.raw_set("n", n_tbl.clone())?;
             t.raw_set("shade", sh_tbl.clone())?;
             let inv = 1.0 / f.scale;
+            let _cb = crate::api::enter_callback();
+            let mut n = 0usize;
             for y in 0..f.h {
                 let uy = (y as f32 + 0.5) * inv;
                 for x in 0..f.w {
+                    if n & 63 == 0 { crate::api::check_deadline()?; }
+                    n += 1;
                     if let Some(s) = fu.f().sample((x as f32 + 0.5) * inv, uy) {
                         fill_sample(&t, &n_tbl, &sh_tbl, &s, &*fu.src)?;
                         data[y * f.w + x] = g.call::<f32>(t.clone())?.clamp(0.0, 1.0);

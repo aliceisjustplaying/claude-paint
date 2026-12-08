@@ -4,7 +4,7 @@ use crate::time::{self, Verb};
 use mlua::{FromLua, Function, Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataMethods, Value, Variadic};
 use paint::palette::Mixture;
 use paint::{Apply, Canvas, Fbm, Frame, Gesture, Ground, Handling, Held, Linen, Mask, Order, Orient, Palette, Rgb, Rng, Shape, Stipple, Style, Tool, Touch};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
@@ -24,7 +24,7 @@ const PART_KEYS: &[&str] = &["side", "share", "streak"];
 const EDGE_KEYS: &[&str] = &["found", "soft", "lost", "period", "seed", "quality", "waver", "reach"];
 const GESTURE_REACH: f32 = 20_000.0;
 const MAX_WAIT_MIN: f64 = 10.0 * 365.25 * 24.0 * 60.0;
-const GC_EVERY_BYTES: usize = 400 << 20;
+const GC_EVERY_BYTES: usize = 128 << 20;
 
 const CANVAS_HELP: &str = "canvas{size=<mm>, aspect=<width / height>, linen=<threads per cm>, ground={{pile={{\"<tube>\", <parts>}, ...}, um=<µm>, apply=\"<knife|roller|brush>\"}, ...}, seed=<n>}\n  size: width in mm; aspect: width / height; linen: threads per cm (or {warp, weft});\n  ground: layers bottom first, each a pile of tubes, a thickness in µm and how it is put on (\"knife\", \"roller\" or \"brush\"; a knife takes texture=0..1)\n  or paper={grammage=, tone={{\"<tube>\", <parts>}, ...}, felt={cell=, depth=}|false, laid={per_cm=, chain=, deficit=}, ...} instead of linen: a sheet of paper (a ground is then optional)\n  or raw=\"cotton duck\" (or \"linen\") and no ground: the bare cloth (engine 3)";
 
@@ -114,9 +114,15 @@ pub(crate) fn grid<const N: usize>(st: &S, b: (f32, f32, f32, f32), mut f: impl 
     let t0 = std::time::Instant::now();
     let (nx, ny) = ((((b.2 - b.0) / FIELD_STEP).ceil() as usize + 1).max(2), (((b.3 - b.1) / FIELD_STEP).ceil() as usize + 1).max(2));
     let mut v = Vec::with_capacity(nx * ny);
+    let _cb = enter_callback();
+    let mut n = 0usize;
     for j in 0..ny {
         let y = (b.1 + j as f32 * FIELD_STEP).min(b.3 - 0.01).max(b.1);
-        for i in 0..nx { v.push(f((b.0 + i as f32 * FIELD_STEP).min(b.2 - 0.01).max(b.0), y)?); }
+        for i in 0..nx {
+            if n & 63 == 0 { check_deadline()?; }
+            n += 1;
+            v.push(f((b.0 + i as f32 * FIELD_STEP).min(b.2 - 0.01).max(b.0), y)?);
+        }
     }
     st.borrow_mut().field_secs += t0.elapsed().as_secs_f64();
     Ok(Grid { x0: b.0, y0: b.1, step: FIELD_STEP, nx, ny, v })
@@ -676,8 +682,40 @@ pub(crate) fn paint_mask(st: &S, mut m: Rc<Mask>) -> Rc<Mask> {
 pub(crate) fn paint_mask_of(st: &S, v: &Value) -> Result<Rc<Mask>> { Ok(paint_mask(st, mask_of(v)?)) }
 fn mask_opt(st: &S, v: Value) -> Result<Option<Rc<Mask>>> { if v.is_nil() { Ok(None) } else { paint_mask_of(st, &v).map(Some) } }
 
-thread_local! { static GC: RefCell<(Option<mlua::WeakLua>, usize)> = const { RefCell::new((None, 0)) }; }
+thread_local! {
+    static GC: RefCell<(Option<mlua::WeakLua>, usize)> = const { RefCell::new((None, 0)) };
+    static IN_CALLBACK: Cell<u32> = const { Cell::new(0) };
+    static DEADLINE: Cell<Option<(std::time::Instant, u64)>> = const { Cell::new(None) };
+}
+
+pub(crate) struct CallbackGuard;
+impl Drop for CallbackGuard {
+    fn drop(&mut self) { IN_CALLBACK.with(|c| c.set(c.get().saturating_sub(1))); }
+}
+pub(crate) fn enter_callback() -> CallbackGuard {
+    IN_CALLBACK.with(|c| c.set(c.get() + 1));
+    CallbackGuard
+}
+pub(crate) fn set_deadline(deadline: Option<std::time::Instant>, limit_min: u64) {
+    DEADLINE.with(|d| d.set(deadline.map(|t| (t, limit_min))));
+}
+pub(crate) fn check_deadline() -> Result<()> {
+    DEADLINE.with(|d| match d.get() {
+        Some((t, limit_min)) if std::time::Instant::now() > t => {
+            err(format!("the chunk ran longer than {limit_min} minutes and was stopped; nothing it did was kept"))
+        }
+        _ => Ok(()),
+    })
+}
+pub(crate) fn forbid_in_callback(op: &str) -> Result<()> {
+    if IN_CALLBACK.with(Cell::get) > 0 {
+        return err(format!("{op}: cannot build or transform a full-canvas mask inside a per-point callback (it runs once per sampled point and can exhaust memory); compute the mask once outside the callback and sample it with m:at(x, y)"));
+    }
+    check_deadline()
+}
+
 pub(crate) fn wrap(m: Mask) -> M { note_bytes(m.data.len() * 4); M(Rc::new(m)) }
+pub(crate) fn wrap_heavy(m: Mask) -> M { note_bytes(m.data.len() * 16); M(Rc::new(m)) }
 pub(crate) fn note_bytes(bytes: usize) {
     let lua = GC.with(|g| { let mut g = g.borrow_mut(); g.1 += bytes; if g.1 > GC_EVERY_BYTES { g.1 = 0; g.0.as_ref().and_then(|w| w.try_upgrade()) } else { None } });
     if let Some(l) = lua { let _ = l.gc_collect(); }
@@ -686,41 +724,61 @@ pub(crate) fn note_bytes(bytes: usize) {
 impl UserData for M {
     fn add_methods<M_: UserDataMethods<Self>>(m: &mut M_) {
         macro_rules! m_wrap { ($($name:literal, $f:expr;)*) => { $( m.add_method($name, $f); )* }; }
-        macro_rules! m_bin { ($($mm:ident => $op:ident),*) => { $( m.add_meta_method(MetaMethod::$mm, |_, a, b: Value| Ok(wrap((*a.0).clone().$op(&*mask_of(&b)?)))); )* }; }
+        macro_rules! m_bin { ($($mm:ident => $op:ident, $label:literal);*) => { $( m.add_meta_method(MetaMethod::$mm, |_, a, b: Value| { forbid_in_callback($label)?; Ok(wrap((*a.0).clone().$op(&*mask_of(&b)?))) }); )* }; }
         m_wrap! {
-            "blur", |_, a, r: f32| Ok(wrap((*a.0).clone().blur(r)));
-            "roughen", |_, a, (am, per, sd, ed): (f32, Option<f32>, Option<u32>, Option<f32>)| Ok(wrap((*a.0).clone().roughen(sd.unwrap_or(1), per.unwrap_or(40.0), am, ed.unwrap_or(0.0))));
-            "offset", |_, a, d: f32| Ok(wrap(a.0.offset(d)));
-            "grow", |_, a, d: f32| Ok(wrap(a.0.dilate(d)));
-            "shrink", |_, a, d: f32| Ok(wrap(a.0.erode(d)));
-            "rim", |_, a, (w, s): (f32, Option<f32>)| Ok(wrap(a.0.rim(w, s.unwrap_or(1.0))));
-            "band", |_, a, (lo, hi, s): (f32, f32, Option<f32>)| Ok(wrap((*a.0).clone().band(lo, hi, s.unwrap_or(1.0))));
-            "distance", |_, a, (): ()| Ok(wrap(a.0.distance()));
-            "invert", |_, a, (): ()| Ok(wrap((*a.0).clone().invert()));
+            "blur", |_, a, r: f32| { forbid_in_callback("mask:blur")?; Ok(wrap_heavy((*a.0).clone().blur(r))) };
+            "roughen", |_, a, (am, per, sd, ed): (f32, Option<f32>, Option<u32>, Option<f32>)| { forbid_in_callback("mask:roughen")?; Ok(wrap_heavy((*a.0).clone().roughen(sd.unwrap_or(1), per.unwrap_or(40.0), am, ed.unwrap_or(0.0)))) };
+            "offset", |_, a, d: f32| { forbid_in_callback("mask:offset")?; Ok(wrap_heavy(a.0.offset(d))) };
+            "grow", |_, a, d: f32| { forbid_in_callback("mask:grow")?; Ok(wrap_heavy(a.0.dilate(d))) };
+            "shrink", |_, a, d: f32| { forbid_in_callback("mask:shrink")?; Ok(wrap_heavy(a.0.erode(d))) };
+            "rim", |_, a, (w, s): (f32, Option<f32>)| { forbid_in_callback("mask:rim")?; Ok(wrap_heavy(a.0.rim(w, s.unwrap_or(1.0)))) };
+            "band", |_, a, (lo, hi, s): (f32, f32, Option<f32>)| { forbid_in_callback("mask:band")?; Ok(wrap((*a.0).clone().band(lo, hi, s.unwrap_or(1.0)))) };
+            "distance", |_, a, (): ()| { forbid_in_callback("mask:distance")?; Ok(wrap_heavy(a.0.distance())) };
+            "invert", |_, a, (): ()| { forbid_in_callback("mask:invert")?; Ok(wrap((*a.0).clone().invert())) };
         }
         m.add_method("soften", |lua, a, w: f32| {
+            forbid_in_callback("mask:soften")?;
             let graded = lua.app_data_ref::<S>().is_some_and(|st| st.borrow().tubes.blend_at_masks);
-            Ok(wrap(if graded { a.0.soften_graded(move |_, _| w) } else { a.0.soften(move |_, _| w) }))
+            Ok(wrap_heavy(if graded { a.0.soften_graded(move |_, _| w) } else { a.0.soften(move |_, _| w) }))
         });
         let area = |a: &M| a.0.data.iter().map(|&v| v as f64).sum::<f64>() / (a.0.f.scale as f64).powi(2);
         m.add_method("at", |_, a, (x, y): (f32, f32)| Ok(a.0.sample(x, y)));
         m.add_method("area", move |_, a, ()| Ok(area(a)));
-        m.add_method("times", |_, a, g: Value| match g {
-            Value::Function(f) => Ok(wrap((*a.0).clone().mul(&eval_mask(a.0.f, &f)?))),
-            v => Ok(wrap((*a.0).clone().mul(&*mask_of(&v)?))),
+        m.add_method("times", |_, a, g: Value| {
+            forbid_in_callback("mask:times")?;
+            match g {
+                Value::Function(f) => Ok(wrap((*a.0).clone().mul(&eval_mask(a.0.f, &f)?))),
+                v => Ok(wrap((*a.0).clone().mul(&*mask_of(&v)?))),
+            }
         });
-        m.add_method("map", |_, a, f: Function| { let mut out = (*a.0).clone(); for v in &mut out.data { *v = f.call(*v)?; } Ok(wrap(out)) });
-        m_bin!(Add => union, Mul => mul, Sub => subtract);
-        m.add_meta_method(MetaMethod::Unm, |_, a, ()| Ok(wrap((*a.0).clone().invert())));
+        m.add_method("map", |_, a, f: Function| {
+            forbid_in_callback("mask:map")?;
+            let mut out = (*a.0).clone();
+            let _cb = enter_callback();
+            for (n, v) in out.data.iter_mut().enumerate() {
+                if n & 63 == 0 { check_deadline()?; }
+                *v = f.call(*v)?;
+            }
+            Ok(wrap(out))
+        });
+        m_bin!(Add => union, "mask + mask"; Mul => mul, "mask * mask"; Sub => subtract, "mask - mask");
+        m.add_meta_method(MetaMethod::Unm, |_, a, ()| { forbid_in_callback("-mask")?; Ok(wrap((*a.0).clone().invert())) });
         m.add_meta_method(MetaMethod::ToString, move |_, a, ()| Ok(format!("mask({:.0} sq units)", area(a))));
     }
 }
 
 fn eval_mask(f: Frame, g: &Function) -> Result<Mask> {
+    forbid_in_callback("mask")?;
     let (mut data, inv) = (vec![0.0f32; f.w * f.h], 1.0 / f.scale);
+    let _cb = enter_callback();
+    let mut n = 0usize;
     for y in 0..f.h {
         let yu = (y as f32 + 0.5) * inv;
-        for x in 0..f.w { data[y * f.w + x] = g.call::<f32>(((x as f32 + 0.5) * inv, yu))?.clamp(0.0, 1.0); }
+        for x in 0..f.w {
+            if n & 63 == 0 { check_deadline()?; }
+            n += 1;
+            data[y * f.w + x] = g.call::<f32>(((x as f32 + 0.5) * inv, yu))?.clamp(0.0, 1.0);
+        }
     }
     Ok(Mask { f, data })
 }
@@ -1048,7 +1106,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     macro_rules! def { ($tbl:expr, $name:literal, $s:ident, $f:expr) => {{ let $s = st.clone(); $tbl.set($name, lua.create_function($f)?)?; }}; }
     macro_rules! def_fn { ($name:literal, $f:expr) => { g.set($name, lua.create_function($f)?)?; }; }
     macro_rules! def_shape { ($name:literal, $f:ident, $p:pat_param => $ty:ty, $body:expr) => {
-        def!(g, $name, s1, move |_, $p: $ty| { let $f = frame(&s1)?; Ok(wrap(Mask::from_shape($f, $body))) });
+        def!(g, $name, s1, move |_, $p: $ty| { forbid_in_callback($name)?; let $f = frame(&s1)?; Ok(wrap(Mask::from_shape($f, $body))) });
     }; }
 
     def!(g, "print", s1, move |lua, args: Variadic<Value>| {
@@ -1274,7 +1332,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     def_fn!("uneven", |_, (n, lo, hi, irr, clump, seed): (usize, f32, f32, Option<f32>, Option<f32>, Option<u32>)| Ok(paint::noise::uneven(n, lo, hi, irr.unwrap_or(0.6), clump.unwrap_or(0.3), seed.unwrap_or(1))));
 
     def!(g, "mask", s1, move |_, f: Function| Ok(wrap(eval_mask(frame(&s1)?, &f)?)));
-    def!(g, "everywhere", s1, move |_, ()| Ok(wrap(Mask::full(frame(&s1)?))));
+    def!(g, "everywhere", s1, move |_, ()| { forbid_in_callback("everywhere")?; Ok(wrap(Mask::full(frame(&s1)?))) });
     def_shape!("ellipse", _f, (cx, cy, rx, ry) => (f32, f32, f32, Option<f32>), Shape::new().ellipse(cx, cy, rx, ry.unwrap_or(rx)));
     def_shape!("rect", _f, (x, y, w, h) => (f32, f32, f32, f32), Shape::new().rect(x, y, w, h));
     def_shape!("poly", _f, (p, smooth) => (Value, Option<bool>), {
@@ -1283,7 +1341,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         if smooth.unwrap_or(false) { Shape::new().smooth_poly(&pts) } else { Shape::new().poly(&pts) }
     });
     def_shape!("below", f, (c, bottom) => (Value, Option<f32>), Shape::new().below(&curve_of(&c, f.width())?, bottom.unwrap_or(f.height() + 1.0)));
-    def!(g, "above", s1, move |_, c: Value| { let f = frame(&s1)?; Ok(wrap(Mask::from_shape(f, Shape::new().below(&curve_of(&c, f.width())?, f.height() + 1.0)).invert())) });
+    def!(g, "above", s1, move |_, c: Value| { forbid_in_callback("above")?; let f = frame(&s1)?; Ok(wrap(Mask::from_shape(f, Shape::new().below(&curve_of(&c, f.width())?, f.height() + 1.0)).invert())) });
     def_shape!("ribbon", _f, (p, w) => (Value, Value), {
         let pts = points(&p)?;
         let ws: Vec<f32> = match w {
@@ -1438,5 +1496,40 @@ mod tests {
             t[#t+1]=math.random(-3,3); t[#t+1]=math.random(5.0); t[#t+1]=string.format("%.9f",math.random())
             print(table.concat(t," "))"#).unwrap(), "4 4 3 2 2 3 85 32 34 0 3 0.080516815\n");
         assert!(r("math.random(5, 1)").unwrap_err().contains("interval is empty"));
+    }
+
+    #[test]
+    fn callback_mask_bomb_rejected_and_deadline_checked() {
+        let mut s = Session::replay(96).unwrap();
+        s.run(r#"canvas{size=400, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",1}}, um=120, apply="knife"}}}
+            p = pile{{"cobalt blue",1}}
+            p2 = pile{{"yellow ochre",1}}
+            m = rect(200, 200, 400, 400)"#).unwrap();
+
+        let t0 = std::time::Instant::now();
+        let e = s.run(r#"work(m, {piles={{p, function(x, y) return m:grow(12):at(x, y) end}, {p2, 0.5}}, tool="flat 12", coverage=0.5})"#).unwrap_err();
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "took {:?}", t0.elapsed());
+        assert!(e.contains("mask:grow") && e.contains("m:at(x, y)"), "unexpected error: {e}");
+
+        let e = s.run(r#"mask(function(x, y) return rect(0, 0, 100, 100):at(x, y) end)"#).unwrap_err();
+        assert!(e.contains("rect") && e.contains("m:at(x, y)"), "unexpected error: {e}");
+
+        let e = s.run(r#"m:times(function(x, y) return m:blur(4):at(x, y) end)"#).unwrap_err();
+        assert!(e.contains("mask:blur") && e.contains("m:at(x, y)"), "unexpected error: {e}");
+
+        let e = s.run(r#"m:map(function(v) return m:invert():at(0, 0) end)"#).unwrap_err();
+        assert!(e.contains("mask:invert") && e.contains("m:at(x, y)"), "unexpected error: {e}");
+
+        // Hoisting the mask outside the callback and sampling with :at(x, y) works cleanly
+        // (and proves IN_CALLBACK reset cleanly after prior errors).
+        s.run(r#"local g = m:grow(12); work(m, {piles={{p, function(x, y) return g:at(x, y) end}, {p2, 0.5}}, tool="flat 12", coverage=0.3})"#).unwrap();
+
+        // Live session with an already-expired chunk limit stops inside Rust callback loops.
+        let mut live = Session::new(96).unwrap();
+        live.run(r#"canvas{size=400, aspect=1, linen=15, seed=7, ground={{pile={{"lead white",1}}, um=120, apply="knife"}}}
+            p = pile{{"cobalt blue",1}}; p2 = pile{{"yellow ochre",1}}; m = rect(200, 200, 400, 400)"#).unwrap();
+        live.chunk_limit = std::time::Duration::ZERO;
+        let e = live.run(r#"work(m, {piles={{p, function(x, y) return 1 end}, {p2, 0.5}}, tool="flat 12", coverage=0.3})"#).unwrap_err();
+        assert!(e.contains("ran longer than"), "expected deadline error, got: {e}");
     }
 }

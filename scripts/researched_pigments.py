@@ -43,14 +43,72 @@ def display_inside(reflectance):
     return r / ((1 - gen.K1) * (1 - gen.K2) + gen.K2 * r)
 
 
-def opacity(K, S, matrix):
-    """Displayed Y-black/Y-white of a 25 um film, with ideal inside backings."""
+def opacity(K, S, matrix, thickness_um=25.0):
+    """Displayed Y-black/Y-white of a finite oil film, with ideal inside backings."""
+    scale = float(thickness_um) / 100.0
     y = LUMINANCE @ matrix
-    black = gen.saunderson(gen.film(.25 * K, .25 * S, np.zeros_like(K)), False) @ y
-    white = gen.saunderson(gen.film(.25 * K, .25 * S, np.ones_like(K)), False) @ y
+    black = gen.saunderson(gen.film(scale * K, scale * S, np.zeros_like(K)), False) @ y
+    white = gen.saunderson(gen.film(scale * K, scale * S, np.ones_like(K)), False) @ y
     if not np.isfinite(black) or not np.isfinite(white) or white <= 0:
         raise ValueError("opacity calculation has nonpositive or nonfinite white luminance")
     return float(black / white)
+
+
+_B_BASIS = np.exp(-0.5 * ((WAVELENGTHS - 450.0) / 55.0) ** 2)
+_G_BASIS = np.exp(-0.5 * ((WAVELENGTHS - 545.0) / 55.0) ** 2)
+_R_BASIS = np.exp(-0.5 * ((WAVELENGTHS - 635.0) / 60.0) ** 2)
+
+
+def _solve_oil_transfer(measured, target_rgb, hiding, reference, matrix, thickness_um):
+    """Transfer a dry/gum-arabic reflectance spectrum into oil-film K and flat S.
+
+    Removes first-surface matte/specular reflection (up to k1=0.04) before taking
+    the pigment's intrinsic Kubelka-Munk K/S spectral shape, then fits a smooth
+    3-band log-gain on K and a flat S so a 100 um film over `reference` matches
+    `target_rgb` and a `thickness_um` film matches `hiding`.
+    """
+    target_rgb = np.asarray(target_rgb, dtype=float)
+    if target_rgb.shape != (3,) or not np.all(np.isfinite(target_rgb)) or np.any((target_rgb <= 0) | (target_rgb >= 1)):
+        raise ValueError("oil_target_rgb must contain 3 finite linear RGB values in (0, 1)")
+    surface_floor = min(float(gen.K1), 0.9 * float(np.min(measured)))
+    diffuse = np.clip((measured - surface_floor) / (1.0 - surface_floor), 1e-4, 0.995)
+    inside = np.clip(display_inside(diffuse), 1e-4, 0.999)
+    ks_shape = np.maximum((1.0 - inside) ** 2 / (2.0 * inside), 1e-4)
+
+    def unpack(x):
+        log_s, c0, cb, cg, cr = x
+        mult = np.exp(np.clip(c0 + cb * _B_BASIS + cg * _G_BASIS + cr * _R_BASIS, -8.0, 8.0))
+        return ks_shape * mult, np.full_like(ks_shape, np.exp(log_s))
+
+    def residual(x):
+        K, S = unpack(x)
+        rgb = matrix @ gen.saunderson(gen.film(K, S, reference), False)
+        op = opacity(K, S, matrix, thickness_um)
+        return np.array([
+            (rgb[0] - target_rgb[0]) * 100.0,
+            (rgb[1] - target_rgb[1]) * 100.0,
+            (rgb[2] - target_rgb[2]) * 100.0,
+            (op - hiding) * 60.0,
+            x[2] * 1e-3,
+            x[3] * 1e-3,
+            x[4] * 1e-3,
+        ])
+
+    sol = least_squares(
+        residual,
+        np.zeros(5),
+        bounds=([-6.0, -8.0, -6.0, -6.0, -6.0], [4.5, 8.0, 6.0, 6.0, 6.0]),
+        max_nfev=600,
+    )
+    K, S = unpack(sol.x)
+    rgb = matrix @ gen.saunderson(gen.film(K, S, reference), False)
+    achieved = opacity(K, S, matrix, thickness_um)
+    rgb_err = rgb - target_rgb
+    if not np.all(np.isfinite(K)) or not np.all(K > 0) or not np.all(S > 0):
+        raise ValueError("oil-transfer solution does not have finite positive K and S")
+    if float(np.max(np.abs(rgb_err))) > 1e-5 or abs(achieved - hiding) > 1e-5:
+        raise ValueError("oil-transfer solution fails RGB or opacity numerical tolerance")
+    return K, S, achieved, surface_floor, rgb_err
 
 
 def _absorption(target, reference, scatter):
@@ -73,19 +131,24 @@ def _absorption(target, reference, scatter):
     return (low + high) / 2
 
 
-def build(entries, reference, matrix, *, reference_name=None, reference_assumption=None):
+def build(entries, reference, matrix, *, reference_name=None, reference_assumption=None, opacity_thickness_um=25.0):
     """Return successful name -> (K, S) arrays and JSON-safe metadata for all rows.
 
     Entries contain name, source_nm, source_reflectance, hiding and provenance.
-    Optional source_rank/source_class labels are copied verbatim. Reference is
-    the inside reflectance of the assumed source-fit backing, not necessarily
-    the runtime substrate; its name and assumption are recorded as supplied.
-    Matrix is XYZ_RGB @ CMF. K and S are
-    optical coefficients per 100 um, with no fitted concentration weights.
+    Optional oil_target_rgb activates oil-appearance transfer (removing surface
+    specular floor and fitting smooth spectral K scaling + flat S to the oil RGB
+    target and opacity_thickness_um contrast ratio). Optional source_rank and
+    source_class labels are copied verbatim. Reference is the inside reflectance
+    of the assumed source-fit backing, not necessarily the runtime substrate; its
+    name and assumption are recorded as supplied. Matrix is XYZ_RGB @ CMF. K and
+    S are optical coefficients per 100 um, with no fitted concentration weights.
     Invalid shared inputs raise ValueError; invalid entries get failure records.
     """
     reference = np.asarray(reference, dtype=float)
     matrix = np.asarray(matrix, dtype=float)
+    opacity_thickness_um = float(opacity_thickness_um)
+    if not np.isfinite(opacity_thickness_um) or opacity_thickness_um <= 0:
+        raise ValueError("opacity_thickness_um must be finite and positive")
     if reference.shape != (len(WAVELENGTHS),) or not np.all(np.isfinite(reference)) or np.any((reference <= 0) | (reference > 1)):
         raise ValueError("reference must contain 38 finite inside reflectances in (0, 1]")
     if matrix.shape != (3, len(WAVELENGTHS)) or not np.all(np.isfinite(matrix)) or np.any(LUMINANCE @ matrix < 0) or (LUMINANCE @ matrix).sum() <= 0:
@@ -93,20 +156,25 @@ def build(entries, reference, matrix, *, reference_name=None, reference_assumpti
     names = [entry["name"] for entry in entries]
     if any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
         raise ValueError("entry names must be unique nonempty strings")
+    has_oil_transfer = any(entry.get("oil_target_rgb") is not None for entry in entries)
     coefficients = {}
     metadata = {
-        "method": "reflectance-constrained modeled oil-film coefficients, not measured oil K and S",
-        "quantity_identified": "reflectance only",
+        "method": "oil-calibrated spectral stand-in coefficients, not measured oil K and S" if has_oil_transfer else "reflectance-constrained modeled oil-film coefficients, not measured oil K and S",
+        "quantity_identified": "spectral shape from non-oil reflectance; oil value/chroma from catalog target" if has_oil_transfer else "reflectance only",
         "coefficient_unit": "per 100 um",
         "reference_substrate": reference.tolist(),
         "reference_sample": reference_name,
         "reference_assumption": reference_assumption,
         "reference_scope": "caller-supplied backing for assumed source appearance fit only; runtime decoding substrate is independent",
-        "appearance_assumption": "source diffuse reflectance directly targets displayed 100 um oil-film appearance; source measurement geometry unspecified, not asserted SCI",
-        "ks_inference_basis": "positive K at each wavelength and one shared wavelength-flat S, solved jointly with estimated catalog 25 um hiding",
+        "appearance_assumption": (
+            "non-oil source supplies pigment spectral shape after removing first-surface matte reflection (up to k1=0.04); smooth 3-band K scaling and flat S match catalog oil 100 um linear RGB over reference and catalog hiding"
+            if has_oil_transfer else
+            "source diffuse reflectance directly targets displayed 100 um oil-film appearance; source measurement geometry unspecified, not asserted SCI"
+        ),
+        "ks_inference_basis": f"positive K at each wavelength and one shared wavelength-flat S, solved jointly with estimated catalog {opacity_thickness_um:g} um hiding",
         "flat_s_limitation": "wavelength-dependent scattering and real oil binder effects are not identified; tint and glaze predictions depend on this assumption",
         "saunderson": {"k1": gen.K1, "k2": gen.K2, "target_boundary": "specular excluded display inversion, not source-measurement correction"},
-        "opacity_constraint": {"thickness_um": 25, "backings_inside": [0, 1], "quantity": "unclipped displayed luminance black/white", "evidence": "estimated catalog constraint, not experimental validation"},
+        "opacity_constraint": {"thickness_um": opacity_thickness_um, "backings_inside": [0, 1], "quantity": "unclipped displayed luminance black/white", "evidence": "estimated catalog constraint, not experimental validation"},
         "validation": "source-fit residuals are in-sample reconstruction, not held-out validation",
         "entries": {},
     }
@@ -122,11 +190,29 @@ def build(entries, reference, matrix, *, reference_name=None, reference_assumpti
         try:
             measured, interpolation = resample(entry["source_nm"], entry["source_reflectance"])
             row["interpolation"] = interpolation
-            target = display_inside(measured)
             hiding = float(entry["hiding"])
             row["target_hiding_estimated"] = hiding if np.isfinite(hiding) else None
             if not np.isfinite(hiding) or not 0 < hiding < 1:
                 raise ValueError("estimated hiding must be strictly between 0 and 1 for finite positive coefficients")
+            if entry.get("oil_target_rgb") is not None:
+                # Still validate source reflectance bounds strictly (no clipping of invalid raw data)
+                display_inside(measured)
+                K, S, achieved, surface_floor, rgb_err = _solve_oil_transfer(
+                    measured, entry["oil_target_rgb"], hiding, reference, matrix, opacity_thickness_um
+                )
+                row.update({
+                    "status": "modeled",
+                    "surface_floor_removed": surface_floor,
+                    "oil_target_rgb": [float(v) for v in entry["oil_target_rgb"]],
+                    "oil_rgb_max_abs_error": float(np.max(np.abs(rgb_err))),
+                    "achieved_hiding": achieved,
+                    "hiding_residual": achieved - hiding,
+                    "scattering_flat_per_100um": float(S[0]),
+                    "ks_ratio": (K / S).tolist(),
+                })
+                coefficients[name] = (K, S)
+                continue
+            target = display_inside(measured)
             denominator = (1 - reference) * (1 - target)
             required = np.divide(target - reference, denominator, out=np.zeros_like(target), where=target > reference)
             lower = max(1e-12, float(required.max()) * (1 + 1e-10) + 1e-12)
@@ -134,7 +220,7 @@ def build(entries, reference, matrix, *, reference_name=None, reference_assumpti
             def at(scatter):
                 K = _absorption(target, reference, scatter)
                 S = np.full_like(K, scatter)
-                return K, S, opacity(K, S, matrix)
+                return K, S, opacity(K, S, matrix, opacity_thickness_um)
 
             K, S, minimum = at(lower)
             row["minimum_hiding_at_positive_k_boundary"] = minimum

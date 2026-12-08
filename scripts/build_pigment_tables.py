@@ -372,6 +372,14 @@ def build_researched():
             "spot_max": values.max(axis=0).tolist(),
         }
 
+    palette_rs = (ROOT / "crates/paint/src/palette.rs").read_text()
+    catalog_oil_rgb = {}
+    for match in re.finditer(r'tube\("([^"]+)",\s*"[^"]+",\s*"#([0-9a-fA-F]{6})"', palette_rs):
+        hx = match.group(2)
+        srgb = np.array([int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)], dtype=float) / 255.0
+        catalog_oil_rgb[match.group(1)] = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4).tolist()
+    reference_substrate = np.frombuffer((OUT / "reference.bin").read_bytes(), dtype="<f4").astype(float)
+
     entries = []
     for row in manifest["tubes"]:
         source = row["source"]
@@ -386,12 +394,16 @@ def build_researched():
             observation = bath(source["sample"])
         else:
             raise ValueError(f"unknown dataset: {source['dataset']}")
+        if row["name"] not in catalog_oil_rgb:
+            raise ValueError(f"missing catalog oil RGB in palette.rs for {row['name']}")
         entries.append({**observation, "name": row["name"], "hiding": row["hiding_estimate"],
+                        "oil_target_rgb": catalog_oil_rgb[row["name"]],
                         "source_class": row["source_class"], "provenance": source})
     coefficients, metadata = build(
-        entries, np.ones(len(WAVELENGTHS)), matrix,
-        reference_name="assumed ideal white, not a measured source backing",
-        reference_assumption="The non-oil source is modeled as a 100 um oil film over ideal inside-white R=1. Source backing, thickness, loading and binder conversion are unknown. Runtime reference remains measured Revigo 07A_w.",
+        entries, reference_substrate, matrix,
+        reference_name="Revigo 07A_w (reference.bin)",
+        reference_assumption="Non-oil gum-arabic charts are transferred to 100 um oil-film targets (palette.rs catalog oil RGB over Revigo 07A_w) and 50 um two-coat hiding after removing first-surface matte reflection; pigment spectral shape comes from the measured source.",
+        opacity_thickness_um=50.0,
     )
     order = list(coefficients)
     if not order:

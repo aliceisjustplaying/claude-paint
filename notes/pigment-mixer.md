@@ -255,17 +255,18 @@ screen prints, not oil drawdowns. Bath supplies the lead-tin-yellow
 reference, averaging all three spots on its gum-arabic/glass pure film.
 Each source directory retains its license and attribution.
 
-A source spectrum alone does not identify separate K and S. The extension
-**assumes** the measured spectrum is the diffuse appearance target of a
-100 µm oil film over ideal white. It solves positive wavelength-dependent
-K and wavelength-flat S subject to the existing estimated tube hiding at
-25 µm, using ideal black and white fields. That estimate and the flat-S
-assumption supply the missing information; they are not measurements.
-The source-surface geometry is not called SCI, and the renderer's
-Saunderson boundary is a display convention, not a correction verified
-against these sources. The runtime reference remains Revigo 07A_w.
-This transfer replaces an RGB-only material guess with a spectrum-based
-one; it does not recover an unknown oil formulation.
+A source spectrum alone does not identify separate K and S, and dry matte
+gum-arabic screen-print charts include ~4% first-surface reflection plus air-void
+scattering that makes earths and darks appear much paler than oil paint. The
+oil-transfer fit removes first-surface reflection (up to `k₁ = 0.04`) to extract
+each pigment's intrinsic spectral `K/S` shape, then fits a smooth three-band
+spectral log-gain on positive `K` and one wavelength-flat `S` so that a 100 µm
+oil film over Revigo `07A_w` matches the tube's catalog oil RGB in `palette.rs`
+and a 50 µm (two-coat) film matches its catalog `hiding` estimate (consistent
+with Revigo's measured oil contrast scale). This keeps each pigment's measured
+spectral signature with zero RGB residual while preventing dry gum-arabic scatter
+from inflating `S` above lead white or washing out dark earth mixtures.
+Oil tint strength and glaze transport still require direct oil-film measurements.
 
 Native Deborah coverage begins at 405.369888 nm. Values at 380–400 nm
 hold that endpoint; other output bands use linear interpolation.

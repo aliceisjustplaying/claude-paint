@@ -280,6 +280,41 @@ class ResearchedGenerationTests(unittest.TestCase):
         for name in generated_names:
             self.assertEqual(first[name], expected[name], name)
 
+    def test_oil_calibrated_researched_tubes_stay_in_oil_scattering_and_dark_range(self):
+        committed = gen.ROOT / "crates/paint/src/mixer"
+        meta = json.loads((committed / "researched.json").read_text())
+        cal = json.loads((committed / "calibrated.json").read_text())
+        ref = np.array(cal["reference_substrate"])
+        matrix = gen.spectral_array("XYZ_RGB") @ gen.spectral_array("CMF")
+        coeffs = np.frombuffer((committed / "researched.bin").read_bytes(), dtype="<f4").reshape(len(meta["order"]), 2, 38)
+        by_name = {name: coeffs[i] for i, name in enumerate(meta["order"])}
+        bb_idx = cal["order"].index("BoneBlack")
+        K_bb, S_bb = np.array(cal["absorption"][bb_idx]), np.array(cal["scattering"][bb_idx])
+        lw_idx = cal["order"].index("LeadWhite")
+        S_lw = float(np.mean(cal["scattering"][lw_idx]))
+
+        # Non-oil earths must not scatter like lead white
+        self.assertLess(float(by_name["raw umber"][1, 0]), 2.0)
+        self.assertLess(float(by_name["yellow ochre"][1, 0]), S_lw)
+        self.assertLess(float(by_name["red earth"][1, 0]), S_lw)
+
+        # 50/50 raw umber + bone black stays genuinely dark (not chalky mid-brown)
+        K_ru, S_ru = by_name["raw umber"]
+        dark_rgb = matrix @ gen.saunderson(gen.film(0.5 * (K_ru + K_bb), 0.5 * (S_ru + S_bb), ref), False)
+        self.assertLess(float(np.max(dark_rgb)), 0.02)
+
+        # Vine black stays genuinely dark (not mid-gray)
+        K_vb, S_vb = by_name["vine black"]
+        vb_rgb = matrix @ gen.saunderson(gen.film(K_vb, S_vb, ref), False)
+        self.assertLess(float(researched.LUMINANCE @ vb_rgb), 0.05)
+
+        # Cadmium red keeps high red chroma rather than chalky pink
+        K_cr, S_cr = by_name["cadmium red"]
+        cr_rgb = matrix @ gen.saunderson(gen.film(K_cr, S_cr, ref), False)
+        self.assertGreater(float(cr_rgb[0]), 0.5)
+        self.assertLess(float(cr_rgb[1]), 0.05)
+        self.assertLess(float(cr_rgb[2]), 0.03)
+
 
 if __name__ == "__main__":
     unittest.main()

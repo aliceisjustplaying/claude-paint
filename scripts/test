@@ -157,8 +157,8 @@ passed='[1-9][0-9]* passed'
 unittest=$'^Ran [1-9]\n^OK'
 
 # longest first
-check pastel-engine "cd crates/paint && $(printf %q "$(exe 'lib paint test')") --include-ignored pastel::tests:: sheet::tests:: graphite::tests:: checkpoint::tests::paper_and_stick_pastel_survive_a_checkpoint checkpoint::tests::dusted_pastel_survives_a_checkpoint checkpoint::tests::a_laid_sheet_survives_a_checkpoint checkpoint::tests::drained_masking_sheets_keep_each_support" '^test result: ok\. [1-9]'
-check pastel-session "cd crates/easel && $(printf %q "$(exe 'bin easel test')") api::draw_pencil::tests:: tests::a_held_stick tests::reference_looks_do_not_bypass_stick_pose_gating" '^test result: ok\. [1-9]'
+check pastel-engine "cd crates/paint && $(printf %q "$(exe 'lib paint test')") --include-ignored pastel::tests:: sheet::tests:: graphite::tests:: checkpoint::tests::" '^test result: ok\. [1-9]'
+check pastel-session "cd crates/easel && $(printf %q "$(exe 'bin easel test')") api::draw_pencil::tests:: tests::held_stick_contact_gating" '^test result: ok\. [1-9]'
 rust smoke easel 'test smoke test'
 rust look easel 'test look test'
 rust session-integrity easel 'test session_integrity test'
@@ -169,35 +169,12 @@ check public-doc-compatibility 'uv run --no-project python -m unittest scripts/t
 check baseline-guards "$pytest scripts/tests/baseline_state_compare_test.py scripts/tests/known_rag_baseline_test.py scripts/tests/baseline_checkpoint_test.py scripts/tests/check_painting_test.py scripts/tests/golden_approve_test.py" "$passed"
 rust replay-frames-resume easel 'test replay_frames_resume test'
 rust painting-store easel 'bin easel test' \
-  painting_store::tests::chunk_counter_exceeds_one_gib_without_state_allocation \
-  painting_store::tests::chunked_checkpoint_validates_counts_lengths_and_schema_limits \
-  painting_store::tests::chunked_checkpoint_stream_rejects_corruption_reordering_and_changed_writes \
-  painting_store::tests::store_preserves_schema_one_and_streams_schema_two_saves \
-  painting_store::tests::schema_one_engine_nine_is_readable_and_migrates_only_on_append \
-  painting_store::tests::chunked_publication_is_atomic_and_retains_two_revisions_within_budget \
+  painting_store::tests::store_publish_validate_and_atomic_recovery \
   save::tests::streaming_canvas_digest_preserves_fnv_bytes
 rust replay-checkpoints easel 'bin easel test' \
-  replay_checkpoint::tests::checkpoint_round_trip_reconstructs_closures_aliases_tools_rng_and_clock \
-  replay_checkpoint::tests::drying_omission_footer_reconstructs_from_checkpoint \
-  replay_checkpoint::tests::checkpoint_budget_is_per_record_not_per_history \
-  replay_checkpoint::tests::pastel_checkpoints_reconstruct_stick_wear_and_dry_tools \
-  replay_checkpoint::tests::corrupt_and_mismatched_checkpoints_are_refused \
-  replay_checkpoint::tests::batch_identity_is_only_built_for_checkpoints_or_frames \
-  replay_checkpoint::tests::checkpoint_resume_rejects_changed_build_width_and_environment \
-  replay_checkpoint::tests::progress_is_published_at_every_chunk_and_batch_boundary \
-  replay_checkpoint::tests::trace_failure_cannot_be_hidden_by_lua_pcall \
-  replay_checkpoint::tests::exclusive_temporary_collisions_never_delete_existing_files \
-  replay_checkpoint::tests::unrelated_non_utf8_environment_is_ignored \
-  replay_checkpoint::tests::live_checkpoint_cadence_and_failed_writes_preserve_last_success \
-  replay_checkpoint::tests::the_first_checkpoint_is_retried_after_a_failed_write \
-  replay_checkpoint::tests::live_resume_accepts_appended_chunks_and_keeps_recording \
-  replay_checkpoint::tests::live_checkpoint_reconstructs_temporary_tools_across_gc_schedules \
-  replay_checkpoint::tests::live_resume_rejects_missing_and_changed_prefix_before_reconstruction \
-  replay_checkpoint::tests::live_checkpoint_uses_its_startup_identity \
-  replay_checkpoint::tests::live_scope_restores_both_traces_on_unwind \
-  replay_checkpoint::tests::trace_rollback_discards_failed_events_and_restores_failure \
-  replay_checkpoint::tests::effect_history_does_not_accumulate_in_memory
-rust rollback-snapshot easel 'bin easel test' session::tests::a_rollback_from_the_packed_canvas_leaves_the_same_bits session::tests::a_canvas_that_cannot_wake_is_rebuilt_from_the_log
+  replay_checkpoint::tests::checkpoint_budget_and_trace_rollback
+rust rollback-snapshot easel 'bin easel test' \
+  session::tests::a_rollback_from_the_packed_canvas_leaves_the_same_bits
 rust painter-signals easel 'test painter_signals test'
 rust studio-profiles easel 'test studio_profiles test'
 check old-logs "scripts/tests/old_logs.sh $easel" '^old_logs: all [1-9][0-9]* cases match recorded baselines$'
@@ -206,120 +183,57 @@ check studio-viewer "cd studio && $pytest -rs test_studio.py" "$passed"
 check studio-pictures 'node --test --test-reporter=tap studio/test_pictures.cjs' '^# pass [1-9][0-9]*$'
 check runner-round24 "cd notes/round24/runner && $pytest -rs ." "$passed"
 check runner-effects "cd notes/round29/runner && $pytest -rs test_painting_effects.py" "$passed"
-rust paint-lib paint 'lib paint test' tests::fixture_matches_golden tests::drag_conserves_paint \
-  skin::tests::redistribution_does_not_chase_roundoff_after_the_last_clamp \
-  mixer::tests::researched_tubes_have_independent_exact_spectra \
-  mixer::tests::researched_tubes_keep_their_spectra_in_wet_and_retained_films \
-  mixer::tests::researched_spectra_mix_by_volume_and_dilute_through_knives_and_wet_paint \
-  mixer::tests::extension_lanes_leave_legacy_optics_and_palette_construction_unchanged \
-  checkpoint::tests::legacy_checkpoints_and_dumps_keep_twenty_one_lanes \
-  checkpoint::tests::old_engine_nine_identity_is_rejected_without_a_payload \
-  wet::latent_tests::legacy_debug_keeps_twenty_one_lanes \
-  wet::latent_tests::expanded_tuple_deserialization_is_safe_and_rejects_short_input \
-  style::ground_optics_tests::grounds_keep_the_same_paint_thickness_and_backing_optics \
-  style::ground_optics_tests::cached_grounds_track_retained_paint_stiffness_only_from_engine_9 \
-  mixer::proxy::tests::cadmium_covers_dark_paint_and_green_earth_keeps_backing_contrast \
-  mixer::calibration::measured_dark_recipes_include_black_and_match_the_source \
-  mixer::calibration::source_mass_and_palette_volumes_describe_the_same_13g_film \
-  bristle::volume_mixing::palette_tools_and_wet_exchange_keep_the_same_extensive_pigments \
-  bristle::volume_mixing::raw_rgb_loads_use_the_tools_engine_before_mixing \
-  palette::tests::customized_researched_tubes_keep_their_rgb_dry_color \
-  mixer::proxy::tests::customized_earth_inputs_rebuild_their_optics_through_clones \
-  mixer::proxy::tests::cadmium_covers_dark_paint_and_green_earth_keeps_backing_contrast \
-  mixer::tests::round_trips_colors_and_keeps_linear_latents mixer::tests::blue_and_yellow_make_green_including_the_palette_case \
-  mixer::tests::films_keep_measured_coefficients_thickness_and_medium \
-  mixer::tests::splitting_measured_films_preserves_the_backing_spectrum \
-  mixer::tests::measured_tube_volumes_keep_their_calibrated_coefficients \
-  mixer::tests::retained_backing_keeps_diluted_rgb_residuals \
-  drying::tests::settling_conserves_extensive_pigments_at_different_dilutions \
-  mixer::tests::palette_previews_follow_canvas_film_optics \
-  mixer::tests::measured_films_report_errors_over_both_revigo_fields \
-  mixer::tests::wet_and_baked_films_keep_the_same_measured_pigment_and_partial_coverage \
-  mixer::tests::measured_dry_colors_do_not_reconstruct_absorption_from_rgb \
-  mixer::tests::dry_colors_are_continuous_as_measured_parts_go_to_zero \
-  mixer::tests::palette_tints_stay_light_and_grays_stay_near_neutral \
-  mixer::tests::white_tints_keep_their_blue_chroma \
-  mixer::tests::white_and_black_keep_middle_tints_neutral \
-  mixer::tests::palette_violet_and_ultramarine_tints_keep_their_hue \
-  mixer::tests::catalog_traces_do_not_overpower_white \
-  checkpoint::tests::a_different_mixer_identity_is_refused_before_reading_latents \
-  tests::a_stroke_reaches_its_end tests::dry_is_idempotent_and_clears_wet tests::fixture_is_deterministic_across_thread_counts \
-  tests::ground_drain_conserves_integrated_scattering tests::drained_deposition_keeps_its_pigment_when_wet_and_baked \
-  bristle::skim_pigments::skimming_preserves_each_pigment_and_reveals_the_buried_paint \
-  bristle::skim_pigments::fallback_plough_keeps_inventory_when_the_last_skim_layer_is_lifted \
-  bristle::skim_pigments::retained_skims_break_up_only_the_contacted_packed_paint \
-  bristle::skim_pigments::retained_pickup_lifts_fluid_oil_before_packed_paint \
-  rag::tests::a_rag_lifts_fluid_oil_first_from_a_retained_layer \
-  thinner::tests::drained_flow_conserves_integrated_scattering rag::tests::a_drained_rag_smear_conserves_integrated_scattering \
+rust paint-lib paint 'lib paint test' \
   bristle::kernel_traps::ploughing_films_at_the_threshold_leaves_the_recorded_cure \
-  thinner::tests::the_sparse_flow_set_moves_only_the_liquid_above_packed_paint \
-  thinner::tests::paint_the_flow_brings_onto_absorbent_ground_drains_there \
-  canvas::tests::a_liquid_film_levels_the_weave_under_it_from_engine_4 \
-  surface::liquid_film_tests::absent_switch_keeps_the_old_surface_and_lighting_through_checkpoints \
-  surface::box_blur_tests::row_major_columns_preserve_reference_bits \
-  prepared_optics::tests::row_normals_match_original_bits_at_borders_and_extreme_slopes \
-  prepared_optics::tests::row_preparation_preserves_material_lighting_within_tolerance_in_whole_and_cropped_frames \
-  tests::image_tolerance::tests::two_levels_pass_in_every_channel_and_three_fail \
-  tests::image_tolerance::tests::numeric_fields_accept_rounding_and_reject_regressions_and_nonfinite_values \
-  drying::tests::checkpoint_mid_drying_resumes_exactly drying::tests::settling_conserves_each_colorant_in_overlapping_knife_marks \
-  drying::tests::settling_transfers_surface_oil_and_keeps_the_packed_layer noise::tests::worley_finds_the_true_nearest_features \
-  drying::tests::a_scraped_nan_film_can_wait_without_a_thickness_buffer \
-  drying::tests::untouched_relief_does_not_depend_on_wait_partition \
-  drying::tests::solvent_wet_settling_does_not_depend_on_wait_partition \
-  drying::tests::settling_carries_cure_before_the_receiving_film_ages \
-  drying::tests::covers_stay_above_dry_paint_without_inventing_peaks \
+  bristle::volume_mixing::raw_rgb_and_skim_pickup_invariants \
+  checkpoint::tests::checkpoint_roundtrip_and_identity_validation \
+  dry::tests::dry_pigments_are_paler_by_their_index \
+  drying::tests::settling_wait_partition_and_checkpoint_resume \
+  graphite::tests::drawing_layouts_optics_and_sealed_guide \
   handling::wet_edges::a_blend_feathers_a_wet_edge_onto_dry_paint_and_stops \
-  handling::wet_edges::a_thin_stroke_on_wet_paint_keeps_its_value_under_a_gentle_blend \
-  handling::wet_edges::a_blend_still_works_a_thin_wet_film_on_dry_paint \
-  rag::rag_lift::a_wipe_lifts_a_wet_passage_and_lays_none_of_it_further_along rag::rag_lift::a_mask_wipe_lifts_nothing_outside_its_mask \
-  paper::tests::fiber_bounds_reject_only_empty_cropped_bands
-rust easel-bin easel 'bin easel test' session::tests::engine_2_logs_replay_as_before \
-  api::mask_coverage_tests::distance_clip_is_coverage_from_engine9 \
-  tests::palette_and_held_knife_previews_keep_the_paintings_film_optics \
-  api::tests::differently_diluted_heaps_conserve_tube_paint_and_medium \
-  api::tests::pile_additions_do_not_depend_on_part_units \
-  pass_feedback::tests::selection_notices_only_change_feedback \
-  pass_feedback::tests::pile_shares_keep_the_given_parts_and_paint \
-  pass_feedback::tests::drying_notices_only_change_feedback \
-  pass_feedback::tests::drying_feedback_respects_weights_masks_and_query_age \
-  pass_feedback::tests::drying_queries_keep_first_notice_order_and_latest_stage \
-  replay_checkpoint::tests::obsolete_tool_snapshot_representation_is_refused_explicitly \
-  replay_checkpoint::tests::a_changed_mixer_refuses_canvas_free_tool_snapshots \
-  session::tests::accepted_chunks_count_executed_mark_effects_not_lua_names \
-  session::tests::shape_and_number_errors_name_the_function_argument_and_line \
-  session::tests::numeric_option_errors_read_the_option_once \
-  session::tests::rag_preparation_keeps_hand_time_without_mark_effects \
-  check::tests::visible_color_accepts_two_srgb_levels_at_every_pixel \
-  check::tests::visible_color_rejects_three_srgb_levels_in_any_channel \
-  check::tests::surface_uses_absolute_and_relative_tolerance \
-  check::tests::nonfinite_color_and_surface_never_match \
-  check::tests::color_and_surface_counts_must_match \
-  live_frames::tests::atomic_frame_publication_keeps_the_previous_file_on_failure \
-  live_frames::tests::index_write_failure_keeps_metadata_for_the_next_frame_and_upserts_once \
-  live_frames::tests::portrait_frames_fit_the_long_side_and_existing_frames_are_untouched \
+  mixer::calibration::measured_dark_and_13g_calibration \
+  mixer::proxy::tests::proxy_hiding_controls_opacity_and_rebuilds_on_clone \
+  mixer::tests::mixer_films_roundtrip_and_researched_tubes \
+  noise::tests::worley_finds_nearest_feature \
+  palette::tests::boxes_packing_and_blotting \
+  paper::tests::paper_lay_is_window_invariant \
+  pastel::tests::pastel_stick_seat_wear_and_smudge_conserve \
+  prepared_optics::tests::normals_and_rounding_edge_cases \
+  rag::tests::rag_lift_smear_and_drain_invariants \
+  sheet::tests::sheet_and_drawing_optics_preserve_underlayers \
+  skin::tests::skin_wrinkles_conserve_split_and_checkpoint \
+  style::ground_optics_tests::grounds_keep_paint_thickness_and_backing_optics \
+  surface::box_blur_tests::box_blur_and_liquid_film_levels \
+  tests::a_stroke_reaches_its_end \
+  tests::absorbent_ground_and_packed_baking \
+  tests::drag_conserves_paint \
+  tests::dry_is_idempotent_and_clears_wet \
+  tests::fixture_is_deterministic_across_thread_counts \
+  tests::fixture_matches_golden \
+  tests::ground_drain_physics_and_scattering_conservation \
+  tests::image_tolerance::tests::numeric_fields_accept_rounding_and_reject_regressions_and_nonfinite_values \
+  tests::image_tolerance::tests::two_levels_pass_in_every_channel_and_three_fail \
+  thinner::tests::drained_flow_conserves_integrated_scattering_and_keeps_packed_paint
+rust easel-bin easel 'bin easel test' \
+  api::draw_pencil::tests::stick_smudge_sheet_dust_tap_blow_and_bounds \
+  api::draw_rag::tests::rag_engine_gating_and_full_face_note \
+  api::tests::callback_mask_bomb_rejected_and_deadline_checked \
+  api::tests::clip_carried_paint_and_math_random \
+  check::tests::color_surface_nonfinite_and_count_tolerances \
+  look::tests::edges_and_crops_render \
+  painting_store::tests::store_publish_validate_and_atomic_recovery \
+  pass_feedback::tests::drying_queries_deduplicate_by_position \
+  replay_checkpoint::tests::checkpoint_budget_and_trace_rollback \
+  save::tests::streaming_canvas_digest_preserves_fnv_bytes \
+  session::image_tolerance::tests::numeric_fields_accept_rounding_and_reject_regressions_and_nonfinite_values \
+  session::image_tolerance::tests::two_levels_pass_in_every_channel_and_three_fail \
+  session::tests::a_rollback_from_the_packed_canvas_leaves_the_same_bits \
   session::tests::a_subnormal_blend_stays_finite_through_a_scrape_and_wait \
-  look::tests::crops_of_any_span_are_bounded_and_report_the_actual_scale \
-  look::tests::fitting_crops_keep_their_pixels_and_whole_views_keep_their_size \
-  look::tests::masks_overlay_fill_and_outlines_in_crop_and_mirror_coordinates \
-  session::tests::new_paintings_record_the_glaze_film_and_older_logs_replay_without_it \
-  session::tests::a_scumble_at_half_coverage_leaves_gaps \
-  session::tests::a_glaze_tints_the_drawing_under_it_and_keeps_it_legible \
-  session::tests::new_paintings_record_the_rag_lift_and_older_logs_replay_without_it \
-  api::draw_rag::tests::a_wipe_on_a_full_face_says_so api::draw_rag::tests::a_blot_on_a_full_face_says_so \
-  session::tests::a_gesture_keeps_its_width_to_its_last_point \
+  session::tests::engine_2_logs_replay_as_before \
+  session::tests::memory_cap_and_snapshot_credit \
   session::tests::new_paintings_record_the_knife_skim_and_older_logs_replay_without_it \
-  session::tests::new_paintings_record_the_blend_feather_and_brush_skim_and_older_logs_replay_without_them \
-  api::tests::math_random_keeps_old_draws_and_refuses_empty_ranges api::draw_rag::tests::an_older_log_sees_the_globals_it_saw \
-  api::carried_palette_tests::a_dip_brings_the_arriving_brushs_paint_not_another_brushs_history \
-  api::carried_palette_tests::engine9_dirty_dips_compare_composition_and_cap_concentrated_dirt \
-  api::carried_palette_tests::engine9_internal_dips_compare_normalized_carried_pigments \
-  api::carried_palette_tests::graded_dips_preserve_palette_tint_strength_at_negligible_dirt \
-  api::carried_palette_tests::every_internal_dip_carries_the_paint_retained_from_the_canvas \
-  api::blend_at_masks_tests::soften_keeps_a_graded_mask_graded \
-  api::calls_agree_tests::a_misspelled_brush_option_is_refused api::calls_agree_tests::brush_and_knife_loads_refuse_the_same_amounts \
-  api::calls_agree_tests::recipes_and_mixes_whose_parts_overflow_are_refused depth::tests::view_queries_pick_as_passes_do \
-  api::draw_rag::tests::a_faint_mask_wipe_lifts_by_its_value \
-  api::blend_at_masks_tests::an_unclipped_blend_or_glaze_reaches_half_a_brush_past_its_mask
+  tests::held_stick_contact_gating \
+  tests::probe_region_matches_full_frame_lighting_and_stages
 # The first 2.0 painting is the judge of knife skim over wet dark paint.
 known_rust knife-skim paint 'lib paint test' bristle::knife_skim::a_skimming_knife_keeps_its_light_on_wet_dark_paint
 check thinner-check2 "scripts/thinner_check2 $easel" '^check 2: PASS$'

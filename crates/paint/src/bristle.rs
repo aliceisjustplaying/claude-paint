@@ -1962,7 +1962,7 @@ fn mix_primer(vol: &mut f32, dst: &mut Latent, props: &mut Prop, v: f32, lat: &L
 /// coats) it would lay on full contact (a touch: film splitting).
 pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: &mut Bristle, wts: &mut Contacts, bounds: &mut Bounds) {
     unsafe {
-        let SegmentInput { sf, tool, a, b, rb, full, dep, clip, stroke_id: id, limit: lim, .. } = *input;
+        let SegmentInput { sf, tool, a, full, dep, clip, stroke_id: id, limit: lim, .. } = *input;
         debug_assert!(!PRIMER || (dep.is_none() && clip.is_none() && tool.point == 0.0
             && sf.dry.is_null() && !sf.drain && !sf.lean && sf.skim == 0.0
             && sf.receptive.is_null() && sf.film.is_none() && br.solvent == 0.0));
@@ -1973,35 +1973,11 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
         let (ox, oy, bw_buf) = (sf.ox, sf.oy, sf.w);
         let s = sf.scale;
         let px_area = 1.0 / (s * s);
-        let cx0 = ((a.0.min(b.0) - rb - 1.0).floor().max(0.0)) as usize;
-        let cy0 = ((a.1.min(b.1) - rb - 1.0).floor().max(0.0)) as usize;
-        let cx1 = ((a.0.max(b.0) + rb + 1.0).ceil().max(0.0) as usize).min(w);
-        let cy1 = ((a.1.max(b.1) + rb + 1.0).ceil().max(0.0) as usize).min(h);
-        if cx1 <= cx0 || cy1 <= cy0 {
-            return;
-        }
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let seg2 = dx * dx + dy * dy;
-        let seg = seg2.sqrt();
+        let std::ops::ControlFlow::Continue(track) = input.track(br) else { return };
+        let (x0, y0, x1, y1) = track.pixels;
+        let seg = track.seg;
         let pickup_passes = sf.sweep_spacing.map_or(1.0, |spacing| (seg / spacing).max(1.0));
-        // a crop render holds only a window of the canvas: clip to it
-        let (x0, y0, x1, y1) = (cx0.max(ox), cy0.max(oy), cx1.min(ox + sf.w), cy1.min(oy + sf.h));
-        let windowed = (x0, y0, x1, y1) != (cx0, cy0, cx1, cy1);
-        if x1 <= x0 || y1 <= y0 {
-            input.ghost(br, seg);
-            return;
-        }
-        // never outside the stroke's footprint: the scheduler runs strokes
-        // whose footprints don't overlap at once
-        debug_assert!(
-            x0 >= lim.0 && y0 >= lim.1 && x1 <= lim.2 && y1 <= lim.3,
-            "bristle contact ({x0},{y0},{x1},{y1}) outside the stroke footprint {lim:?}"
-        );
-        let (x0, y0, x1, y1) = (x0.max(lim.0), y0.max(lim.1), x1.min(lim.2), y1.min(lim.3));
-        if x1 <= x0 || y1 <= y0 {
-            return;
-        }
-        let (mx, my) = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
+        let (mx, my) = track.dir;
         let (nx, ny) = (-my, mx);
         // a pointed tool's moving hair covers pixels by the exact share of
         // its track in them (see `strip_cover`)
@@ -2018,8 +1994,8 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
         }
         let dep_total = input.deposit::<PRIMER>(br, seg, fine, &load, ct);
         // a capsule cut by the window edge lays only the window's share there
-        let share = if windowed { ct.coverage / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
-        let dep_per_w = dep_total * share.min(1.0) / ct.weight / px_area;
+        let share = input.share(&track, fine, ct);
+        let dep_per_w = dep_total * share / ct.weight / px_area;
         // film splitting: a bristle in wet paint always lifts some of it, even
         // when loaded; a spent bristle drinks more
         let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
@@ -2160,7 +2136,7 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
         if !PRIMER && (phi > 0.0 || pass_film.is_some()) {
             // the hair loses what it laid (and in a crop, the share laid
             // outside the window), paint and solvent in its proportions
-            let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
+            let gone = (laid_liq + dep_total * (1.0 - share)).min(liquid);
             br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
             br.solvent = (br.solvent - gone * phi).max(0.0);
         } else if PRIMER || sf.receptive.is_null() {

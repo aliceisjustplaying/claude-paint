@@ -28,6 +28,7 @@
 //! raster order (its plough leaned down and to the right). Paint ploughed
 //! off a pixel also carries the cure that pixel had before it was ploughed.
 
+use std::ops::ControlFlow::{self, Break, Continue};
 use super::Rect;
 use super::add::{Film, Paint7};
 use super::window::{self, Hit, Window};
@@ -86,13 +87,48 @@ pub struct AcceptedTransfer {
     pub outside: f32,
 }
 
-/// `x.floor()` for |x| < 2³¹ without a libm call.
-#[inline(always)]
-fn floor(x: f32) -> f32 {
-    let t = x as i32 as f32;
-    if t > x { t - 1.0 } else { t }
+/// Capsule geometry shared by the window and unbounded rasterizers.
+/// Keep the whole-canvas extent for crop accounting and window sizing.
+pub(crate) struct Track {
+    pub whole: Rect,
+    pub pixels: Rect,
+    pub seg: f32,
+    pub dir: (f32, f32),
+    cropped: bool,
 }
 
+impl SegmentInput<'_> {
+    #[inline(always)]
+    pub(crate) fn track(&self, br: &mut Bristle) -> ControlFlow<AcceptedTransfer, Track> {
+        let Self { sf, limit: lim, a, b, rb, .. } = *self;
+        let lo = |u: f32, v: f32| (u.min(v) - rb - 1.0).floor().max(0.0) as usize;
+        let hi = |u: f32, v: f32, n| ((u.max(v) + rb + 1.0).ceil().max(0.0) as usize).min(n);
+        let whole = (lo(a.0, b.0), lo(a.1, b.1), hi(a.0, b.0, sf.fw), hi(a.1, b.1, sf.fh));
+        let (cx0, cy0, cx1, cy1) = whole;
+        if cx1 <= cx0 || cy1 <= cy0 { return Break(AcceptedTransfer::default()); }
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let seg = (dx * dx + dy * dy).sqrt();
+        let (x0, y0, x1, y1) = (cx0.max(sf.ox), cy0.max(sf.oy), cx1.min(sf.ox + sf.w), cy1.min(sf.oy + sf.h));
+        if x1 <= x0 || y1 <= y0 {
+            let had = br.vol + br.solvent;
+            self.ghost(br, seg);
+            return Break(AcceptedTransfer { laid: had - br.vol - br.solvent, ..Default::default() });
+        }
+        // The scheduler can run non-overlapping footprints concurrently.
+        debug_assert!(x0 >= lim.0 && y0 >= lim.1 && x1 <= lim.2 && y1 <= lim.3,
+            "bristle contact ({x0},{y0},{x1},{y1}) outside the stroke footprint {lim:?}");
+        let pixels = (x0.max(lim.0), y0.max(lim.1), x1.min(lim.2), y1.min(lim.3));
+        if pixels.2 <= pixels.0 || pixels.3 <= pixels.1 { return Break(AcceptedTransfer::default()); }
+        let dir = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
+        Continue(Track { whole, pixels, seg, dir, cropped: whole != (x0, y0, x1, y1) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn share(&self, track: &Track, fine: bool, ct: Contact) -> f32 {
+        if !track.cropped { return 1.0; }
+        (ct.coverage / capsule_cover(self.a, self.b, self.rb, fine, track.whole).max(1e-6)).min(1.0)
+    }
+}
 
 /// Dispatch a bristle segment. Fall back to the unbounded rasterizer for a
 /// contact larger than the engine 7 window.
@@ -140,22 +176,18 @@ pub(crate) unsafe fn exchange(
 /// SAFETY: as `exchange`.
 unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bounds, win: &mut Window) -> Option<AcceptedTransfer> {
     unsafe {
-        let SegmentInput { sf, tool, a, b, rb, full, dep, clip, stroke_id: id, limit: lim, .. } = *input;
+        let SegmentInput { sf, tool, a, full, dep, clip, stroke_id: id, limit: lim, .. } = *input;
         let (w, h) = (sf.fw, sf.fh);
         let (ox, oy, bw_buf) = (sf.ox, sf.oy, sf.w);
         let s = sf.scale;
         let px_area = 1.0 / (s * s);
-        let cx0 = (floor(a.0.min(b.0) - rb - 1.0).max(0.0)) as usize;
-        let cy0 = (floor(a.1.min(b.1) - rb - 1.0).max(0.0)) as usize;
-        let cx1 = ((-floor(-(a.0.max(b.0) + rb + 1.0))).max(0.0) as usize).min(w);
-        let cy1 = ((-floor(-(a.1.max(b.1) + rb + 1.0))).max(0.0) as usize).min(h);
-        let none = AcceptedTransfer::default();
-        if cx1 <= cx0 || cy1 <= cy0 {
-            return Some(none);
-        }
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let seg2 = dx * dx + dy * dy;
-        let seg = seg2.sqrt();
+        let track = match input.track(br) {
+            Continue(track) => track,
+            Break(done) => return Some(done),
+        };
+        let (cx0, cy0, cx1, cy1) = track.whole;
+        let (x0, y0, x1, y1) = track.pixels;
+        let seg = track.seg;
         let fine = tool.point > 0.0 && dep.is_none();
         let load = input.load::<false>(br);
         let (push_k, off) = input.plough::<false>(br, seg, fine, load.stiffen);
@@ -167,22 +199,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         if ex1 > ex0 && ey1 > ey0 && ((ex1 + pad).min(lim.2) - ex0.saturating_sub(pad).max(lim.0)) * ((ey1 + pad).min(lim.3) - ey0.saturating_sub(pad).max(lim.1)) > window::CAPACITY {
             return None;
         }
-        let (x0, y0, x1, y1) = (cx0.max(ox), cy0.max(oy), cx1.min(ox + sf.w), cy1.min(oy + sf.h));
-        let windowed = (x0, y0, x1, y1) != (cx0, cy0, cx1, cy1);
-        if x1 <= x0 || y1 <= y0 {
-            let before = br.vol + br.solvent;
-            input.ghost(br, seg);
-            return Some(AcceptedTransfer { laid: before - br.vol - br.solvent, ..none });
-        }
-        debug_assert!(
-            x0 >= lim.0 && y0 >= lim.1 && x1 <= lim.2 && y1 <= lim.3,
-            "bristle contact ({x0},{y0},{x1},{y1}) outside the stroke footprint {lim:?}"
-        );
-        let (x0, y0, x1, y1) = (x0.max(lim.0), y0.max(lim.1), x1.min(lim.2), y1.min(lim.3));
-        if x1 <= x0 || y1 <= y0 {
-            return Some(none);
-        }
-        let (mx, my) = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
+        let (mx, my) = track.dir;
         let (nx, ny) = (-my, mx);
         let Load { liquid, phi, exch, pass_film, capped, cap, th, .. } = load;
         let spread = dep.is_none();
@@ -202,12 +219,12 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         for (t, sgn) in throw.iter_mut().zip([1.0f32, -1.0]) {
             let (ddx, ddy) = ((nx * sgn * 0.75 + mx * 0.45) * off, (ny * sgn * 0.75 + my * 0.45) * off);
             if spread {
-                let (fgx, fgy) = (floor(ddx), floor(ddy));
+                let (fgx, fgy) = (ddx.floor(), ddy.floor());
                 let (fx, fy) = (ddx - fgx, ddy - fgy);
                 let (bx, by) = (fgx as isize, fgy as isize);
                 *t = [(bx, by, (1.0 - fx) * (1.0 - fy)), (bx + 1, by, fx * (1.0 - fy)), (bx, by + 1, (1.0 - fx) * fy), (bx + 1, by + 1, fx * fy)];
             } else {
-                t[0] = (floor(0.5 + ddx) as isize, floor(0.5 + ddy) as isize, 1.0);
+                t[0] = ((0.5 + ddx).floor() as isize, (0.5 + ddy).floor() as isize, 1.0);
             }
         }
         let n_to = if spread { 4 } else { 1 };
@@ -217,15 +234,15 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
             win.weights.push(wt);
         });
         if ct.weight <= 1e-6 {
-            return Some(none);
+            return Some(AcceptedTransfer::default());
         }
         let sum_w = ct.weight;
         let dep_total = input.deposit::<false>(br, seg, fine, &load, ct);
         // (what the pixels it touched didn't take stays on the hair)
         let kept = if sf.receptive.is_null() { 1.0 } else { (sum_r / sum_w).min(1.0) };
         let budget = Budget { paint: dep_total * kept * (1.0 - phi), solvent: dep_total * phi };
-        let share = if windowed { ct.coverage / capsule_cover(a, b, rb, fine, (cx0, cy0, cx1, cy1)).max(1e-6) } else { 1.0 };
-        let dep_per_w = dep_total * share.min(1.0) / sum_w / px_area;
+        let share = input.share(&track, fine, ct);
+        let dep_per_w = dep_total * share / sum_w / px_area;
         let spent = (1.0 - liquid / full).clamp(0.0, 1.0);
         let pickup = tool.pickup * (0.35 + 0.65 * spent * spent.sqrt());
 
@@ -351,7 +368,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         });
         let had = br.vol + br.solvent;
         if phi > 0.0 || pass_film.is_some() {
-            let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
+            let gone = (laid_liq + dep_total * (1.0 - share)).min(liquid);
             br.vol = (br.vol - gone * (1.0 - phi)).max(0.0);
             br.solvent = (br.solvent - gone * phi).max(0.0);
         } else {

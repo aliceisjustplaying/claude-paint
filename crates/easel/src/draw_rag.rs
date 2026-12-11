@@ -126,7 +126,7 @@ impl UserData for RagU {
                     };
                     let sd = seed(&u.st, lua, o.as_ref())?;
                     let pass = RagPass { pressure: pr[0], angle, passes: passes as u32, refold, seed: sd, graded: u.st.borrow().tubes.calls_agree };
-                    time::verb(&u.st, Verb::Pass, |s| {
+                    time::tool_verb(&u.st, Verb::Pass, time::Target::Rag(&u.rag), |s| {
                         let c = s.canvas.edit()?;
                         let (n, full) = c.rag_region(&mut u.rag.borrow_mut(), &m, &pass);
                         if c.rag_lift() && full > 0 {
@@ -148,7 +148,7 @@ impl UserData for RagU {
                         return err("wipe: want points {{x, y}, ...} along the path");
                     }
                     let sd = seed(&u.st, lua, o.as_ref())?;
-                    time::verb(&u.st, Verb::Marks, |s| {
+                    time::tool_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
                         let c = s.canvas.edit()?;
                         let full = u.rag.borrow().load >= FULL;
                         c.rag_wipe(&mut u.rag.borrow_mut(), &pts, &pr, sd);
@@ -174,7 +174,7 @@ impl UserData for RagU {
                 return err("blot: pressure is one number");
             }
             let sd = seed(&u.st, lua, o.as_ref())?;
-            time::verb(&u.st, Verb::Marks, |s| {
+            time::tool_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
                 let c = s.canvas.edit()?;
                 let full = u.rag.borrow().load >= FULL;
                 c.rag_blot(&mut u.rag.borrow_mut(), x, y, pr[0], sd);
@@ -190,7 +190,7 @@ impl UserData for RagU {
             if !a.is_finite() {
                 return err("dip: amount is 0..1");
             }
-            time::unmarked_verb(&u.st, Verb::Marks, |s| {
+            time::unmarked_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
                 let c = s.canvas.edit()?;
                 let now = c.now_min();
                 u.rag.borrow_mut().dip(a, now, c.tally_mut());
@@ -199,7 +199,7 @@ impl UserData for RagU {
         });
         // r:refold(): a cleaner face of the cloth outward
         m.add_method("refold", |_, u, ()| {
-            time::unmarked_verb(&u.st, Verb::Marks, |s| {
+            time::unmarked_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
                 let c = s.canvas.edit()?;
                 u.rag.borrow_mut().refold(c.tally_mut());
                 Ok(())
@@ -232,8 +232,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         let sd = seed(&st1, lua, o.as_ref())?;
         let rag = Rc::new(RefCell::new(Rag::new(width, sd)));
         st1.borrow_mut().rags.push(Rc::downgrade(&rag));
-        crate::replay_checkpoint::hold_tools(&st1);
-        time::unmarked_verb(&st1, Verb::Marks, |s| {
+        time::unmarked_verb(&st1, Verb::Marks, time::Target::None, |s| {
             s.canvas.edit()?.tally_mut().secs += pace::FRESH;
             Ok(())
         })?;

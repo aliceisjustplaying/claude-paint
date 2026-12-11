@@ -243,7 +243,7 @@ fn live_open_refuses_obsolete_pigment_checkpoints_without_replaying() {
             bytes
         } else {
             let bytes = studio.bytes("replay.ckpt");
-            assert_eq!(&bytes[..8], b"EASLRP04");
+            assert_eq!(&bytes[..8], b"EASLRP05");
             let mut payload = zstd::stream::decode_all(&bytes[48..]).unwrap();
             payload[..8].copy_from_slice(&(paint::mixer::identity() ^ 1).to_le_bytes());
             let mut changed = bytes[..48].to_vec();

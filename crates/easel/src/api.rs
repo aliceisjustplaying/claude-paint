@@ -480,7 +480,7 @@ impl UserData for KnifeU {
                 }
                 let scale = k.st.borrow().width as f32 / 1000.0;
                 if let Err(e) = paint::Knife::check_path(&pts, scale) { return err(format!("k:{name}: {e}")); }
-                time::verb(&k.st, Verb::Marks, |s| {
+                time::tool_verb(&k.st, Verb::Marks, time::Target::Knife(&k.k), |s| {
                     let c = s.canvas.edit()?;
                     c.knife(&mut k.k.borrow_mut(), &pts, pressure, angle, lay, lift);
                     if !lay && paper {
@@ -583,7 +583,7 @@ impl UserData for Brush {
                 }
                 clip = mask_opt(&b.st, o.get("clip")?)?;
             }
-            time::verb(&b.st, Verb::Marks, |s| {
+            time::tool_verb(&b.st, Verb::Marks, time::Target::Brush(&b.held), |s| {
                 s.canvas.edit()?.drag(&mut b.held.borrow_mut(), &g, clip.as_deref());
                 Ok(())
             })
@@ -736,7 +736,7 @@ impl UserData for Brush {
             if let Some(s) = shake {
                 g = g.shake(s);
             }
-            time::verb(&b.st, Verb::Marks, |s| {
+            time::tool_verb(&b.st, Verb::Marks, time::Target::Brush(&b.held), |s| {
                 s.canvas.edit()?.drag(&mut b.held.borrow_mut(), &g, clip.as_deref());
                 Ok(())
             })
@@ -761,7 +761,7 @@ impl UserData for Brush {
                 }
                 clip = mask_opt(&b.st, o.get("clip")?)?;
             }
-            time::verb(&b.st, Verb::Marks, |s| {
+            time::tool_verb(&b.st, Verb::Marks, time::Target::Brush(&b.held), |s| {
                 s.canvas.edit()?.touch(&mut b.held.borrow_mut(), &t, clip.as_deref());
                 Ok(())
             })
@@ -788,7 +788,7 @@ impl UserData for Brush {
             let clip = mask_opt(&b.st, o.get("clip")?)?;
             let seed = b.st.borrow_mut().rng.next_u64();
             let sp = paint::Spatter { at, toward, spread, force, seed };
-            time::verb(&b.st, Verb::Marks, |s| Ok(s.canvas.edit()?.spatter(&mut b.held.borrow_mut(), &sp, clip.as_deref())))
+            time::tool_verb(&b.st, Verb::Marks, time::Target::Brush(&b.held), |s| Ok(s.canvas.edit()?.spatter(&mut b.held.borrow_mut(), &sp, clip.as_deref())))
         });
         m.add_meta_method(MetaMethod::ToString, |_, b, ()| {
             let h = b.held.borrow();
@@ -832,7 +832,7 @@ fn add_dust<M: UserDataMethods<Brush>>(m: &mut M) {
         if b.held.borrow().fullness() > 0.02 {
             return err("b:dust: the brush has paint on it; a dry brush brushes pastel off (b:wipe(1) first)");
         }
-        time::verb_dry(&b.st, Verb::Pass, |s| {
+        time::dry_tool_verb(&b.st, Verb::Pass, time::Target::Brush(&b.held), |s| {
             let c = s.canvas.edit()?;
             // (the path's work bounded before it is densified, as a knife's)
             if let Err(e) = paint::Knife::check_path(&pts, c.frame().scale) {
@@ -2441,7 +2441,6 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             let (engine, drain) = (st1.borrow().tubes.engine, st1.borrow().tubes.drain);
             let held = Rc::new(RefCell::new(Held::new(tool, seed).with_engine(engine).with_packing(drain)));
             st1.borrow_mut().brushes.push(Rc::downgrade(&held));
-            crate::replay_checkpoint::hold_tools(&st1);
             let b = Brush { held, st: st1.clone() };
             // with the paper-and-pastel switch, a brush with `b:dust` too
             // (`install_paper` registers it); without it, a brush as it was
@@ -2467,7 +2466,6 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             }
             let k = Rc::new(RefCell::new(paint::Knife::new(width).with_engine(st1.borrow().tubes.engine).with_packing(st1.borrow().tubes.drain)));
             st1.borrow_mut().knives.push(Rc::downgrade(&k));
-            crate::replay_checkpoint::hold_tools(&st1);
             Ok(KnifeU { k, st: st1.clone() })
         })?)?;
     }

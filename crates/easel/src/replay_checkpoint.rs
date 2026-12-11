@@ -6,10 +6,9 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-const MAGIC: &[u8; 8] = b"EASLRP04";
+const MAGIC: &[u8; 8] = b"EASLRP05";
 
 #[derive(Serialize, Deserialize)]
 struct State {
@@ -27,29 +26,48 @@ struct State {
     rags: Vec<paint::rag::Rag>,
 }
 
+/// An engine verb mutates at most one Lua tool. Address it through the
+/// actual receiver so temporary tools can be collected in any order.
+#[derive(Clone, Copy)]
+pub enum Target<'a> {
+    None,
+    Brush(&'a RefCell<paint::Held>),
+    Knife(&'a RefCell<paint::Knife>),
+    Rag(&'a RefCell<paint::rag::Rag>),
+}
+
 impl State {
+    // Only checkpoint boundaries enumerate the complete registry, after
+    // Session::run has dropped its rollback snapshot and collected Lua.
     fn capture(st: &S) -> Self {
+        let mut state = Self::event(st, Target::None);
         let mut s = st.borrow_mut();
+        state.brushes = s.live_brushes().iter().map(|b| b.borrow().clone()).collect();
+        state.knives = s.live_knives().iter().map(|k| k.borrow().clone()).collect();
+        state.rags = s.live_rags().iter().map(|r| r.borrow().clone()).collect();
+        state
+    }
+
+    fn event(st: &S, target: Target<'_>) -> Self {
+        let s = st.borrow();
         Self {
             seed: s.seed, calls: s.calls, chunk: s.chunk, clock: s.clock, clock0: s.clock0,
             rng: s.rng.state(), hand: s.hand.clone(), board: s.board.clone(), out: s.out.clone(),
-            brushes: s.live_brushes().iter().map(|b| b.borrow().clone()).collect(),
-            knives: s.live_knives().iter().map(|b| b.borrow().clone()).collect(),
-            rags: s.live_rags().iter().map(|b| b.borrow().clone()).collect(),
+            brushes: if let Target::Brush(b) = target { vec![b.borrow().clone()] } else { Vec::new() },
+            knives: if let Target::Knife(k) = target { vec![k.borrow().clone()] } else { Vec::new() },
+            rags: if let Target::Rag(r) = target { vec![r.borrow().clone()] } else { Vec::new() },
         }
     }
 
-    fn apply(self, st: &S) -> Result<(), String> {
+    fn apply(mut self, st: &S, target: Target<'_>) -> Result<(), String> {
         let mut s = st.borrow_mut();
-        let brushes = s.live_brushes();
-        let knives = s.live_knives();
-        let rags = s.live_rags();
-        if (brushes.len(), knives.len(), rags.len()) != (self.brushes.len(), self.knives.len(), self.rags.len()) {
-            return Err("replay checkpoint: tool registry differs; refusing reconstruction".into());
+        match (target, self.brushes.len(), self.knives.len(), self.rags.len()) {
+            (Target::None, 0, 0, 0) => {}
+            (Target::Brush(b), 1, 0, 0) => *b.borrow_mut() = self.brushes.pop().unwrap().with_engine(s.tubes.engine),
+            (Target::Knife(k), 0, 1, 0) => *k.borrow_mut() = self.knives.pop().unwrap(),
+            (Target::Rag(r), 0, 0, 1) => *r.borrow_mut() = self.rags.pop().unwrap(),
+            _ => return Err("replay checkpoint: tool receiver differs; refusing reconstruction".into()),
         }
-        for (b, value) in brushes.iter().zip(self.brushes) { *b.borrow_mut() = value.with_engine(s.tubes.engine); }
-        for (b, value) in knives.iter().zip(self.knives) { *b.borrow_mut() = value; }
-        for (b, value) in rags.iter().zip(self.rags) { *b.borrow_mut() = value; }
         s.seed = self.seed;
         s.calls = self.calls;
         s.chunk = self.chunk;
@@ -171,9 +189,6 @@ struct Trace {
     events: Events,
     at: usize,
     failure: Option<String>,
-    brushes: Vec<Rc<RefCell<paint::Held>>>,
-    knives: Vec<Rc<RefCell<paint::Knife>>>,
-    rags: Vec<Rc<RefCell<paint::rag::Rag>>>,
 }
 
 thread_local! {
@@ -201,26 +216,6 @@ pub fn check() -> mlua::Result<()> {
     })
 }
 
-pub fn chunk_end() {
-    TRACE.with(|t| {
-        let mut t = t.borrow_mut();
-        t.brushes.clear();
-        t.knives.clear();
-        t.rags.clear();
-    });
-}
-
-pub fn hold_tools(st: &S) {
-    TRACE.with(|t| {
-        let mut t = t.borrow_mut();
-        if !t.enabled { return; }
-        let mut s = st.borrow_mut();
-        t.brushes = s.live_brushes();
-        t.knives = s.live_knives();
-        t.rags = s.live_rags();
-    });
-}
-
 pub struct Mark {
     events: usize,
     end: u64,
@@ -246,18 +241,18 @@ pub fn rollback(mark: Mark) {
 }
 
 pub fn effect<R: Serialize + DeserializeOwned>(st: &S, tag: &str, f: impl FnOnce() -> mlua::Result<R>) -> mlua::Result<R> {
-    invoke(Some(st), tag, f)
+    invoke(Some(st), Target::None, tag, f)
 }
 
 pub fn read<R: Serialize + DeserializeOwned>(tag: &str, f: impl FnOnce() -> mlua::Result<R>) -> mlua::Result<R> {
-    invoke(None, tag, f)
+    invoke(None, Target::None, tag, f)
 }
 
-fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, tag: &str, f: impl FnOnce() -> mlua::Result<R>) -> mlua::Result<R> {
+pub fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, target: Target<'_>, tag: &str, f: impl FnOnce() -> mlua::Result<R>) -> mlua::Result<R> {
     let active = TRACE.with(|t| { let t = t.borrow(); t.enabled && !t.nested });
     if !active { return f(); }
     check()?;
-    let before = st.map(|s| encode(&State::capture(s)).map(|b| Sha256::digest(b).into())).transpose().map_err(failed)?;
+    let before = st.map(|s| encode(&State::event(s, target)).map(|b| Sha256::digest(b).into())).transpose().map_err(failed)?;
     let event = TRACE.with(|t| {
         let mut t = t.borrow_mut();
         if !t.playback { return Ok(None); }
@@ -271,7 +266,7 @@ fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, tag: &str, f: impl Fn
         if event.tag != tag || event.result_type != std::any::type_name::<R>() || event.before != before {
             return Err(failed(format!("replay checkpoint: effect {} ({tag}) differs; refusing reconstruction", TRACE.with(|t| t.borrow().at))));
         }
-        if let (Some(s), Some(state)) = (st, event.state) { state.apply(s).map_err(failed)?; }
+        if let (Some(s), Some(state)) = (st, event.state) { state.apply(s, target).map_err(failed)?; }
         return match event.outcome {
             Outcome::Value(value) => decode(&value).map_err(failed),
             Outcome::RuntimeError(message) => Err(mlua::Error::RuntimeError(message)),
@@ -293,7 +288,7 @@ fn invoke<R: Serialize + DeserializeOwned>(st: Option<&S>, tag: &str, f: impl Fn
     };
     let event = Event {
         tag: tag.to_string(), result_type: std::any::type_name::<R>().to_string(), before,
-        state: st.map(State::capture), outcome,
+        state: st.map(|s| State::event(s, target)), outcome,
     };
     let bytes = zstd::stream::encode_all(encode(&event).map_err(failed)?.as_slice(), 1).map_err(|e| failed(e.to_string()))?;
     TRACE.with(|t| t.borrow_mut().events.push(bytes)).map_err(failed)?;
@@ -621,6 +616,7 @@ fn load(path: &Path) -> Result<(Saved, Option<paint::Canvas>, f64), String> {
         let mut digest = [0; 32];
         f.read_exact(&mut magic).and_then(|_| f.read_exact(&mut digest)).map_err(|e| e.to_string())?;
         if matches!(&magic, b"EASLRP01" | b"EASLRP02" | b"EASLRP03") { return Err("replay checkpoint uses an obsolete pigment representation; recreate the checkpoint with this build".into()); }
+        if &magic == b"EASLRP04" { return Err("replay checkpoint uses whole-registry events; recreate the checkpoint with this build".into()); }
         if &magic != MAGIC { return Err("not a resumable replay checkpoint (unsupported format)".into()); }
         if hash_reader(&mut f)? != digest { return Err("checkpoint checksum mismatch".into()); }
         f.seek(SeekFrom::Start(40)).map_err(|e| e.to_string())?;
@@ -1040,6 +1036,60 @@ print(counter,rand(),drying(300,300))
         resumed.written -= Duration::from_secs(900);
         resumed.completed(&path, &restored, &source, 64).unwrap();
         assert_eq!(load(&path).unwrap().0.done, chunks.len());
+    }
+
+    #[test]
+    fn fresh_brush_per_stroke_records_only_the_receiver_and_resumes_aliases() {
+        let dir = Temp::new();
+        let path = dir.0.join("forest.ckpt");
+        let mut live = Live::new();
+        let mut original = session();
+        original.lua.gc_stop();
+        let chunks = crate::session::parse_program(SOURCE);
+        for chunk in &chunks[..2] { live.with(|| original.run(chunk)).unwrap(); }
+        let start = live.trace.events.end;
+        let forest = r#"
+            for i=1,128 do
+                local fresh = brush{kind="round", width=2}
+                fresh:load(p,0.8)
+                fresh:gesture{{i,100,0.9},{i+4,110,0.1}}
+                if i == 7 then saved = fresh end
+                if i == 99 then saved:stroke({{91,90},{110,200}}) end
+            end
+            saved_alias = saved
+        "#;
+        live.with(|| original.run(forest)).unwrap();
+        let mut count = 0;
+        while let Some(bytes) = live.trace.events.next().unwrap() {
+            let event: Event = decode(&zstd::stream::decode_all(bytes.as_slice()).unwrap()).unwrap();
+            if let Some(state) = event.state {
+                assert!(state.brushes.len() + state.knives.len() + state.rags.len() <= 1);
+                count += state.brushes.len();
+            }
+        }
+        assert_eq!(count, 130); // initial mark, 128 fresh brushes, one reused
+        assert!(live.trace.events.end - start < 2 << 20);
+        let source = original.program("live");
+        live.completed(&path, &original, &source, 64).unwrap();
+        let mut restored = session();
+        let mut resumed = Live::new();
+        let chunks = crate::session::parse_program(&source);
+        resumed.resume(&path, &source, 64, &mut restored, &chunks, "live", &|_, _| {}).unwrap();
+        let next = "assert(saved_alias == saved); saved_alias:stroke({{100,200},{500,250}}); mark(333)";
+        live.with(|| original.run(next)).unwrap();
+        resumed.with(|| restored.run(next)).unwrap();
+        assert_eq!(canvas(&restored), canvas(&original));
+        assert_eq!(encode(&State::capture(&restored.st)).unwrap(), encode(&State::capture(&original.st)).unwrap());
+    }
+
+    #[test]
+    fn rejects_old_whole_registry_events_before_reading_the_payload() {
+        let dir = Temp::new();
+        let path = dir.0.join("old.ckpt");
+        let mut bytes = [0; 40];
+        bytes[..8].copy_from_slice(b"EASLRP04");
+        std::fs::write(&path, bytes).unwrap();
+        assert!(load(&path).err().unwrap().contains("whole-registry events"));
     }
 
     #[test]

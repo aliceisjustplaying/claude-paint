@@ -14,6 +14,7 @@
 //! through `verb`, which keeps these rules in one place (`Verb`).
 
 use crate::api::{S, Studio};
+pub use crate::replay_checkpoint::Target;
 use paint::tally::Piles;
 
 /// A long pass (`work`, `stipple`) is painted in slices of this much hand
@@ -62,6 +63,10 @@ thread_local! {
 /// pastel stick, the finger, a dry brush, a puff, a tap. Other marking verbs
 /// refuse while a sheet lies on the picture.
 pub fn verb_dry<R: EffectValue>(st: &S, kind: Verb, f: impl FnOnce(&mut Studio) -> mlua::Result<R>) -> mlua::Result<R> {
+    dry_tool_verb(st, kind, Target::None, f)
+}
+
+pub fn dry_tool_verb<R: EffectValue>(st: &S, kind: Verb, target: Target<'_>, f: impl FnOnce(&mut Studio) -> mlua::Result<R>) -> mlua::Result<R> {
     // (put back as it was however the verb ends: a chunk's engine panic is
     // caught and the session goes on)
     struct Restore(bool);
@@ -71,22 +76,26 @@ pub fn verb_dry<R: EffectValue>(st: &S, kind: Verb, f: impl FnOnce(&mut Studio) 
         }
     }
     let _restore = Restore(DRY.with(|d| d.replace(true)));
-    verb(st, kind, f)
+    tool_verb(st, kind, target, f)
 }
 
 /// Run a verb `f` on the studio under the hand clock's rules for its kind.
 pub fn verb<R: EffectValue>(st: &S, kind: Verb, f: impl FnOnce(&mut Studio) -> mlua::Result<R>) -> mlua::Result<R> {
+    tool_verb(st, kind, Target::None, f)
+}
+
+pub fn tool_verb<R: EffectValue>(st: &S, kind: Verb, target: Target<'_>, f: impl FnOnce(&mut Studio) -> mlua::Result<R>) -> mlua::Result<R> {
     let marks = matches!(kind, Verb::Marks | Verb::Pass);
-    let result = unmarked_verb(st, kind, f);
+    let result = unmarked_verb(st, kind, target, f);
     if marks && result.is_ok() {
         st.borrow_mut().mark_effects += 1;
     }
     result
 }
 
-pub fn unmarked_verb<R: EffectValue>(st: &S, kind: Verb, f: impl FnOnce(&mut Studio) -> mlua::Result<R>) -> mlua::Result<R> {
+pub fn unmarked_verb<R: EffectValue>(st: &S, kind: Verb, target: Target<'_>, f: impl FnOnce(&mut Studio) -> mlua::Result<R>) -> mlua::Result<R> {
     let tag = match kind { Verb::Marks => "marks", Verb::Pass => "pass", Verb::Query => "query", Verb::Wait => "wait" };
-    crate::replay_checkpoint::effect(st, tag, || verb_inner(st, kind, f))
+    crate::replay_checkpoint::invoke(Some(st), target, tag, || verb_inner(st, kind, f))
 }
 
 pub trait EffectValue: serde::Serialize + serde::de::DeserializeOwned {}

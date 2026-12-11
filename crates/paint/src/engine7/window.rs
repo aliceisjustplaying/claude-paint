@@ -14,21 +14,11 @@
 //! contact whose `generation` it carries.
 
 use super::Rect;
+use crate::bristle::PaintSum;
 use std::cell::RefCell;
 
 /// The most pixels a window's scratch holds.
 pub const CAPACITY: usize = 1024;
-
-/// Layout of a packed paint sum (`Acc::a`, and the pickup's): volume,
-/// then volume times each of the latent color, the properties and the
-/// cure, then the cover and the solvent (µm) the paint brings.
-pub(crate) const VOL: usize = 0;
-pub(crate) const LAT0: usize = 1;
-pub(crate) const HIDE0: usize = LAT0 + crate::wet::LAT;
-pub(crate) const CURE: usize = HIDE0 + 10;
-pub(crate) const COVER: usize = CURE + 1;
-pub(crate) const SOLV: usize = COVER + 1;
-pub(crate) const PACK: usize = SOLV + 1;
 
 /// A pixel the capsule touches: its buffer index, its whole-canvas position
 /// and how fluid its paint is (its weight is the same entry of `weights`).
@@ -41,13 +31,13 @@ pub(crate) struct Hit {
 }
 
 /// Paint ploughed into one interior pixel during one contact: its buffer
-/// index, the clip's acceptance there (read once) and the packed sum.
-#[derive(Clone)]
+/// index, the clip's acceptance there (read once) and the paint sum.
+#[derive(Default)]
 pub(crate) struct Acc {
-    pub parts: crate::wet::Latent,
+    pub paint: PaintSum,
     pub j: usize,
     pub k: f32,
-    pub a: [f32; PACK],
+    pub cover: f32,
 }
 
 #[derive(Default)]
@@ -81,7 +71,7 @@ impl Window {
         self.used.clear();
         let n = interior.2.saturating_sub(interior.0) * interior.3.saturating_sub(interior.1);
         if self.cells.len() < n {
-            self.cells.resize(n, Acc { parts: Default::default(), j: 0, k: 0.0, a: [0.0; PACK] });
+            self.cells.resize_with(n, Acc::default);
             self.stamp.resize(n, 0);
         }
     }
@@ -90,25 +80,32 @@ impl Window {
     /// time this contact, it starts empty at buffer index `j`, with the
     /// acceptance `k()` gives.
     #[inline]
-    pub(crate) fn cell(&mut self, x: usize, y: usize, j: usize, k: impl FnOnce() -> f32) -> &mut Acc {
+    pub(crate) fn cell(&mut self, x: usize, y: usize, j: usize, k: impl FnOnce() -> f32) -> (usize, f32) {
         let r = self.interior;
         debug_assert!(x >= r.0 && y >= r.1 && x < r.2 && y < r.3, "plough cell ({x}, {y}) outside the interior {r:?}");
         let c = (y - r.1) * (r.2 - r.0) + (x - r.0);
         if self.stamp[c] != self.generation {
             self.stamp[c] = self.generation;
             let cell = &mut self.cells[c];
-            cell.parts.parts.clear();
-            cell.j = j;
-            cell.k = k();
-            cell.a.fill(0.0);
+            // Retain the sparse pigment allocation across contacts.
+            let mut parts = std::mem::take(&mut cell.paint.lat.parts);
+            parts.clear();
+            *cell = Acc { j, k: k(), ..Acc::default() };
+            cell.paint.lat.parts = parts;
             self.used.push(c as u32);
         }
+        (c, self.cells[c].k)
+    }
+
+    #[inline]
+    pub(crate) fn started(&mut self, c: usize) -> &mut Acc {
+        debug_assert_eq!(self.stamp[c], self.generation);
         &mut self.cells[c]
     }
 
-    /// The cells hit this contact, in first-hit order.
-    pub(crate) fn hit_cells(&self) -> impl Iterator<Item = &Acc> + '_ {
-        self.used.iter().map(|&c| &self.cells[c as usize])
+    /// Visit each destination once, in first-hit order.
+    pub(crate) fn land(&mut self, mut f: impl FnMut(&mut Acc)) {
+        for &c in &self.used { f(&mut self.cells[c as usize]); }
     }
 }
 

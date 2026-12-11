@@ -1873,6 +1873,74 @@ impl SegmentInput<'_> {
     }
 }
 
+/// Paint lifted by a bristle or gathered at a plough destination.
+/// Keep one volume-weighted mixture, including any sparse pigments.
+#[derive(Default)]
+pub(crate) struct PaintSum {
+    pub vol: f32,
+    pub lat: Latent,
+    pub hide: Prop,
+    pub cure: f32,
+    pub solvent: f32,
+}
+
+impl PaintSum {
+    #[inline(always)]
+    pub(crate) fn add<const PRIMER: bool>(&mut self, v: f32, lat: &Latent, hide: Prop, cure: f32) {
+        self.vol += v;
+        if PRIMER {
+            for k in crate::mixer::RGB_LANES { self.lat[k] += lat[k] * v; }
+        } else {
+            self.cure += cure * v;
+            self.lat.add_parts(lat, v);
+            for k in 0..LAT { self.lat[k] += lat[k] * v; }
+        }
+        for k in 0..hide.len() { self.hide[k] += hide[k] * v; }
+    }
+
+    /// Lift paint and its share of solvent. Read cure before the lift,
+    /// since emptying a pixel can reset it.
+    #[inline(always)]
+    pub(crate) unsafe fn lift<const PRIMER: bool>(&mut self, sf: &Surf, i: usize, take: f32, v: f32, area: f32) {
+        unsafe {
+            if PRIMER {
+                *sf.vol.add(i) -= take;
+                self.add::<true>(take * area, &*sf.lat.add(i), *sf.hide.add(i), 0.0);
+                return;
+            }
+            let cure = if sf.dry.is_null() { 0.0 } else { (*sf.dry.add(i)).cure };
+            if !sf.solv.is_null() {
+                let sv = &mut *sf.solv.add(i);
+                if *sv > 0.0 {
+                    let ts = (*sv * take / v).min(*sv);
+                    *sv -= ts;
+                    sf.film_give(i, ts / COAT_UM);
+                    self.solvent += ts / COAT_UM * area;
+                }
+            }
+            let (hp, picked) = sf.take_with_lat(i, take);
+            self.add::<false>(take * area, picked.as_ref().unwrap_or(&*sf.lat.add(i)), hp, cure);
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn reload<const PRIMER: bool>(&mut self, br: &mut Bristle) {
+        br.solvent += self.solvent;
+        let v = self.vol;
+        if v <= 0.0 { return; }
+        for h in &mut self.hide { *h /= v; }
+        if PRIMER {
+            for k in crate::mixer::RGB_LANES { self.lat[k] /= v; }
+            mix_primer(&mut br.vol, &mut br.lat, &mut br.hide, v, &self.lat, self.hide);
+        } else {
+            self.lat.scale_parts(1.0 / v);
+            for k in 0..LAT { self.lat[k] /= v; }
+            br.cure = mix_cure(br.cure, br.vol, self.cure / v, v);
+            mix_into(&mut br.vol, &mut br.lat, &mut br.hide, v, &self.lat, self.hide);
+        }
+    }
+}
+
 /// Positive-weight pixels of one bristle contact, in raster order.
 pub(crate) type Contacts = Vec<(usize, usize, f32)>;
 
@@ -1958,12 +2026,7 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
         let (push_k, off) = input.plough::<PRIMER>(br, seg, fine, load.stiffen);
         let spread = PRIMER || dep.is_none();
 
-        let mut got_v = 0.0f32;
-        let mut got_l = Latent::default();
-        let mut got_h: Prop = [0.0; 10];
-        let mut got_c = 0.0f32;
-        // solvent lifted with the paint, and wet film (paint + solvent) laid
-        let mut got_s = 0.0f32;
+        let mut got = PaintSum::default();
         let mut laid_liq = 0.0f32;
         let laying = Paint7::new(sf.lean, sf.drain, &br.lat, br.hide, br.cure);
         for &(x, y, wt) in wts.iter() {
@@ -1989,38 +2052,7 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
                     (v * tool.pickup * wt * hunger * own * fl).min((v - *sf.floor.add(i)).max(0.0))
                 };
                 if take > 0.0 {
-                    let tv = take * px_area;
-                    got_v += tv;
-                    if !PRIMER && !sf.dry.is_null() {
-                        got_c += (*sf.dry.add(i)).cure * tv;
-                    }
-                    // the solvent comes up with the paint, in the
-                    // film's own proportions
-                    if !PRIMER && !sf.solv.is_null() {
-                        // (the canvas holds its solvent in µm)
-                        let sv = &mut *sf.solv.add(i);
-                        if *sv > 0.0 {
-                            let ts = (*sv * take / v).min(*sv);
-                            *sv -= ts;
-                            sf.film_give(i, ts / COAT_UM);
-                            got_s += ts / COAT_UM * px_area;
-                        }
-                    }
-                    let hp = if PRIMER {
-                        *sf.vol.add(i) -= take;
-                        let l = &*sf.lat.add(i);
-                        for k in crate::mixer::RGB_LANES { got_l[k] += l[k] * tv; }
-                        *sf.hide.add(i)
-                    } else {
-                        let (hp, picked) = sf.take_with_lat(i, take);
-                        let l = picked.as_ref().unwrap_or(&*sf.lat.add(i));
-                        got_l.add_parts(l, tv);
-                        for k in 0..LAT { got_l[k] += l[k] * tv; }
-                        hp
-                    };
-                    for k in 0..hp.len() {
-                        got_h[k] += hp[k] * tv;
-                    }
+                    got.lift::<PRIMER>(sf, i, take, v, px_area);
                 }
             }
             if dep_per_w > 0.0 {
@@ -2136,24 +2168,7 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
             // (what the pixels it touched didn't take stays on the hair)
             br.vol = (br.vol - dep_total * (sum_r / ct.weight).min(1.0)).max(0.0);
         }
-        br.solvent += got_s;
-        if got_v > 0.0 {
-            if PRIMER {
-                for k in crate::mixer::RGB_LANES { got_l[k] /= got_v; }
-            } else {
-                for k in 0..LAT { got_l[k] /= got_v; }
-                got_l.scale_parts(1.0 / got_v);
-            }
-            for g in &mut got_h {
-                *g /= got_v;
-            }
-            if PRIMER {
-                mix_primer(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h);
-            } else {
-                br.cure = mix_cure(br.cure, br.vol, got_c / got_v, got_v);
-                mix_into(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h);
-            }
-        }
+        got.reload::<PRIMER>(br);
         let pad = (off + 2.0) as usize;
         grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
     }

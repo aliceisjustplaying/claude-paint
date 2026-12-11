@@ -14,9 +14,7 @@
 //! - the capsule's contact list is gathered once into the thread's window,
 //!   so the second pass visits only the pixels the hair touches, with their
 //!   fluidity read once;
-//! - pickup and plough sum paint as packed 21-float vectors (volume, latent
-//!   color, properties, cure, cover, solvent), which the compiler lays out
-//!   in vector registers;
+//! - pickup and plough share the same volume-weighted pigment accumulator;
 //! - the plough gathers what it moves per destination pixel and lays it
 //!   once per pixel when the contact ends (one add per destination instead
 //!   of one per source and bilinear corner), with the clip's acceptance read
@@ -32,10 +30,9 @@
 
 use super::Rect;
 use super::add::{Film, Paint7};
-use super::window::{self, COVER, CURE, HIDE0, Hit, LAT0, PACK, SOLV, VOL, Window};
-use crate::bristle::{Load, Bounds, Bristle, Clip, Surf, Tool, capsule_cover, grow, mix_cure};
+use super::window::{self, Hit, Window};
+use crate::bristle::{Load, Bounds, Bristle, Clip, Surf, Tool, capsule_cover, grow, PaintSum};
 use crate::surface::COAT_UM;
-use crate::wet::{LAT, Latent, Prop, mix_into};
 
 /// Geometry, tool and surface for a single bristle segment. Its mutable load
 /// is passed separately so the window and fallback use the same inputs.
@@ -96,29 +93,6 @@ fn floor(x: f32) -> f32 {
     if t > x { t - 1.0 } else { t }
 }
 
-
-/// A pixel's paint, packed (`window::PACK` layout) with volume 1: its
-/// color, the properties `hd` of the paint that leaves it (`Surf::take`'s)
-/// and `cure`.
-#[inline(always)]
-unsafe fn packed(sf: &Surf, i: usize, hd: &Prop, cure: f32, picked: Option<&Latent>) -> [f32; PACK] {
-    unsafe {
-        let l = picked.unwrap_or(&*sf.lat.add(i));
-        let mut p = [0.0f32; PACK];
-        p[VOL] = 1.0;
-        p[LAT0..LAT0 + LAT].copy_from_slice(&l.color);
-        p[HIDE0..HIDE0 + hd.len()].copy_from_slice(hd);
-        p[CURE] = cure;
-        p
-    }
-}
-
-#[inline(always)]
-fn accumulate(acc: &mut [f32; PACK], p: &[f32; PACK], v: f32) {
-    for k in 0..PACK {
-        acc[k] += p[k] * v;
-    }
-}
 
 /// Dispatch a bristle segment. Fall back to the unbounded rasterizer for a
 /// contact larger than the engine 7 window.
@@ -257,9 +231,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
 
         let film = Film::of(sf);
         let laying = Paint7::new(sf.lean, sf.drain, &br.lat, br.hide, br.cure);
-        let mut got = [0.0f32; PACK];
-        let mut got_parts = Latent::default();
-        let mut got_s = 0.0f32;
+        let mut got = PaintSum::default();
         let mut laid_liq = 0.0f32;
         let mut ploughed = 0.0f32;
         let hits = std::mem::take(&mut win.hits);
@@ -280,21 +252,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
                     (v * pickup * wt * own * fl).min((v - *sf.floor.add(i)).max(0.0))
                 };
                 if tk > 0.0 {
-                    let cure = if !sf.dry.is_null() { (*sf.dry.add(i)).cure } else { 0.0 };
-                    if !sf.solv.is_null() {
-                        let sv = &mut *sf.solv.add(i);
-                        if *sv > 0.0 {
-                            let ts = (*sv * tk / v).min(*sv);
-                            *sv -= ts;
-                            sf.film_give(i, ts / COAT_UM);
-                            got_s += ts / COAT_UM * px_area;
-                        }
-                    }
-                    // (the paint lifted: with the drain switch from the top
-                    // down, `bristle::take_from`; without, the film's)
-                    let (hp, picked) = sf.take_with_lat(i, tk);
-                    accumulate(&mut got, &packed(sf, i, &hp, cure, picked.as_ref()), tk * px_area);
-                    got_parts.add_parts(picked.as_ref().unwrap_or(&*sf.lat.add(i)), tk * px_area);
+                    got.lift::<false>(sf, i, tk, v, px_area);
                 }
             }
             if dep_per_w > 0.0 {
@@ -316,7 +274,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
             let (src_solv, src_cover) = (if sol_um > 0.0 && v > 0.0 { sol_um / v } else { 0.0 }, if fine { *sf.cover.add(i) / v.max(1e-9) } else { 0.0 });
             // where it goes and how much, before any of it leaves (`take`
             // says what paint leaves, so it lands after)
-            let mut moves = [(0usize, 0usize, 0usize, 0.0f32); 4];
+            let mut moves = [(0usize, 0.0f32); 4];
             let mut n_moves = 0;
             let mut out_m = 0.0f32;
             for &(ddx, ddy, sh) in to {
@@ -326,10 +284,10 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
                 }
                 let (tx, ty) = (tx as usize, ty as usize);
                 let j = (ty - oy) * bw_buf + tx - ox;
-                let c = win.cell(tx, ty, j, || clip.map_or(1.0, |c| c.at(ty * w + tx).0) * sf.takes(j));
-                let mut mm = m * sh * c.k;
+                let (cell, k) = win.cell(tx, ty, j, || clip.map_or(1.0, |c| c.at(ty * w + tx).0) * sf.takes(j));
+                let mut mm = m * sh * k;
                 if let Some((_, from)) = pass_film.filter(|_| mm > 0.0) {
-                    mm *= crate::bristle::film_lay(&sf, j, from, cap * c.k, id, mm * (1.0 + src_solv / COAT_UM));
+                    mm *= crate::bristle::film_lay(&sf, j, from, cap * k, id, mm * (1.0 + src_solv / COAT_UM));
                 } else if capped && mm > 0.0 {
                     // a thinned stroke adds no more wet film to the pixel it
                     // ploughs into than its ceiling there allows
@@ -344,7 +302,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
                 if mm <= 0.0 {
                     continue;
                 }
-                moves[n_moves] = (tx, ty, j, mm);
+                moves[n_moves] = (cell, mm);
                 n_moves += 1;
                 out_m += mm;
             }
@@ -362,13 +320,12 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
                 // solvent (µm), in the film's proportions (m ≤ v, so these
                 // never move more than is there)
                 let (hp, picked) = sf.take_with_lat(i, out_m);
-                let mut src = packed(sf, i, &hp, cure, picked.as_ref());
-                src[COVER] = src_cover;
-                src[SOLV] = src_solv;
-                for &(tx, ty, j, mm) in &moves[..n_moves] {
-                    let cell = win.cell(tx, ty, j, || unreachable!("a plough cell is started before its paint lands"));
-                    accumulate(&mut cell.a, &src, mm);
-                    cell.parts.add_parts(picked.as_ref().unwrap_or(&*sf.lat.add(i)), mm);
+                let lat = picked.as_ref().unwrap_or(&*sf.lat.add(i));
+                for &(index, mm) in &moves[..n_moves] {
+                    let cell = win.started(index);
+                    cell.paint.add::<false>(mm, lat, hp, cure);
+                    cell.paint.solvent += src_solv * mm;
+                    cell.cover += src_cover * mm;
                 }
                 ploughed += out_m * px_area;
             }
@@ -376,33 +333,20 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         win.hits = hits;
         win.weights = weights;
         // the ploughed paint lands, one add per destination pixel
-        let mut lat = Latent::default();
-        for c in win.hit_cells() {
-            let m = c.a[VOL];
-            if m <= 0.0 {
-                continue;
-            }
-            let j = c.j;
+        win.land(|c| {
+            let p = &mut c.paint;
+            let m = p.vol;
             let inv = 1.0 / m;
-            if !inv.is_finite() {
-                continue;
-            }
-            lat.parts.clone_from(&c.parts.parts);
-            lat.scale_parts(inv);
-            for k in 0..LAT {
-                lat[k] = c.a[LAT0 + k] * inv;
-            }
-            let mut hide: Prop = [0.0; 10];
-            for k in 0..hide.len() {
-                hide[k] = c.a[HIDE0 + k] * inv;
-            }
-            if c.a[SOLV] > 0.0 {
-                *sf.solv.add(j) += c.a[SOLV];
-            }
+            if m <= 0.0 || !inv.is_finite() { return; }
+            let j = c.j;
+            // Unlike pickup, the window rounds the reciprocal first.
+            p.lat.concentrate(inv);
+            for h in &mut p.hide { *h *= inv; }
+            if p.solvent > 0.0 { *sf.solv.add(j) += p.solvent; }
             let cj = &mut *sf.cover.add(j);
-            *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + c.a[COVER]).min(1.0) } else { 1.0 };
-            film.add(j, m, &Paint7::new(sf.lean, sf.drain, &lat, hide, c.a[CURE] * inv));
-        }
+            *cj = if fine { ((if *sf.vol.add(j) < 1e-6 { 0.0 } else { *cj }) + c.cover).min(1.0) } else { 1.0 };
+            film.add(j, m, &Paint7::new(sf.lean, sf.drain, &p.lat, p.hide, p.cure * inv));
+        });
         let had = br.vol + br.solvent;
         if phi > 0.0 || pass_film.is_some() {
             let gone = (laid_liq + dep_total * (1.0 - share.min(1.0))).min(liquid);
@@ -412,25 +356,10 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
             br.vol = (br.vol - budget.paint).max(0.0);
         }
         let laid = had - br.vol - br.solvent;
-        br.solvent += got_s;
-        let got_v = got[VOL];
-        if got_v > 0.0 {
-            let mut got_l: Latent = Latent::default();
-            got_l.parts = got_parts.parts;
-            got_l.scale_parts(1.0 / got_v);
-            for k in 0..LAT {
-                got_l[k] = got[LAT0 + k] / got_v;
-            }
-            let mut got_h: Prop = [0.0; 10];
-            for k in 0..got_h.len() {
-                got_h[k] = got[HIDE0 + k] / got_v;
-            }
-            br.cure = mix_cure(br.cure, br.vol, got[CURE] / got_v, got_v);
-            mix_into(&mut br.vol, &mut br.lat, &mut br.hide, got_v, &got_l, got_h);
-        }
+        got.reload::<false>(br);
         let pad = (off + 2.0) as usize;
         grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
-        Some(AcceptedTransfer { picked: got_v + got_s, laid, outside: ploughed })
+        Some(AcceptedTransfer { picked: got.vol + got.solvent, laid, outside: ploughed })
     }
 }
 

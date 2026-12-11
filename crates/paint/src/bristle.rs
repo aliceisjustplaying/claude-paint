@@ -2024,6 +2024,10 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
         // when loaded; a spent bristle drinks more
         let hunger = 0.35 + 0.65 * (1.0 - liquid / full).clamp(0.0, 1.0).powf(1.5);
         let (push_k, off) = input.plough::<PRIMER>(br, seg, fine, load.stiffen);
+        // Intersect the window and the scheduler's footprint once per
+        // contact. Targets are in global pixel coordinates.
+        let (lx, ly) = (ox.max(lim.0), oy.max(lim.1));
+        let (hx, hy) = ((ox + sf.w).min(w).min(lim.2), (oy + sf.h).min(h).min(lim.3));
         let spread = PRIMER || dep.is_none();
 
         let mut got = PaintSum::default();
@@ -2073,31 +2077,28 @@ pub(crate) unsafe fn exchange<const PRIMER: bool>(input: &SegmentInput<'_>, br: 
                     let side = if (px - a.0) * nx + (py - a.1) * ny >= 0.0 { 1.0 } else { -1.0 };
                     let tx = px + (nx * side * 0.75 + mx * 0.45) * off;
                     let ty = py + (ny * side * 0.75 + my * 0.45) * off;
-                    // where the paint goes: the pixel under the target,
-                    // or for a moving hair, shared
-                    // bilinearly by the four pixels around it (a hair
-                    // finer than a pixel would otherwise leave a ridge
-                    // of dots along its track where rounding lands it)
-                    let mut to = [(0.0f32, 0.0f32, 0.0f32); 4];
-                    let n_to = if spread {
+                    // Round the absolute target before splitting its
+                    // weight. A fixed deposit moves to just one pixel.
+                    let (bx, by, fx, fy) = if spread {
                         let (gx, gy) = (tx - 0.5, ty - 0.5);
-                        let (fx, fy) = (gx - gx.floor(), gy - gy.floor());
-                        let (bx, by) = (gx.floor() + 0.5, gy.floor() + 0.5);
-                        to = [(bx, by, (1.0 - fx) * (1.0 - fy)), (bx + 1.0, by, fx * (1.0 - fy)), (bx, by + 1.0, (1.0 - fx) * fy), (bx + 1.0, by + 1.0, fx * fy)];
-                        4
+                        (gx.floor(), gy.floor(), gx - gx.floor(), gy - gy.floor())
                     } else {
-                        to[0] = (tx, ty, 1.0);
-                        1
+                        (tx.floor(), ty.floor(), 0.0, 0.0)
                     };
-                    for &(tx, ty, share) in &to[..n_to] {
-                        if share <= 0.0 {
-                            continue;
-                        }
-                        // (paint pushed out of a crop window stays put)
-                        let inside = tx >= ox as f32 && ty >= oy as f32 && (tx as usize) < w.min(ox + sf.w) && (ty as usize) < h.min(oy + sf.h);
-                        debug_assert!(!inside || (tx >= lim.0 as f32 && ty >= lim.1 as f32 && (tx as usize) < lim.2 && (ty as usize) < lim.3), "plough target outside the stroke footprint {lim:?}");
-                        if inside && tx >= lim.0 as f32 && ty >= lim.1 as f32 && (tx as usize) < lim.2 && (ty as usize) < lim.3 {
-                            let (tx, ty) = (tx as usize, ty as usize);
+                    let (bx, by) = (bx as isize, by as isize);
+                    for (dy, wy) in [(0, 1.0 - fy), (1, fy)] {
+                        let ty = (by + dy) as usize;
+                        if wy <= 0.0 { continue; }
+                        let outside = ty < ly || ty >= hy;
+                        if !cfg!(debug_assertions) && outside { continue; }
+                        for (dx, wx) in [(0, 1.0 - fx), (1, fx)] {
+                            let tx = (bx + dx) as usize;
+                            let share = wx * wy;
+                            if share <= 0.0 { continue; }
+                            let inside = !outside && tx >= lx && tx < hx;
+                            debug_assert!(inside || tx < ox || ty < oy || tx >= ox + sf.w || ty >= oy + sf.h,
+                                "plough target outside the stroke footprint {lim:?}");
+                            if !inside { continue; }
                             let j = (ty - oy) * bw_buf + tx - ox;
                             if j == i { continue; }
                             if PRIMER {

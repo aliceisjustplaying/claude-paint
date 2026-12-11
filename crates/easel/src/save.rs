@@ -39,10 +39,21 @@ impl Fnv1a {
 
 impl Write for Fnv1a {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        for &b in bytes {
-            self.0 ^= b as u64;
-            self.0 = self.0.wrapping_mul(0x100000001b3);
+        const PRIME: u64 = 0x100000001b3;
+        // Empty pigment lanes and dry pixels produce long zero runs.
+        // XOR with zero is an identity, so eight steps reduce exactly
+        // to one multiply modulo 2^64, regardless of buffer alignment.
+        let (words, tail) = bytes.as_chunks::<8>();
+        let mut h = self.0;
+        for word in words {
+            if *word == [0; 8] {
+                h = h.wrapping_mul(PRIME.wrapping_pow(8));
+            } else {
+                for &b in word { h = (h ^ b as u64).wrapping_mul(PRIME); }
+            }
         }
+        for &b in tail { h = (h ^ b as u64).wrapping_mul(PRIME); }
+        self.0 = h;
         Ok(bytes.len())
     }
 

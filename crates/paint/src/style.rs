@@ -311,7 +311,9 @@ impl Style {
                 Apply::Brush => {
                     let before = g.paint.as_ref().filter(|p| engine >= crate::PIGMENT_MIXER && p.spectral_films).map(|_| (c.px.clone(), c.film.clone()));
                     c.engine = engine.min(3);
+                    c.priming = true;
                     brush_ground(&mut c, g, s);
+                    c.priming = false;
                     c.engine = if engine >= crate::PIGMENT_MIXER { engine } else { engine.min(3) };
                     if let Some((px, film)) = before {
                         let paint = g.paint.as_ref().unwrap();
@@ -331,6 +333,22 @@ impl Style {
 #[cfg(test)]
 mod ground_optics_tests {
     use super::*;
+
+    #[test]
+    fn rgb_primer_matches_general_exchange_in_full_and_cropped_frames() {
+        let ground = Ground { color: hex("#b36c48"), hiding: 0.75, paint: None, stiff: 0.35, um: 70.0, apply: Apply::Brush, absorbent: 0.0 };
+        for crop in [None, Some(crate::Crop { units: [300.0, 0.0, 630.0, 160.0], margin: 10.0 })] {
+            let render = |priming| {
+                let mut c = Canvas::new_window(96, 6.0, [0.3; 3], crop).with_engine(3).with_linen(Linen::fine(7));
+                c.priming = priming;
+                brush_ground(&mut c, &ground, 107);
+                let mut bytes = Vec::new();
+                c.write_state(&mut bytes, "").unwrap();
+                bytes
+            };
+            assert!(render(true) == render(false), "primer mismatch for {crop:?}");
+        }
+    }
 
     #[test]
     fn cached_grounds_track_retained_paint_stiffness_only_from_engine_9() {

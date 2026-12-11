@@ -213,6 +213,8 @@ pub struct Canvas {
     /// Total thickness of the ground layers primed so far, µm (what
     /// `Cracks::aged` fits its craquelure to).
     pub(crate) ground_um: f32,
+    /// Transient, only during Style's two raw RGB primer passes.
+    pub(crate) priming: bool,
     pub(crate) linen: Option<Linen>,
     /// A paper support, instead of linen.
     pub(crate) paper: Option<crate::paper::Paper>,
@@ -318,6 +320,7 @@ impl Canvas {
             absorb: vec![0.0; n],
             absorb_any: false,
             ground_um: 0.0,
+            priming: false,
             linen: None,
             paper: None,
             micro: Vec::new(),

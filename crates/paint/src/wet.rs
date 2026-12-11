@@ -235,7 +235,7 @@ pub const DRAINED_FLOOR: f32 = 0.6;
 pub const OIL_VOLUME: f32 = 0.54;
 
 #[inline]
-fn lerp_prop(p: &mut Prop, q: Prop, a: f32) {
+pub(crate) fn lerp_prop(p: &mut Prop, q: Prop, a: f32) {
     for k in 0..p.len() {
         p[k] += (q[k] - p[k]) * a;
     }

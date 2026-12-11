@@ -99,6 +99,10 @@ pub fn film_identity() -> u64 {
     u64::from_le_bytes(hash.finalize()[..8].try_into().unwrap())
 }
 
+/// Only the five primaries and three residuals are populated by encode.
+/// Raw RGB ground strokes start with an empty wet buffer and mix only these.
+pub(crate) const RGB_LANES: [usize; 8] = [0, 1, 2, 3, 4, PIGMENTS, PIGMENTS + 1, PIGMENTS + 2];
+
 pub fn encode(rgb: &Rgb) -> [f32; LATENT_SIZE] {
     let c = inverse(rgb.map(linear_to_srgb));
     let last = (1.0 - c.iter().sum::<f32>()).max(0.0);

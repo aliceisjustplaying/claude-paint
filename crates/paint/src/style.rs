@@ -163,106 +163,100 @@ impl Style {
     /// A primed canvas: this style's linen and physical width (`width_mm`),
     /// with the ground layers applied bottom first.
     pub fn prepare(&self, width_px: usize, aspect: f32, seed: u64) -> Canvas {
-        self.prepare_on(Canvas::new(width_px, aspect, self.raw), seed)
+        self.prepare_window(width_px, aspect, seed, Canvas::current_crop())
     }
 
     /// `prepare`, holding only the window `crop` (a crop render), whatever
     /// `set_crop` says.
     pub fn prepare_window(&self, width_px: usize, aspect: f32, seed: u64, crop: Option<crate::canvas::Crop>) -> Canvas {
-        self.prepare_on(Canvas::new_window(width_px, aspect, self.raw, crop), seed)
+        self.configured(self.prepare_on(Canvas::new_window(width_px, aspect, self.raw, crop), seed))
     }
 
     fn prepare_on(&self, c: Canvas, seed: u64) -> Canvas {
-        self.prepare_cached_on(c, seed, None)
+        let c = c.with_engine(self.palette.engine)
+            .with_adaptive_sweep(self.palette.adaptive_sweep)
+            .with_size_mm(self.width_mm)
+            .with_linen(Linen { seed, ..self.linen });
+        self.ground_on(c, seed)
     }
 
     pub fn prepare_cached(&self, width_px: usize, aspect: f32, seed: u64, directory: &std::path::Path, build: &str) -> Canvas {
-        self.prepare_cached_on(Canvas::new(width_px, aspect, self.raw), seed, Some((directory, build)))
-    }
-
-    fn prepare_cached_on(&self, c: Canvas, seed: u64, cache: Option<(&std::path::Path, &str)>) -> Canvas {
         use sha2::{Digest, Sha256};
-        let c = c
-            .with_engine(self.palette.engine)
-            .with_adaptive_sweep(self.palette.adaptive_sweep)
-            .with_size_mm(self.width_mm);
-        let cache = cache.filter(|_| self.ground.iter().any(|g| g.um > 0.0 && matches!(g.apply, Apply::Brush))).map(|(dir, build)| {
-            let mut key = Sha256::new();
-            key.update(b"prepared ground 1\0");
-            key.update(build.as_bytes());
-            key.update(self.palette.name.as_bytes());
-            for n in [c.f.w, c.f.h, c.f.x0, c.f.y0, c.f.full_w, c.f.full_h, c.keep.0, c.keep.1, c.keep.2, c.keep.3] {
-                key.update((n as u64).to_le_bytes());
-            }
-            key.update(seed.to_le_bytes());
-            key.update(c.engine.to_le_bytes());
-            key.update(c.engine.min(3).to_le_bytes());
-            if c.adaptive_sweep {
-                key.update(b"adaptive-sweep");
-            }
-            for f in [c.f.scale, c.mm_per_unit, self.raw[0], self.raw[1], self.raw[2], self.linen.warp_per_cm, self.linen.weft_per_cm, self.linen.crown_um, self.linen.slubs] {
+        if !self.ground.iter().any(|g| g.um > 0.0 && matches!(g.apply, Apply::Brush)) {
+            return self.prepare(width_px, aspect, seed);
+        }
+        // Read the crop once, so a miss creates the exact window we hashed.
+        let crop = Canvas::current_crop();
+        let (frame, keep) = Canvas::layout(width_px, aspect, crop);
+        let engine = self.palette.engine;
+        let mut key = Sha256::new();
+        key.update(b"prepared ground 1\0");
+        key.update(build.as_bytes());
+        key.update(self.palette.name.as_bytes());
+        for n in [frame.w, frame.h, frame.x0, frame.y0, frame.full_w, frame.full_h, keep.0, keep.1, keep.2, keep.3] {
+            key.update((n as u64).to_le_bytes());
+        }
+        key.update(seed.to_le_bytes());
+        key.update(engine.to_le_bytes());
+        key.update(engine.min(3).to_le_bytes());
+        if self.palette.adaptive_sweep && engine == 5 {
+            key.update(b"adaptive-sweep");
+        }
+        for f in [frame.scale, self.width_mm / crate::Frame::WIDTH_UNITS, self.raw[0], self.raw[1], self.raw[2], self.linen.warp_per_cm, self.linen.weft_per_cm, self.linen.crown_um, self.linen.slubs] {
+            key.update(f.to_bits().to_le_bytes());
+        }
+        key.update((self.ground.len() as u64).to_le_bytes());
+        for g in &self.ground {
+            for f in [g.color[0], g.color[1], g.color[2], g.hiding, g.um, g.stiff, g.absorbent] {
                 key.update(f.to_bits().to_le_bytes());
             }
-            key.update((self.ground.len() as u64).to_le_bytes());
-            for g in &self.ground {
-                for f in [g.color[0], g.color[1], g.color[2], g.hiding, g.um, g.stiff, g.absorbent] {
-                    key.update(f.to_bits().to_le_bytes());
-                }
-                if c.engine >= crate::PIGMENT_MIXER {
-                    key.update([g.paint.is_some() as u8]);
-                    if let Some(paint) = &g.paint {
-                        key.update([paint.spectral_films as u8]);
-                        key.update(paint.scatter.to_bits().to_le_bytes());
-                        key.update(paint.stiff.to_bits().to_le_bytes());
-                        for f in paint.latent().color {
-                            key.update(f.to_bits().to_le_bytes());
-                        }
-                    }
-                }
-                let (kind, texture) = match g.apply { Apply::Knife { texture } => (0u8, texture), Apply::Roller => (1, 0.0), Apply::Brush => (2, 0.0) };
-                key.update([kind]);
-                key.update(texture.to_bits().to_le_bytes());
-            }
-            let key = format!("{:x}", key.finalize());
-            (dir.join(build).join(format!("{key}.ckpt")), key)
-        });
-        if let Some((path, key)) = &cache {
-            if let Ok(bytes) = std::fs::read(path) {
-                if bytes.len() >= 32 && Sha256::digest(&bytes[32..]).as_slice() == &bytes[..32] {
-                    if let Ok((cached, header)) = Canvas::read_state(&mut &bytes[32..]) {
-                        if header == *key {
-                            // (written with the drain switch on to keep the
-                            // paint's packing, below; prepared, it is off)
-                            return self.configured(cached.with_drain(false));
-                        }
+            if engine >= crate::PIGMENT_MIXER {
+                key.update([g.paint.is_some() as u8]);
+                if let Some(paint) = &g.paint {
+                    key.update([paint.spectral_films as u8]);
+                    key.update(paint.scatter.to_bits().to_le_bytes());
+                    key.update(paint.stiff.to_bits().to_le_bytes());
+                    for f in paint.latent().color {
+                        key.update(f.to_bits().to_le_bytes());
                     }
                 }
             }
+            let (kind, texture) = match g.apply { Apply::Knife { texture } => (0u8, texture), Apply::Roller => (1, 0.0), Apply::Brush => (2, 0.0) };
+            key.update([kind]);
+            key.update(texture.to_bits().to_le_bytes());
         }
-        let mut c = self.ground_on(c.with_linen(Linen { seed, ..self.linen }), seed);
-        if let Some((path, key)) = cache {
-            // the cache keeps the paint's packing (`wet::Prop`'s last five),
-            // which only a draining canvas's checkpoint holds (version 14), so
-            // a ground read back is the ground just prepared, bit for bit (the
-            // caller sets the drain switch on either)
-            let mut bytes = Vec::new();
-            c.drain = c.engine >= 4;
-            let written = c.write_state(&mut bytes, &key).is_ok();
-            c.drain = false;
-            if written {
-                use std::io::Write;
-                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-                let saved = (|| -> std::io::Result<()> {
-                    std::fs::create_dir_all(path.parent().unwrap())?;
-                    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-                    file.write_all(&Sha256::digest(&bytes))?;
-                    file.write_all(&bytes)?;
-                    drop(file);
-                    std::fs::rename(&temp, &path)
-                })();
-                if saved.is_err() { let _ = std::fs::remove_file(temp); }
-            }
+        let key = format!("{:x}", key.finalize());
+        let path = directory.join(build).join(format!("{key}.ckpt"));
+        if let Ok(bytes) = std::fs::read(&path)
+            && bytes.len() >= 32 && Sha256::digest(&bytes[32..]).as_slice() == &bytes[..32]
+            && let Ok((cached, header)) = Canvas::read_state(&mut &bytes[32..])
+            && header == key
+        {
+            return self.configured(cached.with_drain(false));
+        }
+
+        let mut c = self.prepare_on(Canvas::new_window(width_px, aspect, self.raw, crop), seed);
+        // the cache keeps the paint's packing (`wet::Prop`'s last five),
+        // which only a draining canvas's checkpoint holds (version 14), so
+        // a ground read back is the ground just prepared, bit for bit (the
+        // caller sets the drain switch on either)
+        let mut bytes = Vec::new();
+        c.drain = c.engine >= 4;
+        let written = c.write_state(&mut bytes, &key).is_ok();
+        c.drain = false;
+        if written {
+            use std::io::Write;
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            let saved = (|| -> std::io::Result<()> {
+                std::fs::create_dir_all(path.parent().unwrap())?;
+                let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+                file.write_all(&Sha256::digest(&bytes))?;
+                file.write_all(&bytes)?;
+                drop(file);
+                std::fs::rename(&temp, &path)
+            })();
+            if saved.is_err() { let _ = std::fs::remove_file(temp); }
         }
         self.configured(c)
     }

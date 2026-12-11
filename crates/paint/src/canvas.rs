@@ -287,15 +287,16 @@ pub struct Canvas {
 impl Canvas {
     /// `aspect` = width / height. A crop render if `set_crop` asked for one.
     pub fn new(width_px: usize, aspect: f32, ground: Rgb) -> Self {
-        let crop = *CROP.lock().unwrap();
-        Self::new_window(width_px, aspect, ground, crop)
+        Self::new_window(width_px, aspect, ground, Self::current_crop())
     }
 
-    /// A canvas that holds only the window `crop` (see `Crop`), or all of it.
-    pub fn new_window(width_px: usize, aspect: f32, ground: Rgb, crop: Option<Crop>) -> Self {
+    pub(crate) fn current_crop() -> Option<Crop> { *CROP.lock().unwrap() }
+
+    /// Compute the window before allocating any pixel buffers.
+    pub(crate) fn layout(width_px: usize, aspect: f32, crop: Option<Crop>) -> (Frame, (usize, usize, usize, usize)) {
         let h = (width_px as f32 / aspect).round() as usize;
         let whole = Frame::new(width_px, h, width_px as f32 / Frame::WIDTH_UNITS);
-        let (f, keep) = match crop {
+        match crop {
             None => (whole, (0, 0, width_px, h)),
             Some(c) => {
                 let s = whole.scale;
@@ -307,7 +308,12 @@ impl Canvas {
                 let k = f.clip(want.rect()).expect("crop outside the canvas");
                 (f, k)
             }
-        };
+        }
+    }
+
+    /// A canvas that holds only the window `crop` (see `Crop`), or all of it.
+    pub fn new_window(width_px: usize, aspect: f32, ground: Rgb, crop: Option<Crop>) -> Self {
+        let (f, keep) = Self::layout(width_px, aspect, crop);
         let n = f.w * f.h;
         Canvas {
             f,

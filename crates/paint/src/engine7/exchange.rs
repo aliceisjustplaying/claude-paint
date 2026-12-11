@@ -232,6 +232,7 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         let film = Film::of(sf);
         let laying = Paint7::new(sf.lean, sf.drain, &br.lat, br.hide, br.cure);
         let mut got = PaintSum::default();
+        got.lat.parts = std::mem::take(&mut win.pickup_parts);
         let mut laid_liq = 0.0f32;
         let mut ploughed = 0.0f32;
         let hits = std::mem::take(&mut win.hits);
@@ -340,7 +341,8 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
             if m <= 0.0 || !inv.is_finite() { return; }
             let j = c.j;
             // Unlike pickup, the window rounds the reciprocal first.
-            p.lat.concentrate(inv);
+            p.lat.scale_parts(inv);
+            for c in &mut p.lat.color { *c *= inv; }
             for h in &mut p.hide { *h *= inv; }
             if p.solvent > 0.0 { *sf.solv.add(j) += p.solvent; }
             let cj = &mut *sf.cover.add(j);
@@ -357,6 +359,8 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         }
         let laid = had - br.vol - br.solvent;
         got.reload::<false>(br);
+        win.pickup_parts = got.lat.parts;
+        win.pickup_parts.clear();
         let pad = (off + 2.0) as usize;
         grow(bounds, x0.saturating_sub(pad).max(ox), y0.saturating_sub(pad).max(oy), (x1 + pad).min(ox + sf.w), (y1 + pad).min(oy + sf.h));
         Some(AcceptedTransfer { picked: got.vol + got.solvent, laid, outside: ploughed })

@@ -55,6 +55,7 @@ pub struct Window {
     /// The interior's plough cells, row-major, and the generation each was
     /// last started in.
     cells: Vec<Acc>,
+    pub(crate) pickup_parts: Vec<(usize, f32)>,
     stamp: Vec<u64>,
     /// Cells started this contact, in the order they were first hit.
     used: Vec<u32>,
@@ -88,10 +89,15 @@ impl Window {
             self.stamp[c] = self.generation;
             let cell = &mut self.cells[c];
             // Retain the sparse pigment allocation across contacts.
-            let mut parts = std::mem::take(&mut cell.paint.lat.parts);
-            parts.clear();
-            *cell = Acc { j, k: k(), ..Acc::default() };
-            cell.paint.lat.parts = parts;
+            cell.paint.lat.parts.clear();
+            cell.paint.lat.color.fill(0.0);
+            cell.paint.hide.fill(0.0);
+            cell.paint.vol = 0.0;
+            cell.paint.cure = 0.0;
+            cell.paint.solvent = 0.0;
+            cell.cover = 0.0;
+            cell.j = j;
+            cell.k = k();
             self.used.push(c as u32);
         }
         (c, self.cells[c].k)

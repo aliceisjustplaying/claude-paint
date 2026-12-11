@@ -532,8 +532,7 @@ impl Canvas {
         }
         // and the set ones
         if let Some((x0, y0, x1, y1)) = self.wet.clock.tacky {
-            let mut left = false;
-            self.wet.clock.px[y0 * w..y1 * w]
+            let left = self.wet.clock.px[y0 * w..y1 * w]
                 .par_chunks_mut(w)
                 .map(|row| {
                     let mut any = false;
@@ -545,9 +544,7 @@ impl Canvas {
                     }
                     any
                 })
-                .collect::<Vec<bool>>()
-                .into_iter()
-                .for_each(|a| left |= a);
+                .reduce(|| false, |a, b| a || b);
             if !left {
                 self.wet.clock.tacky = None;
             }
@@ -635,7 +632,7 @@ impl Canvas {
 
     /// The stage at pixel `i` of the buffer: open or setting where wet paint
     /// lies (by its cure), else tacky or dry (by the set film's).
-    fn stage_at_index(&self, i: usize) -> Stage {
+    pub fn stage_at_index(&self, i: usize) -> Stage {
         let p = self.wet.clock.px.get(i).copied().unwrap_or(Px::FRESH);
         if self.wet.vol[i] >= 1e-3 {
             if p.cure < 0.5 * GEL { Stage::Open } else { Stage::Setting }

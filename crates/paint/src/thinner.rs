@@ -222,7 +222,7 @@ const MAX_OUT: f32 = 0.5;
 impl Canvas {
     /// Maximum current flow mobility in the solvent work set.
     pub(crate) fn peak_mobility(&self, solvent: &[usize]) -> f32 {
-        solvent.par_iter().map(|&i| {
+        solvent.par_iter().with_min_len(4096).map(|&i| {
             let (h, s) = (self.wet.vol[i] * COAT_UM, self.wet.solv[i]);
             if s <= 0.0 || h + s <= 0.0 { return 0.0; }
             let fl = self.wet.clock.px.get(i).map_or(1.0, |p| crate::drying::fluid(p.cure));
@@ -310,7 +310,7 @@ impl Canvas {
         type Acc = (f32, usize, usize, usize, usize);
         let none: Acc = (0.0, usize::MAX, usize::MAX, 0, 0);
         let join = |a: Acc, b: Acc| (a.0.max(b.0), a.1.min(b.1), a.2.min(b.2), a.3.max(b.3), a.4.max(b.4));
-        let (m0, ax0, ay0, ax1, ay1) = solvent.par_iter().map(|&i| {
+        let (m0, ax0, ay0, ax1, ay1) = solvent.par_iter().with_min_len(4096).map(|&i| {
             let m = mob(wet, i);
             let (x, y) = (i % w, i / w);
             if m > 0.0 { (m, x, y, x + 1, y + 1) } else { none }
@@ -364,6 +364,7 @@ impl Canvas {
             // neighbors (left, right, up, down)
             (0..len)
                 .into_par_iter()
+                .with_min_len(1024)
                 .map(|k2| {
                     let i = index(k2);
                     let (x, y) = (i % w, i / w);
@@ -403,6 +404,7 @@ impl Canvas {
             }
             used += 1;
             left -= sub;
+            let more = left > 0.0 && used < MAX_SUBSTEPS;
             // pass 2: each pixel keeps what didn't leave and gathers what came
             // in, each part with the paint and solvent of where it came from
             let cure_of = |i: usize| if timed { wet.clock.px[i].cure } else { 0.0 };
@@ -412,6 +414,7 @@ impl Canvas {
             // and the drying thickness of the paint that came in)
             (0..len)
                 .into_par_iter()
+                .with_min_len(1024)
                 .map(|k2| {
                     let i = index(k2);
                     let (x, y) = (i % w, i / w);
@@ -478,22 +481,23 @@ impl Canvas {
                     // (the drying thickness a bare pixel takes, by amount)
                     let own = th_of(i);
                     let th_in = if qin <= 0.0 { own } else if own > 0.0 && v * keep > 0.0 { (own * v * keep + thin) / (v * keep + qin) } else { thin / qin };
-                    let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
-                    (pv, ps, lat, hide, cure, changed, mob_of(flowing, ps, cure), th_in, cap)
+                    let mobility = if more {
+                        let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
+                        mob_of(flowing, ps, cure)
+                    } else { 0.0 };
+                    (pv, ps, lat, hide, cure, changed, mobility, th_in, cap)
                 })
                 .collect_into_vec(&mut next);
-            // the largest mobility now: every pixel that has any is in the
-            // region (the next substep reaches one pixel further, where
-            // nothing has any yet)
-            m_max = next.par_iter().map(|c| c.6).reduce(|| 0.0, f32::max);
+            // Move the mixtures back, retaining scratch capacity. Only a
+            // further substep needs the active set and maximum mobility.
+            m_max = 0.0;
             active.clear();
-            active.extend(next.iter().enumerate().filter_map(|(k, c)| (c.6 > 0.0).then(|| index(k))));
-            // write back
-            let px_ok = timed;
-            for (k2, (pv, ps, lat, hide, cure, changed, _, th_in, cap)) in next.iter().cloned().enumerate() {
-                if !changed {
-                    continue;
+            for (k2, (pv, ps, lat, hide, cure, changed, mobility, th_in, cap)) in next.drain(..).enumerate() {
+                if mobility > 0.0 {
+                    active.push(index(k2));
+                    m_max = m_max.max(mobility);
                 }
+                if !changed { continue; }
                 let i = index(k2);
                 let (x, y) = (i % w, i / w);
                 moved = Some(match moved {
@@ -513,7 +517,7 @@ impl Canvas {
                 if was_bare && pv >= 1e-5 {
                     self.wet.cover[i] = 1.0;
                 }
-                if px_ok {
+                if timed {
                     let p = &mut self.wet.clock.px[i];
                     p.cure = cure;
                     // the flow isn't a brush working the film: the film keeps

@@ -200,17 +200,22 @@ fn get_f32(r: &mut impl Read) -> io::Result<f32> {
     Ok(f32::from_le_bytes(b))
 }
 
-/// Write a slice of f32 in chunks (fast, no per-value syscalls).
+/// The checkpoint writer batches writes across fields, including short
+/// per-layer and per-pixel records. No buffer allocation per record.
 fn put_all(w: &mut impl Write, v: impl Iterator<Item = f32>) -> io::Result<()> {
-    let mut buf = Vec::with_capacity(1 << 16);
     for x in v {
-        buf.extend_from_slice(&x.to_le_bytes());
-        if buf.len() >= 1 << 16 {
-            w.write_all(&buf)?;
-            buf.clear();
-        }
+        put_f32(w, x)?;
     }
-    w.write_all(&buf)
+    Ok(())
+}
+
+fn put_parts(w: &mut impl Write, parts: &[(usize, f32)]) -> io::Result<()> {
+    put_u64(w, parts.len() as u64)?;
+    for &(i, amount) in parts {
+        put_u64(w, i as u64)?;
+        put_f32(w, amount)?;
+    }
+    Ok(())
 }
 
 /// `n` floats, read through a small buffer: the only allocation is the result
@@ -453,6 +458,8 @@ impl Canvas {
     /// Write the complete canvas state (dries nothing: wet paint stays wet)
     /// after `header`.
     pub fn write_state(&self, w: &mut impl Write, header: &str) -> io::Result<()> {
+        let mut buffer = io::BufWriter::with_capacity(1 << 16, w);
+        let w = &mut buffer;
         let layers = self.wet.lat.iter().any(|p| !p.layers.is_empty());
         let pigments = layers || self.wet.lat.iter().any(|p| !p.parts.is_empty());
         let backing = self.spectral_films() && !self.backing.is_empty();
@@ -527,7 +534,12 @@ impl Canvas {
         put_all(w, self.film.iter().copied())?;
         put_all(w, wt.vol.iter().copied())?;
         let width = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
-        put_all(w, wt.lat.iter().flat_map(|l| l.color[..width].iter().copied()))?;
+        // Move whole pigment vectors into the stream, with no padding
+        // or unused lanes from the extended mixer in older engines.
+        for pixel in &wt.lat {
+            let bytes = pixel.color.map(f32::to_le_bytes);
+            w.write_all(bytes[..width].as_flattened())?;
+        }
         if version >= 11 {
             // (engine 4's five properties: the pigment's packing, `Prop`'s
             // last five, is the drain section's, version 14; without it, it
@@ -614,11 +626,7 @@ impl Canvas {
         }
         if pigments {
             for pixel in &self.wet.lat {
-                put_u64(w, pixel.parts.len() as u64)?;
-                for &(i, amount) in &pixel.parts {
-                    put_u64(w, i as u64)?;
-                    put_f32(w, amount)?;
-                }
+                put_parts(w, &pixel.parts)?;
             }
         }
         if backing {
@@ -631,11 +639,7 @@ impl Canvas {
                     put_f32(w, layer.share)?;
                     put_all(w, layer.lat.color.into_iter())?;
                     put_all(w, layer.hide.into_iter())?;
-                    put_u64(w, layer.lat.parts.len() as u64)?;
-                    for &(i, amount) in &layer.lat.parts {
-                        put_u64(w, i as u64)?;
-                        put_f32(w, amount)?;
-                    }
+                    put_parts(w, &layer.lat.parts)?;
                 }
             }
         }
@@ -652,7 +656,7 @@ impl Canvas {
                 put_all(w, self.skin.column(i).flat_map(|p| [p.h, p.s, p.x, p.n, p.w, p.born, p.v0, p.stiff, p.binder, p.slope]))?;
             }
         }
-        Ok(())
+        buffer.into_inner().map(|_| ()).map_err(|e| e.into_error())
     }
 
     /// Read a canvas written by `write_state`; returns it and the header.

@@ -61,11 +61,10 @@ impl Mask {
         if r == 0 {
             return self;
         }
+        let mut tmp = Vec::new();
         for _ in 0..3 {
-            box_rows(&mut self.data, self.f.w, r);
-            let mut t = transpose(&self.data, self.f.w, self.f.h);
-            box_rows(&mut t, self.f.h, r);
-            self.data = transpose(&t, self.f.h, self.f.w);
+            crate::surface::box_blur_into(&self.data, self.f.w, self.f.h, r, &mut tmp);
+            std::mem::swap(&mut self.data, &mut tmp);
         }
         self
     }
@@ -388,31 +387,4 @@ fn edt1(f: &[f64], d: &mut [f64], arg: &mut [u32]) {
         d[q] = (q as f64 - p as f64).powi(2) + f[p];
         arg[q] = p as u32;
     }
-}
-
-fn box_rows(data: &mut [f32], w: usize, r: usize) {
-    data.par_chunks_mut(w).for_each(|row| {
-        let src = row.to_vec();
-        let mut acc = 0.0f32;
-        let n = (2 * r + 1) as f32;
-        // clamp-to-edge
-        let get = |i: isize| src[i.clamp(0, w as isize - 1) as usize];
-        for i in -(r as isize)..=(r as isize) {
-            acc += get(i);
-        }
-        for x in 0..w {
-            row[x] = acc / n;
-            acc += get(x as isize + r as isize + 1) - get(x as isize - r as isize);
-        }
-    });
-}
-
-fn transpose(src: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut dst = vec![0.0; w * h];
-    dst.par_chunks_mut(h).enumerate().for_each(|(x, col)| {
-        for y in 0..h {
-            col[y] = src[y * w + x];
-        }
-    });
-    dst
 }

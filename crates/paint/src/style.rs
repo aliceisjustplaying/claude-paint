@@ -185,8 +185,7 @@ impl Style {
         let c = c
             .with_engine(self.palette.engine)
             .with_adaptive_sweep(self.palette.adaptive_sweep)
-            .with_size_mm(self.width_mm)
-            .with_linen(Linen { seed, ..self.linen });
+            .with_size_mm(self.width_mm);
         let cache = cache.filter(|_| self.ground.iter().any(|g| g.um > 0.0 && matches!(g.apply, Apply::Brush))).map(|(dir, build)| {
             let mut key = Sha256::new();
             key.update(b"prepared ground 1\0");
@@ -234,13 +233,13 @@ impl Style {
                         if header == *key {
                             // (written with the drain switch on to keep the
                             // paint's packing, below; prepared, it is off)
-                            return cached.with_drain(false).with_quarter_tiles(self.palette.quarter_tiles).with_glaze_film(self.palette.glaze_film).with_liquid_film_levels(self.palette.liquid_film_levels).with_sealed_drawing_guide(self.palette.sealed_drawing_guide).with_drawing_optics(self.palette.drawing_optics).with_rag_lift(self.palette.rag_lift).with_knife_skim(self.palette.knife_skim).with_blend_feather(self.palette.blend_feather).with_brush_skim(self.palette.brush_skim).with_material(self.palette.material);
+                            return self.configured(cached.with_drain(false));
                         }
                     }
                 }
             }
         }
-        let mut c = self.ground_on(c, seed);
+        let mut c = self.ground_on(c.with_linen(Linen { seed, ..self.linen }), seed);
         if let Some((path, key)) = cache {
             // the cache keeps the paint's packing (`wet::Prop`'s last five),
             // which only a draining canvas's checkpoint holds (version 14), so
@@ -265,7 +264,21 @@ impl Style {
                 if saved.is_err() { let _ = std::fs::remove_file(temp); }
             }
         }
-        c.with_quarter_tiles(self.palette.quarter_tiles).with_glaze_film(self.palette.glaze_film).with_liquid_film_levels(self.palette.liquid_film_levels).with_sealed_drawing_guide(self.palette.sealed_drawing_guide).with_drawing_optics(self.palette.drawing_optics).with_rag_lift(self.palette.rag_lift).with_knife_skim(self.palette.knife_skim).with_blend_feather(self.palette.blend_feather).with_brush_skim(self.palette.brush_skim).with_material(self.palette.material)
+        self.configured(c)
+    }
+
+    fn configured(&self, c: Canvas) -> Canvas {
+        c
+            .with_quarter_tiles(self.palette.quarter_tiles)
+            .with_glaze_film(self.palette.glaze_film)
+            .with_liquid_film_levels(self.palette.liquid_film_levels)
+            .with_sealed_drawing_guide(self.palette.sealed_drawing_guide)
+            .with_drawing_optics(self.palette.drawing_optics)
+            .with_rag_lift(self.palette.rag_lift)
+            .with_knife_skim(self.palette.knife_skim)
+            .with_blend_feather(self.palette.blend_feather)
+            .with_brush_skim(self.palette.brush_skim)
+            .with_material(self.palette.material)
     }
 
     /// A sheet of paper of this style's width, with its ground layers (if
@@ -273,7 +286,7 @@ impl Style {
     /// whose key describes a linen support: a sheet is laid afresh.
     pub fn prepare_paper(&self, width_px: usize, aspect: f32, seed: u64, paper: crate::paper::Paper) -> Canvas {
         let c = Canvas::new(width_px, aspect, self.raw).with_engine(self.palette.engine).with_adaptive_sweep(self.palette.adaptive_sweep).with_size_mm(self.width_mm).with_paper(paper);
-        self.ground_on(c, seed).with_quarter_tiles(self.palette.quarter_tiles).with_glaze_film(self.palette.glaze_film).with_liquid_film_levels(self.palette.liquid_film_levels).with_sealed_drawing_guide(self.palette.sealed_drawing_guide).with_drawing_optics(self.palette.drawing_optics).with_rag_lift(self.palette.rag_lift).with_knife_skim(self.palette.knife_skim).with_blend_feather(self.palette.blend_feather).with_brush_skim(self.palette.brush_skim).with_material(self.palette.material)
+        self.configured(self.ground_on(c, seed))
     }
 
     /// This style's ground layers laid on `c`, bottom first.
@@ -410,7 +423,7 @@ mod ground_optics_tests {
 /// skim rather than plough, level the spreading's stroke edges and leave
 /// only fine, broken bristle striations.
 fn brush_ground(c: &mut Canvas, g: &Ground, s: u64) {
-    let all = Mask::from_fn(c.frame(), |_, _| 1.0);
+    let all = Mask::full(c.frame());
     let hog = Tool { lay: 1.2, ragged: 0.2, ..Tool::hog_flat(40.0) };
     let col = g.color;
     // the stroke direction drifts over the canvas, patch by patch (~90

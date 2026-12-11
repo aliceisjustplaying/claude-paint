@@ -198,7 +198,7 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
     let n = (2 * r + 1) as f32;
     let BlurScratch { mut tmp, mut columns } = BLUR_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
     tmp.resize(w * h, 0.0);
-    tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+    tmp.par_chunks_mut(w).with_min_len((4096 / w).max(1)).enumerate().for_each(|(y, row)| {
         let s = &src[y * w..(y + 1) * w];
         let mut acc = 0.0f32;
         for k in 0..=2 * r {
@@ -234,7 +234,7 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
             }
         }
     });
-    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+    out.par_chunks_mut(w).with_min_len((4096 / w).max(1)).enumerate().for_each(|(y, row)| {
         for (bi, block) in columns.iter().enumerate() {
             let x0 = bi * 64;
             let nc = block.len() / h;

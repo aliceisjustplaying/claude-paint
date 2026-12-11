@@ -41,8 +41,6 @@
 
 use paint::Frame;
 use paint::mask::Mask;
-use paint::noise::Fbm;
-use rayon::prelude::*;
 use paint::rng::Rng;
 use paint::shape::Shape;
 use std::f32::consts::PI;
@@ -1368,70 +1366,19 @@ impl Foliage {
         self.clumps.iter().map(|c| c.r).sum::<f32>() / self.clumps.len() as f32
     }
 
-    /// Coverage (0..1) of clump `k` at (x, y) before its fill: 1 inside its
-    /// lobed outline, soft over the last quarter of its radius; and the
-    /// point in the clump's own frame (u, v in radii).
-    fn cover(&self, k: usize, x: f32, y: f32) -> (f32, f32, f32) {
-        let c = &self.clumps[k];
-        let (dx, dy) = (x - c.at.0, y - c.at.1);
-        let (ct, st) = (c.tilt.cos(), c.tilt.sin());
-        let u = (dx * ct + dy * st) / c.r;
-        let v = (-dx * st + dy * ct) / (c.r * c.squash);
-        let d = (u * u + v * v).sqrt();
-        let th = v.atan2(u);
-        let h = paint::rng::hash2(k as i64, 17, self.seed);
-        let h2 = paint::rng::hash2(k as i64, 29, self.seed);
-        let lobe = 1.0 + self.ragged * 0.32 * (0.6 * (3.0 * th + h * std::f32::consts::TAU).sin() + 0.4 * (5.0 * th + h2 * std::f32::consts::TAU).sin());
-        (1.0 - paint::smoothstep(lobe * 0.5, lobe * 1.1, d), dx / c.r, dy / (c.r * c.squash))
-    }
-
-    /// Pixel ranges (buffer coordinates) a clump can touch in frame `f`.
-    fn px_box(&self, f: &Frame, k: usize) -> Option<(usize, usize, usize, usize)> {
-        let c = &self.clumps[k];
-        let rr = c.r * c.squash.max(1.0) * (1.0 + self.ragged * 0.35);
-        let x0 = ((c.at.0 - rr) * f.scale).floor() as isize - f.x0 as isize;
-        let x1 = ((c.at.0 + rr) * f.scale).ceil() as isize - f.x0 as isize;
-        let y0 = ((c.at.1 - rr) * f.scale).floor() as isize - f.y0 as isize;
-        let y1 = ((c.at.1 + rr) * f.scale).ceil() as isize - f.y0 as isize;
-        let (x0, y0) = (x0.max(0), y0.max(0));
-        let (x1, y1) = (x1.min(f.w as isize - 1), y1.min(f.h as isize - 1));
-        (x1 >= x0 && y1 >= y0).then_some((x0 as usize, y0 as usize, x1 as usize, y1 as usize))
+    fn raster(&self, f: Frame, order: impl Iterator<Item = usize>, sun: Option<[f32; 3]>) -> Mask {
+        let canopy = super::Canopy { frame: f, seed: self.seed, ragged: self.ragged, grain: self.grain() };
+        canopy.raster::<false>(order.map(|k| {
+            let c = &self.clumps[k];
+            super::LeafClump { index: k, at: c.at, r: c.r, squash: c.squash, tilt: c.tilt, fill: c.fill, lit: c.lit }
+        }), sun)
     }
 
     /// Where the leaves are: 1 on leaves, 0 on sky, with the holes of an
     /// airy clump and the gaps between clumps (a leaf-sized noise breaks
     /// the edge of every partly covered place into leaves and sky).
     pub fn mask(&self, f: Frame) -> Mask {
-        let mut cov = vec![0.0f32; f.w * f.h];
-        for k in 0..self.clumps.len() {
-            let Some((x0, y0, x1, y1)) = self.px_box(&f, k) else { continue };
-            let fill = self.clumps[k].fill;
-            for py in y0..=y1 {
-                let y = (py + f.y0) as f32 / f.scale + 0.5 / f.scale;
-                for px in x0..=x1 {
-                    let x = (px + f.x0) as f32 / f.scale + 0.5 / f.scale;
-                    let (c, _, _) = self.cover(k, x, y);
-                    if c > 0.0 {
-                        let i = py * f.w + px;
-                        cov[i] = 1.0 - (1.0 - cov[i]) * (1.0 - c * fill);
-                    }
-                }
-            }
-        }
-        let leaf = Fbm::new(self.seed as u32 ^ 0x1eaf, 3, (self.grain() * 0.45).max(0.5));
-        let inv = 1.0 / f.scale;
-        let data = cov
-            .par_iter()
-            .enumerate()
-            .map(|(i, &c)| {
-                if c <= 0.0 {
-                    return 0.0;
-                }
-                let (x, y) = (((i % f.w) + f.x0) as f32 * inv, ((i / f.w) + f.y0) as f32 * inv);
-                paint::smoothstep(0.4, 0.6, c + 0.35 * leaf.get(x, y))
-            })
-            .collect();
-        Mask { f, data }
+        self.raster(f, 0..self.clumps.len(), None)
     }
 
     /// Light on the leaves (0..1; 0 off them): each clump's `lit`, the front
@@ -1440,43 +1387,9 @@ impl Foliage {
     /// behind by its `fill`, as in `mask`: an airy clump in front lets the
     /// light of the leaves behind show through its holes.
     pub fn lit(&self, f: Frame) -> Mask {
-        let mut val = vec![0.0f32; f.w * f.h];
-        // how much of each pixel the clumps so far cover (front over back)
-        let mut cov = vec![0.0f32; f.w * f.h];
-        let s = self.sun;
         let mut order: Vec<usize> = (0..self.clumps.len()).collect();
         order.sort_by(|&a, &b| self.clumps[a].z.total_cmp(&self.clumps[b].z));
-        for k in order {
-            let Some((x0, y0, x1, y1)) = self.px_box(&f, k) else { continue };
-            let (lit, fill) = (self.clumps[k].lit, self.clumps[k].fill);
-            if fill <= 0.0 {
-                continue;
-            }
-            for py in y0..=y1 {
-                let y = (py + f.y0) as f32 / f.scale + 0.5 / f.scale;
-                for px in x0..=x1 {
-                    let x = (px + f.x0) as f32 / f.scale + 0.5 / f.scale;
-                    let (c, u, v) = self.cover(k, x, y);
-                    // the clump's edge is crisp (as the leaves' is); its
-                    // body covers what is behind by its fill
-                    let a = fill * paint::smoothstep(0.4, 0.6, c);
-                    if a > 0.0 {
-                        let w = (1.0 - u * u - v * v).max(0.0).sqrt();
-                        let local = (u * s.0 + v * s.1 + w * s.2).clamp(-1.0, 1.0);
-                        let i = py * f.w + px;
-                        val[i] = val[i] * (1.0 - a) + a * (lit * (0.82 + 0.25 * local)).clamp(0.0, 1.0);
-                        cov[i] = cov[i] * (1.0 - a) + a;
-                    }
-                }
-            }
-        }
-        // the light of the leaves seen, whatever share of the pixel they cover
-        for (v, c) in val.iter_mut().zip(&cov) {
-            if *c > 0.0 {
-                *v /= *c;
-            }
-        }
-        Mask { f, data: val }.mul(&self.mask(f))
+        self.raster(f, order.into_iter(), Some(self.sun.into())).mul(&self.mask(f))
     }
 
     /// The crown's outline with its holes closed (the leaves' mask grown and

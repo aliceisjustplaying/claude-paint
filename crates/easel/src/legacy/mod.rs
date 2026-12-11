@@ -56,6 +56,101 @@ pub mod rock;
 
 use atmos::{Cloud, CloudField, CloudPoint, Clouds, Haze, RangeLayer, Ranges, Silhouette, Sky, SkyField};
 use growth::{Habit, Skeleton, Sward};
+
+/// Both historical tree models paint lobed ellipses. Broadleaf stores
+/// clumps in depth order, so one walk gives both the mask and the light.
+/// Growth uses different orders for those two composites.
+struct Canopy {
+    frame: paint::Frame,
+    seed: u64,
+    ragged: f32,
+    grain: f32,
+}
+
+struct LeafClump {
+    index: usize,
+    at: (f32, f32),
+    r: f32,
+    squash: f32,
+    tilt: f32,
+    fill: f32,
+    lit: f32,
+}
+
+impl Canopy {
+    fn raster<const BROAD: bool>(
+        &self,
+        clumps: impl Iterator<Item = LeafClump>,
+        sun: Option<[f32; 3]>,
+    ) -> Mask {
+        use rayon::prelude::*;
+        use std::f32::consts::TAU;
+        let f = self.frame;
+        let blank = || vec![0.0f32; f.w * f.h];
+        let mut leaves = (BROAD || sun.is_none()).then(blank);
+        let mut lighting = sun.map(|s| (s, blank(), blank()));
+        let (edge, lo, hi, ambient, direct) = if BROAD {
+            (0.35, 0.55, 1.05, 0.8, 0.3)
+        } else {
+            (0.32, 0.5, 1.1, 0.82, 0.25)
+        };
+        for LeafClump { index: k, at: (cx, cy), r, squash, tilt, fill, lit } in clumps {
+            let rr = r * squash.max(1.0) * if BROAD { 1.4 } else { 1.0 + self.ragged * 0.35 };
+            let span = |center: f32, offset: usize, len: usize| {
+                let start = ((center - rr) * f.scale).floor() as isize - offset as isize;
+                let end = ((center + rr) * f.scale).ceil() as isize - offset as isize;
+                start.max(0)..=end.min(len as isize - 1)
+            };
+            let xs = span(cx, f.x0, f.w);
+            let (ct, st) = (tilt.cos(), tilt.sin());
+            let phase = |salt| paint::rng::hash2(k as i64, salt, self.seed) * TAU;
+            let (a, b) = (phase(17), phase(29));
+            for py in span(cy, f.y0, f.h) {
+                let dy = (py as usize + f.y0) as f32 / f.scale + 0.5 / f.scale - cy;
+                for px in xs.clone() {
+                    let dx = (px as usize + f.x0) as f32 / f.scale + 0.5 / f.scale - cx;
+                    let i = py as usize * f.w + px as usize;
+                    let u = (dx * ct + dy * st) / r;
+                    let v = (-dx * st + dy * ct) / (r * squash);
+                    let d = (u * u + v * v).sqrt();
+                    let th = v.atan2(u);
+                    let lobe = 1.0 + self.ragged * edge * (0.6 * (3.0 * th + a).sin() + 0.4 * (5.0 * th + b).sin());
+                    let c = 1.0 - paint::smoothstep(lobe * lo, lobe * hi, d);
+                    if let Some(mask) = &mut leaves && c > 0.0 {
+                        mask[i] = 1.0 - (1.0 - mask[i]) * (1.0 - c * fill);
+                    }
+                    if let Some((sun, val, cov)) = &mut lighting {
+                        let alpha = fill * paint::smoothstep(0.4, 0.6, c);
+                        if alpha > 0.0 {
+                            let (u, v) = if BROAD { (u, v) } else { (dx / r, dy / (r * squash)) };
+                            let w = (1.0 - u * u - v * v).max(0.0).sqrt();
+                            let local = (u * sun[0] + v * sun[1] + w * sun[2]).clamp(-1.0, 1.0);
+                            val[i] = val[i] * (1.0 - alpha) + alpha * (lit * (ambient + direct * local)).clamp(0.0, 1.0);
+                            cov[i] = cov[i] * (1.0 - alpha) + alpha;
+                        }
+                    }
+                }
+            }
+        }
+        let mask = leaves.map(|mut data| {
+            let (size, lo, hi) = if BROAD { (0.4, 0.42, 0.58) } else { (0.45, 0.4, 0.6) };
+            let leaf = paint::noise::Fbm::new(self.seed as u32 ^ 0x1eaf, 3, (self.grain * size).max(0.5));
+            let inv = 1.0 / f.scale;
+            data.par_iter_mut().enumerate().for_each(|(i, c)| {
+                let x = (i % f.w + f.x0) as f32 * inv;
+                let y = (i / f.w + f.y0) as f32 * inv;
+                *c = if *c <= 0.0 { 0.0 } else { paint::smoothstep(lo, hi, *c + 0.35 * leaf.get(x, y)) };
+            });
+            Mask { f, data }
+        });
+        let Some((_, mut data, cov)) = lighting else { return mask.unwrap() };
+        for (v, c) in data.iter_mut().zip(cov) {
+            if c > 0.0 { *v /= c; }
+        }
+        let light = Mask { f, data };
+        match mask { Some(m) => light.mul(&m), None => light }
+    }
+}
 use crate::draw_outline::{outline_path, pts_table};
 
 /// The styles' names: a canvas with one of them is a legacy canvas.

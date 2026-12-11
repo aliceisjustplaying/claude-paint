@@ -132,18 +132,26 @@ fn verb_inner<R>(st: &S, kind: Verb, f: impl FnOnce(&mut Studio) -> mlua::Result
 /// `set_hand_time`); this puts the rest. (The chunk's end calls it; verbs
 /// go through `verb`.)
 pub(crate) fn flush(st: &S, force: bool) {
-    let _ = crate::replay_checkpoint::effect(st, if force { "flush" } else { "grain" }, || { flush_inner(st, force); Ok(()) });
+    let _ = crate::replay_checkpoint::effect(st, if force { "flush" } else { "grain" }, || flush_inner(st, force));
 }
 
-fn flush_inner(st: &S, force: bool) {
-    let mut g = st.borrow_mut();
-    let s = &mut *g;
-    let Some(c) = s.canvas.as_mut() else { return };
+fn flush_inner(st: &S, force: bool) -> mlua::Result<()> {
+    let mut s = st.borrow_mut();
+    let Some(c) = s.canvas.as_ref() else { return Ok(()) };
     if !force && c.hand_owed_secs() / 60.0 < GRAIN_MIN {
-        return;
+        return Ok(());
     }
-    c.clock_hand_min();
-    s.clock = c.clock() - s.clock0;
+    // A query or a Lua-only chunk owes no hand time. Reading its clock
+    // must not force a rollback copy of the painting.
+    let clock = if c.tally().secs.to_bits() == c.tally().clocked.to_bits() {
+        c.clock()
+    } else {
+        let c = s.canvas.edit()?;
+        c.clock_hand_min();
+        c.clock()
+    };
+    s.clock = clock - s.clock0;
+    Ok(())
 }
 
 /// Hand time on: the paint ages while the hand works. The engine's opt-in
@@ -156,22 +164,24 @@ pub fn start(c: &mut paint::Canvas) {
 
 /// A held brush went to the palette for a pile of this color: a reload if
 /// the pile is on the palette, else it is knifed again.
-pub fn trip(st: &S, color: paint::Rgb) {
+pub fn trip(st: &S, color: paint::Rgb) -> mlua::Result<()> {
     let mut g = st.borrow_mut();
     let s = &mut *g;
-    if let Some(c) = s.canvas.as_mut() {
+    if let Some(c) = s.canvas.try_mut()? {
         s.hand.piles.trip(c.tally_mut(), color);
     }
+    Ok(())
 }
 
 /// A pile knifed on the palette: the mixing time, and the pile there for
 /// later dips.
-pub fn knife(st: &S, color: paint::Rgb) {
+pub fn knife(st: &S, color: paint::Rgb) -> mlua::Result<()> {
     let mut g = st.borrow_mut();
     let s = &mut *g;
-    if let Some(c) = s.canvas.as_mut() {
+    if let Some(c) = s.canvas.try_mut()? {
         s.hand.piles.knife(c.tally_mut(), color);
     }
+    Ok(())
 }
 
 /// The time of day, as a painter at the easel would know it: the day of

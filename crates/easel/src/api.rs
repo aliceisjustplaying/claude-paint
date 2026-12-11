@@ -18,7 +18,7 @@
 
 use mlua::{Function, Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataMethods, Value, Variadic};
 use paint::palette::Mixture;
-use paint::{Apply, Canvas, Fbm, Frame, Gesture, Ground, Handling, Held, Linen, Mask, Order, Orient, Palette, Rgb, Rng, Shape, Stipple, Style, Tool, Touch};
+use paint::{Apply, Fbm, Frame, Gesture, Ground, Handling, Held, Linen, Mask, Order, Orient, Palette, Rgb, Rng, Shape, Stipple, Style, Tool, Touch};
 use crate::time::{self, Verb};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -40,7 +40,7 @@ pub struct Studio {
     pub width: usize,
     /// The paper-and-pastel switch (session.rs `PAPER_MARK`): `canvas{paper=}`.
     pub paper: bool,
-    pub canvas: Option<Canvas>,
+    pub canvas: crate::session::LiveCanvas,
     pub recording_ground: u64,
     pub style: Option<Rc<Style>>,
     /// Arguments `canvas{}` was called with (for status).
@@ -86,7 +86,7 @@ impl Studio {
             #[cfg(test)]
             pass_feedback_disabled: false,
             drying_feedback: Default::default(),
-            width, paper: false, canvas: None, recording_ground: 0, style: None, setup: None, canvas_src: None, seed: 1, chunk: 0, calls: 0, mark_effects: 0, clock: 0.0, clock0: 0.0, rng: Rng::new(1), brushes: Vec::new(), knives: Vec::new(), rags: Vec::new(), out: String::new(), field_secs: 0.0, view: None, hand: crate::time::Hand::default(), board: crate::board::Board { refuses_full: tubes.full_palette_refuses, ..Default::default() }, tubes: Rc::new(tubes), live: false
+            width, paper: false, canvas: Default::default(), recording_ground: 0, style: None, setup: None, canvas_src: None, seed: 1, chunk: 0, calls: 0, mark_effects: 0, clock: 0.0, clock0: 0.0, rng: Rng::new(1), brushes: Vec::new(), knives: Vec::new(), rags: Vec::new(), out: String::new(), field_secs: 0.0, view: None, hand: crate::time::Hand::default(), board: crate::board::Board { refuses_full: tubes.full_palette_refuses, ..Default::default() }, tubes: Rc::new(tubes), live: false
         }
     }
     /// Start chunk `n`: its randomness depends only on the seed and `n`.
@@ -435,13 +435,13 @@ impl UserData for KnifeU {
             let carry = 0.5 * k.k.borrow().fullness().min(1.0);
             let (paint, color) = brushload(&k.st, &p, &Value::Nil, "load", carry, &k.k.borrow().carried_parts())?;
             k.k.borrow_mut().load(paint, amount);
-            time::trip(&k.st, color);
+            time::trip(&k.st, color)?;
             Ok(())
         });
         m.add_method("wipe", |_, k, ()| {
             k.k.borrow_mut().wipe();
             // (a wipe on the rag takes the hand's time, as a brush's)
-            if let Some(c) = k.st.borrow_mut().canvas.as_mut() {
+            if let Some(c) = k.st.borrow_mut().canvas.try_mut()? {
                 c.tally_mut().wipe();
             }
             Ok(())
@@ -481,7 +481,7 @@ impl UserData for KnifeU {
                 let scale = k.st.borrow().width as f32 / 1000.0;
                 if let Err(e) = paint::Knife::check_path(&pts, scale) { return err(format!("k:{name}: {e}")); }
                 time::verb(&k.st, Verb::Marks, |s| {
-                    let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                    let c = s.canvas.edit()?;
                     c.knife(&mut k.k.borrow_mut(), &pts, pressure, angle, lay, lift);
                     if !lay && paper {
                         // the blade on pastel on paper: it sinks into the
@@ -523,13 +523,13 @@ impl UserData for Brush {
                 let (paint, color) = brushload(&b.st, &p, &Value::Nil, "load", carry, &b.held.borrow().carried_parts())?;
                 part.seed = b.st.borrow_mut().rng.next_u64();
                 b.held.borrow_mut().load_part(paint, amount, &part);
-                time::trip(&b.st, color);
+                time::trip(&b.st, color)?;
                 return Ok(());
             }
             let carry = b.held.borrow().fullness().min(1.0);
             let (paint, color) = brushload(&b.st, &p, &extra, "load", carry, &b.held.borrow().carried_parts())?;
             b.held.borrow_mut().load(paint, amount);
-            time::trip(&b.st, color);
+            time::trip(&b.st, color)?;
             Ok(())
         });
         // b:reload(pile, amount?): wipe most of the old paint off, then load
@@ -542,12 +542,12 @@ impl UserData for Brush {
             let carry = 0.15 * b.held.borrow().fullness().min(1.0);
             let (paint, color) = brushload(&b.st, &p, &extra, "reload", carry, &b.held.borrow().carried_parts())?;
             b.held.borrow_mut().reload(paint, amount);
-            time::trip(&b.st, color);
+            time::trip(&b.st, color)?;
             Ok(())
         });
         m.add_method("wipe", |_, b, frac: Option<f32>| {
             b.held.borrow_mut().wipe(frac.unwrap_or(0.85));
-            if let Some(c) = b.st.borrow_mut().canvas.as_mut() {
+            if let Some(c) = b.st.borrow_mut().canvas.try_mut()? {
                 c.tally_mut().wipe();
             }
             Ok(())
@@ -584,7 +584,7 @@ impl UserData for Brush {
                 clip = mask_opt(&b.st, o.get("clip")?)?;
             }
             time::verb(&b.st, Verb::Marks, |s| {
-                s.canvas.as_mut().ok_or_else(no_canvas)?.drag(&mut b.held.borrow_mut(), &g, clip.as_deref());
+                s.canvas.edit()?.drag(&mut b.held.borrow_mut(), &g, clip.as_deref());
                 Ok(())
             })
         });
@@ -737,7 +737,7 @@ impl UserData for Brush {
                 g = g.shake(s);
             }
             time::verb(&b.st, Verb::Marks, |s| {
-                s.canvas.as_mut().ok_or_else(no_canvas)?.drag(&mut b.held.borrow_mut(), &g, clip.as_deref());
+                s.canvas.edit()?.drag(&mut b.held.borrow_mut(), &g, clip.as_deref());
                 Ok(())
             })
         });
@@ -762,7 +762,7 @@ impl UserData for Brush {
                 clip = mask_opt(&b.st, o.get("clip")?)?;
             }
             time::verb(&b.st, Verb::Marks, |s| {
-                s.canvas.as_mut().ok_or_else(no_canvas)?.touch(&mut b.held.borrow_mut(), &t, clip.as_deref());
+                s.canvas.edit()?.touch(&mut b.held.borrow_mut(), &t, clip.as_deref());
                 Ok(())
             })
         });
@@ -788,7 +788,7 @@ impl UserData for Brush {
             let clip = mask_opt(&b.st, o.get("clip")?)?;
             let seed = b.st.borrow_mut().rng.next_u64();
             let sp = paint::Spatter { at, toward, spread, force, seed };
-            time::verb(&b.st, Verb::Marks, |s| Ok(s.canvas.as_mut().ok_or_else(no_canvas)?.spatter(&mut b.held.borrow_mut(), &sp, clip.as_deref())))
+            time::verb(&b.st, Verb::Marks, |s| Ok(s.canvas.edit()?.spatter(&mut b.held.borrow_mut(), &sp, clip.as_deref())))
         });
         m.add_meta_method(MetaMethod::ToString, |_, b, ()| {
             let h = b.held.borrow();
@@ -833,7 +833,7 @@ fn add_dust<M: UserDataMethods<Brush>>(m: &mut M) {
             return err("b:dust: the brush has paint on it; a dry brush brushes pastel off (b:wipe(1) first)");
         }
         time::verb_dry(&b.st, Verb::Pass, |s| {
-            let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+            let c = s.canvas.edit()?;
             // (the path's work bounded before it is densified, as a knife's)
             if let Err(e) = paint::Knife::check_path(&pts, c.frame().scale) {
                 return err(format!("b:dust: {e}"));
@@ -907,7 +907,7 @@ impl UserData for PileU {
                 s.board.add(p.heap, &add, medium, &s.tubes).map_err(mlua::Error::runtime)?;
             }
             let now = resolve(&st, p.clone());
-            time::knife(&st, now.mix.color);
+            time::knife(&st, now.mix.color)?;
             Ok(now)
         });
         m.add_method("parts", |lua, p, ()| {
@@ -1694,7 +1694,7 @@ fn work(st: &S, mask: Rc<Mask>, o: Table, preset: Option<&str>) -> Result<()> {
     // (dipping into the piles on the palette)
     time::verb(st, Verb::Pass, |s| {
         crate::pass_feedback::drying_pass(s, &mask, feedback_clip.as_deref(), feedback_bounds, if preset == Some("blend") { "blend" } else { "work" });
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         let before = c.tally();
         c.work_with(&mut s.hand.piles, &mask, &h, seed);
         let made = c.tally().since(&before);
@@ -1895,7 +1895,7 @@ fn stipple(st: &S, mask: Rc<Mask>, o: Table) -> Result<()> {
     let (options, feedback_clip) = feedback_options(&o)?;
     time::verb(st, Verb::Pass, |s| {
         crate::pass_feedback::drying_pass(s, &mask, feedback_clip.as_deref(), feedback_bounds, "stipple");
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         let before = c.tally();
         c.stipple_with(&mut s.hand.piles, &mask, &sp, seed);
         let made = c.tally().since(&before);
@@ -2098,7 +2098,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
                     time::start(&mut c);
                     s.hand = time::Hand::default();
                     s.recording_ground = crate::live_frames::ground_signature(&c);
-                    s.canvas = Some(c);
+                    s.canvas.install(Some(c));
                     s.style = Some(Rc::new(sty));
                     s.canvas_src = Some(format!("canvas{}", lua_src(&Value::Table(o.clone()))?));
                     s.setup = Some(format!("size={}, aspect={aspect}, {support}, seed={seed}", fmt_num(mm)));
@@ -2192,7 +2192,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             let heap = knife(&st, parts.clone(), given_sum, medium, turps, oil_rate, name, "pile")?;
             st.borrow_mut().board.heap_mut(heap).unwrap().thinner = thinner.unwrap_or(0.0);
             // knifing it takes the hand a while
-            time::knife(&st, mix.color);
+            time::knife(&st, mix.color)?;
             Ok(PileU { mix, medium, thinner, parts: given, heap, st: Some(st.clone()) })
         })?)?;
     }
@@ -2249,7 +2249,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             let medium = mix.effective_medium(medium);
             let heap = knife(&st, parts, wsum, medium, solvent, oil, name, "mix")?;
             st.borrow_mut().board.heap_mut(heap).unwrap().thinner = thinner;
-            time::knife(&st, mix.color);
+            time::knife(&st, mix.color)?;
             Ok(PileU { mix, medium, thinner: Some(thinner), parts: given, heap, st: Some(st.clone()) })
         })?)?;
     }
@@ -2496,7 +2496,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
                 return err(format!("wait({minutes}): want minutes from 0 to {MAX_WAIT_MIN} (10 years); days are fine: wait(3 * 24 * 60)"));
             }
             time::verb(&st1, Verb::Wait, |s| {
-                s.canvas.as_mut().ok_or_else(no_canvas)?.wait(minutes as f32);
+                s.canvas.edit()?.wait(minutes as f32);
                 Ok(())
             })?;
             Ok(time::time_of_day(st1.borrow().clock))

@@ -95,7 +95,7 @@ pub(crate) fn install(lua: &Lua, st: S) -> Result<()> {
         needs_dry(&st1, "varnish")?;
         time::verb(&st1, Verb::Pass, |s| {
             let var = Fbm::new(s.seed as u32 + seed, 3, 400.0);
-            let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+            let c = s.canvas.edit()?;
             c.glaze(&Pigment::varnish(hex(MASTIC)), None, |x, y| coats + vary * var.get(x, y));
             // (a varnished surface is glossy: engine 4 shows no matte veil;
             // no coats, no varnish, and from engine 4 not the hand's time for
@@ -132,7 +132,7 @@ pub(crate) fn install(lua: &Lua, st: S) -> Result<()> {
         }
         needs_dry(&st1, "cracks")?;
         time::verb(&st1, Verb::Query, |s| {
-            s.canvas.as_mut().ok_or_else(no_canvas)?.crack(&k);
+            s.canvas.edit()?.crack(&k);
             Ok(())
         }).inspect(|_| st1.borrow_mut().mark_effects += 1)
     })?)?;
@@ -141,7 +141,7 @@ pub(crate) fn install(lua: &Lua, st: S) -> Result<()> {
         let sty = style(&st1)?;
         needs_dry(&st1, "relief")?;
         time::verb(&st1, Verb::Query, |s| {
-            s.canvas.as_mut().ok_or_else(no_canvas)?.relief(strength.unwrap_or(sty.relief.0), gloss.unwrap_or(sty.relief.1));
+            s.canvas.edit()?.relief(strength.unwrap_or(sty.relief.0), gloss.unwrap_or(sty.relief.1));
             Ok(())
         }).inspect(|_| st1.borrow_mut().mark_effects += 1)
     })?)?;

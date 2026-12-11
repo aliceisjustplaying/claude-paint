@@ -152,7 +152,7 @@ pub fn canvas(lua: &Lua, st: &S, o: Table) -> Result<Value> {
         time::start(&mut c);
         s.hand = time::Hand::default();
         s.recording_ground = crate::live_frames::ground_signature(&c);
-        s.canvas = Some(c);
+        s.canvas.install(Some(c));
         s.style = Some(Rc::new(sty));
         let sz = num(&o, "size")?.map(|mm| format!(", size={mm}")).unwrap_or_default();
         s.setup = Some(match &palname {
@@ -501,7 +501,7 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
         let b = support(m.as_deref(), f, 4.0);
         let th = api::scalar_field(&st1, &o.get::<Option<Value>>("coats")?.unwrap_or(Value::Number(0.5)), b, "coats")?;
         time::verb(&st1, Verb::Wait, |s| {
-            let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+            let c = s.canvas.edit()?;
             c.dry();
             c.glaze(&pig, m.as_deref(), th);
             Ok(())
@@ -513,7 +513,7 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
     let st1 = st.clone();
     g.set("dry", lua.create_function(move |_, ()| {
         time::verb(&st1, Verb::Wait, |s| {
-            s.canvas.as_mut().ok_or_else(no_canvas)?.dry();
+            s.canvas.edit()?.dry();
             Ok(())
         })?;
         Ok(st1.borrow().clock)
@@ -534,7 +534,7 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
             return err("rest(hours): want 0 to a year of hours (default: overnight, 16)");
         }
         time::verb(&st1, Verb::Wait, |s| {
-            s.canvas.as_mut().ok_or_else(no_canvas)?.wait((h * 60.0) as f32);
+            s.canvas.edit()?.wait((h * 60.0) as f32);
             Ok(())
         })?;
         let tally = time::read("rest_tally", || Ok(st1.borrow().canvas.as_ref().ok_or_else(no_canvas)?.tally()))?;

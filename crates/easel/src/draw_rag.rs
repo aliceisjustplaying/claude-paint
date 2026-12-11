@@ -127,7 +127,7 @@ impl UserData for RagU {
                     let sd = seed(&u.st, lua, o.as_ref())?;
                     let pass = RagPass { pressure: pr[0], angle, passes: passes as u32, refold, seed: sd, graded: u.st.borrow().tubes.calls_agree };
                     time::verb(&u.st, Verb::Pass, |s| {
-                        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                        let c = s.canvas.edit()?;
                         let (n, full) = c.rag_region(&mut u.rag.borrow_mut(), &m, &pass);
                         if c.rag_lift() && full > 0 {
                             s.out.push_str(&full_note(&u.rag.borrow(), Some((full, n)), "wipe"));
@@ -149,7 +149,7 @@ impl UserData for RagU {
                     }
                     let sd = seed(&u.st, lua, o.as_ref())?;
                     time::verb(&u.st, Verb::Marks, |s| {
-                        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                        let c = s.canvas.edit()?;
                         let full = u.rag.borrow().load >= FULL;
                         c.rag_wipe(&mut u.rag.borrow_mut(), &pts, &pr, sd);
                         if c.rag_lift() && full {
@@ -175,7 +175,7 @@ impl UserData for RagU {
             }
             let sd = seed(&u.st, lua, o.as_ref())?;
             time::verb(&u.st, Verb::Marks, |s| {
-                let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                let c = s.canvas.edit()?;
                 let full = u.rag.borrow().load >= FULL;
                 c.rag_blot(&mut u.rag.borrow_mut(), x, y, pr[0], sd);
                 if c.rag_lift() && full {
@@ -191,7 +191,7 @@ impl UserData for RagU {
                 return err("dip: amount is 0..1");
             }
             time::unmarked_verb(&u.st, Verb::Marks, |s| {
-                let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                let c = s.canvas.edit()?;
                 let now = c.now_min();
                 u.rag.borrow_mut().dip(a, now, c.tally_mut());
                 Ok(())
@@ -200,7 +200,7 @@ impl UserData for RagU {
         // r:refold(): a cleaner face of the cloth outward
         m.add_method("refold", |_, u, ()| {
             time::unmarked_verb(&u.st, Verb::Marks, |s| {
-                let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                let c = s.canvas.edit()?;
                 u.rag.borrow_mut().refold(c.tally_mut());
                 Ok(())
             })
@@ -234,7 +234,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         st1.borrow_mut().rags.push(Rc::downgrade(&rag));
         crate::replay_checkpoint::hold_tools(&st1);
         time::unmarked_verb(&st1, Verb::Marks, |s| {
-            s.canvas.as_mut().ok_or_else(no_canvas)?.tally_mut().secs += pace::FRESH;
+            s.canvas.edit()?.tally_mut().secs += pace::FRESH;
             Ok(())
         })?;
         Ok(RagU { rag, st: st1.clone() })

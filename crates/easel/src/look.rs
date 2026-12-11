@@ -388,18 +388,13 @@ pub const DISPLAY_PRESETS: [DisplayPreset; 2] = [
     DisplayPreset { name: "relief", folder: ".relief", light: RAKING },
 ];
 
-pub fn companions(c: &Canvas, views: &[(View, PathBuf)]) {
-    if !views.iter().any(|(v, _)| v.display_eligible()) {
-        return;
-    }
-    let prepared = c.prepare_optics();
+pub fn companions(prepared: &paint::PreparedOptics, views: &[(View, PathBuf)]) {
     for preset in DISPLAY_PRESETS {
-        let seen = prepared.seen_lit(preset.light.0, preset.light.1, 1.0);
         for (v, out) in views.iter().filter(|(v, _)| v.display_eligible()) {
             let result = (|| -> Result<(), String> {
                 let mut lit = v.clone();
                 lit.light = Some(preset.light);
-                let (_, _, png) = render_seen(c, &lit, Some(&seen))?;
+                let (_, _, png) = render_prepared(prepared, &lit)?;
                 let dir = out.parent().unwrap_or_else(|| Path::new("")).join(preset.folder);
                 let name = out.file_name().ok_or("display companion needs a PNG filename")?;
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -430,17 +425,20 @@ pub(crate) fn label(png: &[u8], labels: &[(f32, f32, String)]) -> std::result::R
 }
 
 pub fn render(c: &Canvas, v: &View) -> std::result::Result<(usize, usize, Vec<u8>), String> {
-    render_seen(c, v, None)
+    let px = match v.light {
+        Some((az, el)) => c.seen_lit(az, el, 1.0),
+        None => c.seen(),
+    };
+    render_pixels(c.window(), v, &px)
 }
 
-/// Two pictures of one view, `seen` (another picture of the canvas's
-/// pixels, as `render_seen` takes it) and the canvas itself, at the same
+/// Two pictures of one view, `seen` and the canvas itself, at the same
 /// output size: if the size budget shrinks either, both are rendered again
 /// at the smaller one, so the two sit side by side at one scale.
 pub fn render_pair(c: &Canvas, v: &View, seen: &[Rgb]) -> std::result::Result<((usize, usize, Vec<u8>), (usize, usize, Vec<u8>)), String> {
     let mut v = v.clone();
     loop {
-        let (a, b) = (render_seen(c, &v, Some(seen))?, render(c, &v)?);
+        let (a, b) = (render_pixels(c.window(), &v, seen)?, render(c, &v)?);
         if (a.0, a.1) == (b.0, b.1) || v.crop.is_some() {
             return Ok((a, b));
         }
@@ -449,22 +447,14 @@ pub fn render_pair(c: &Canvas, v: &View, seen: &[Rgb]) -> std::result::Result<((
     }
 }
 
-/// `render`, from the canvas as already seen in the view's light (`seen`:
-/// `Canvas::seen` or `seen_lit`), so several views of one canvas (a survey's
-/// tiles) light it once.
-pub fn render_seen(c: &Canvas, v: &View, seen: Option<&[Rgb]>) -> std::result::Result<(usize, usize, Vec<u8>), String> {
-    let own;
-    let px: &[Rgb] = match seen {
-        Some(px) => px,
-        None => {
-            own = match v.light {
-                Some((az, el)) => c.seen_lit(az, el, 1.0),
-                None => c.seen(),
-            };
-            &own
-        }
-    };
-    render_pixels(c.window(), v, px)
+/// Preserve whole-canvas coordinates for masks and grids even when only
+/// the light falling on the requested rectangle is computed.
+pub fn render_prepared(optics: &paint::PreparedOptics, v: &View) -> Result<(usize, usize, Vec<u8>), String> {
+    let f = optics.frame();
+    let Some((az, el)) = v.light else { return render_pixels(f, v, optics.color()) };
+    let bounds = crop_bounds(f, v)?;
+    let rect = f.clip(bounds).ok_or("look: canvas is empty")?;
+    render_pixels(f.window(bounds), v, &optics.lit_region(rect, az, el, 1.0))
 }
 
 fn crop_bounds(f: paint::Frame, v: &View) -> Result<(usize, usize, usize, usize), String> {
@@ -592,100 +582,6 @@ pub fn render_pixels(f: paint::Frame, v: &View, px: &[Rgb]) -> std::result::Resu
     }
 }
 
-// ---------------------------------------------------------------- the palette
-
-/// The palette look's thicknesses, in coats (`paint::COAT_UM`, 25 µm, is one): a pile laid
-/// thick, one thin coat and a very thin one.
-pub const THICK: f32 = 8.0;
-pub const THIN: f32 = 0.48;
-pub const VERY_THIN: f32 = 0.16;
-/// The drawdown card under the last swatch: white, with a black stripe across it.
-const CARD_WHITE: Rgb = [0.85, 0.85, 0.85];
-const CARD_BLACK: Rgb = [0.01, 0.01, 0.01];
-
-const SW: usize = 136;
-const SH: usize = 48;
-const LABEL_W: usize = 540;
-const GAP: usize = 8;
-
-/// One row's swatches, left to right: the pile laid thick over the ground, a thin and a
-/// very thin coat over the ground, and the thin coat over the black-and-white card. Each is
-/// the pile's own paint and `Paint::over`: nothing on the canvas is read or changed. A
-/// thinned pile (`paint::thinner`) is shown as it dries: each coat (wet, as laid) leaves the
-/// share `1 - thinner` of it once the solvent has gone, so its swatches are thinner.
-pub fn swatches(p: &paint::Paint, ground: Rgb) -> [Rgb; 5] {
-    let k = 1.0 - p.thinner();
-    let (thick, thin, very) = if k < 1.0 { (THICK * k, THIN * k, VERY_THIN * k) } else { (THICK, THIN, VERY_THIN) };
-    [p.over(ground, thick), p.over(ground, thin), p.over(ground, very), p.over(CARD_WHITE, thin), p.over(CARD_BLACK, thin)]
-}
-
-/// Up to `n` characters a line, broken at spaces where it can.
-fn wrap(s: &str, n: usize) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    for w in s.split(' ') {
-        if !cur.is_empty() && cur.chars().count() + 1 + w.chars().count() > n {
-            out.push(std::mem::take(&mut cur));
-        }
-        if !cur.is_empty() {
-            cur.push(' ');
-        }
-        cur.push_str(w);
-        while cur.chars().count() > n {
-            let rest: String = cur.chars().skip(n).collect();
-            out.push(cur.chars().take(n).collect());
-            cur = rest;
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// The palette look: a row for every pile in `rows` (the global's name, the recipe, the
-/// pile's paint), its swatches (`swatches`) over this canvas's `ground`. A PNG, as `render`.
-pub fn palette(rows: &[(String, String, paint::Paint)], ground: Rgb) -> std::result::Result<(usize, usize, Vec<u8>), String> {
-    if rows.is_empty() {
-        return Err("look: no pile on the palette: no global holds a pile (p = pile{...})".into());
-    }
-    let fs = 2i64;
-    let line = (7 * fs + 2) as usize;
-    let chars = (LABEL_W - 2 * fs as usize) / (4 * fs as usize) - 1;
-    let labels: Vec<Vec<String>> = rows.iter().map(|(n, r, _)| [vec![n.clone()], wrap(r, chars)].concat()).collect();
-    let heights: Vec<usize> = labels.iter().map(|l| (l.len() * line + 6).max(SH + 2 * GAP)).collect();
-    let head = line + 2 * GAP;
-    let w = LABEL_W + 4 * (SW + GAP) + GAP;
-    let h = head + heights.iter().sum::<usize>();
-    let mut im = Img { w, h, px: vec![[0.18, 0.18, 0.18]; w * h] };
-    let x0 = LABEL_W as i64;
-    let col = |k: usize| x0 + (k * (SW + GAP)) as i64;
-    let titles = ["THICK", "12 UM ON GROUND", "4 UM ON GROUND", "12 UM ON CARD"];
-    for (k, t) in titles.iter().enumerate() {
-        im.text(col(k), GAP as i64, t, fs, [0.9; 3]);
-    }
-    let mut y = head as i64;
-    for ((label, rh), (_, _, paint)) in labels.iter().zip(&heights).zip(rows) {
-        for (j, l) in label.iter().enumerate() {
-            im.text(GAP as i64, y + 3 + (j * line) as i64, l, fs, if j == 0 { [1.0; 3] } else { [0.75; 3] });
-        }
-        let sw = swatches(paint, ground);
-        let sy = y + ((*rh - SH) / 2) as i64;
-        for k in 0..3 {
-            im.rect(col(k), sy, col(k) + SW as i64, sy + SH as i64, sw[k], 1.0);
-        }
-        // the card: white, a black stripe across its middle third
-        let (cy0, cy1) = (sy + SH as i64 / 3, sy + 2 * SH as i64 / 3);
-        im.rect(col(3), sy, col(3) + SW as i64, sy + SH as i64, sw[3], 1.0);
-        im.rect(col(3), cy0, col(3) + SW as i64, cy1, sw[4], 1.0);
-        y += *rh as i64;
-    }
-    let buf = crate::output::rgb8_exact(&im.px, w);
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png).write_image(&buf, w as u32, h as u32, image::ExtendedColorType::Rgb8).map_err(|e| e.to_string())?;
-    Ok((w, h, png))
-}
-
 /// CIE lightness (0 to 1) of a luminance: equal steps of it look equal.
 fn lightness(y: f32) -> f32 {
     let d = 6.0f32 / 29.0;
@@ -774,33 +670,25 @@ fn edges(img: &[Rgb], w: usize, h: usize) -> Vec<Rgb> {
 fn blur(img: &[Rgb], w: usize, h: usize, r: f32) -> Vec<Rgb> {
     let k = ((r * 0.6).round() as usize).max(1);
     let mut a = img.to_vec();
-    let mut b = a.clone();
+    use rayon::prelude::*;
+    let mut b = vec![[0.0; 3]; img.len()];
+    // Preserve the order of additions along each axis, including short
+    // windows at the edge. Each output row is independent.
     for _ in 0..3 {
-        for y in 0..h {
-            for x in 0..w {
-                let (lo, hi) = (x.saturating_sub(k), (x + k).min(w - 1));
-                let mut s = [0.0; 3];
-                for i in lo..=hi {
-                    for q in 0..3 {
-                        s[q] += a[y * w + i][q];
+        for vertical in [false, true] {
+            b.par_chunks_mut(w).with_min_len((4096 / w).max(1)).enumerate().for_each(|(y, row)| {
+                for (x, pixel) in row.iter_mut().enumerate() {
+                    let (pos, limit, base, step) = if vertical { (y, h, x, w) } else { (x, w, y * w, 1) };
+                    let (lo, hi) = (pos.saturating_sub(k), (pos + k).min(limit - 1));
+                    let mut sum = [0.0; 3];
+                    for i in lo..=hi {
+                        let p = a[base + i * step];
+                        for q in 0..3 { sum[q] += p[q]; }
                     }
+                    *pixel = sum.map(|v| v / (hi - lo + 1) as f32);
                 }
-                let n = (hi - lo + 1) as f32;
-                b[y * w + x] = [s[0] / n, s[1] / n, s[2] / n];
-            }
-        }
-        for y in 0..h {
-            for x in 0..w {
-                let (lo, hi) = (y.saturating_sub(k), (y + k).min(h - 1));
-                let mut s = [0.0; 3];
-                for j in lo..=hi {
-                    for q in 0..3 {
-                        s[q] += b[j * w + x][q];
-                    }
-                }
-                let n = (hi - lo + 1) as f32;
-                a[y * w + x] = [s[0] / n, s[1] / n, s[2] / n];
-            }
+            });
+            std::mem::swap(&mut a, &mut b);
         }
     }
     a
@@ -889,7 +777,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let c = Canvas::new(100, 1.0, [0.5; 3]);
         let masked = view(&["--mask", "sky"]);
-        companions(&c, &[(masked.clone(), root.join("look.png"))]);
+        companions(&c.prepare_optics(), &[(masked.clone(), root.join("look.png"))]);
         let generated = DISPLAY_PRESETS.iter().any(|p| root.join(p.folder).join("look.png").exists());
         std::fs::remove_dir_all(root).unwrap();
         assert!(!generated);
@@ -974,7 +862,7 @@ mod tests {
             })
             .collect();
         let v = View { size: Some(1600), ..View::default() };
-        let alone = render_seen(&c, &v, Some(&noise)).unwrap();
+        let alone = render_pixels(c.window(), &v, &noise).unwrap();
         assert!(alone.0 < 1600, "the noise alone is shrunk to fit the budget ({}px)", alone.0);
         let (a, b) = render_pair(&c, &v, &noise).unwrap();
         assert_eq!((a.0, a.1), (b.0, b.1));

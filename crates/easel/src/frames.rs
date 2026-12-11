@@ -219,20 +219,20 @@ fn observe(c: &Canvas, secs: f64) {
         let n = ((h - rec.next) / rec.every).floor() as usize + 1;
         rec.next += n as f64 * rec.every;
         rec.ticks += n;
-        rec.write(c, n, Kind::Tick);
+        rec.write(c, n, Kind::Tick, None);
     });
 }
 
 /// The end of chunk `n`: its frame (once there is a canvas) and the
 /// recorder's state. An error in any frame so far fails the chunk, so a
 /// replay checkpoint never gets ahead of the frames.
-pub fn chunk_end(c: Option<&Canvas>, n: usize, identity: &crate::replay_checkpoint::Identity) -> Result<(), String> {
+pub fn chunk_end(c: Option<&Canvas>, n: usize, identity: &crate::replay_checkpoint::Identity, gallery: Option<&image::RgbImage>) -> Result<(), String> {
     REC.with(|r| {
         let mut g = r.borrow_mut();
         let Some(rec) = g.as_mut() else { return Ok(()) };
         rec.chunk = n;
         if let Some(c) = c {
-            rec.write(c, 0, Kind::Chunk);
+            rec.write(c, 0, Kind::Chunk, gallery);
         }
         if let Some(e) = rec.err.clone() {
             return Err(format!("frames: {e}"));
@@ -254,7 +254,7 @@ fn replace(path: &std::path::Path, text: &str) -> Result<(), String> {
 pub fn finish(c: &Canvas) {
     REC.with(|r| {
         if let Some(rec) = r.borrow_mut().as_mut() {
-            rec.write(c, 0, Kind::Final);
+            rec.write(c, 0, Kind::Final, None);
         }
     });
 }
@@ -271,30 +271,36 @@ impl Recorder {
         writeln!(f, "{line}").and_then(|_| f.sync_data()).map_err(|e| format!("{}: {e}", p.display()))
     }
 
-    fn write(&mut self, c: &Canvas, ticks: usize, kind: Kind) {
+    fn write(&mut self, c: &Canvas, ticks: usize, kind: Kind, gallery: Option<&image::RgbImage>) {
         if self.err.is_some() {
             return;
         }
-        if let Err(e) = self.try_write(c, ticks, kind) {
+        if let Err(e) = self.try_write(c, ticks, kind, gallery) {
             self.err = Some(e);
         }
     }
 
-    fn try_write(&mut self, c: &Canvas, ticks: usize, kind: Kind) -> Result<(), String> {
+    fn try_write(&mut self, c: &Canvas, ticks: usize, kind: Kind, gallery: Option<&image::RgbImage>) -> Result<(), String> {
         let f = c.window();
-        let px = match self.light {
-            Some((az, el)) => c.seen_lit(az, el, 1.0),
-            None => c.seen(),
+        let rendered;
+        let img = if let Some(image) = gallery.filter(|_| self.light == Some(crate::GALLERY_LIGHT)) {
+            image
+        } else {
+            let px = match self.light {
+                Some((az, el)) => c.seen_lit(az, el, 1.0),
+                None => c.seen(),
+            };
+            let buf = crate::output::rgb8(&px, f.w);
+            rendered = image::RgbImage::from_raw(f.w as u32, f.h as u32, buf).ok_or("frame: bad buffer")?;
+            &rendered
         };
-        let buf = crate::output::rgb8(&px, f.w);
-        let img = image::RgbImage::from_raw(f.w as u32, f.h as u32, buf).ok_or("frame: bad buffer")?;
         let w = self.width.min(f.w as u32);
         let h = ((f.h as f64 * w as f64 / f.w as f64).round() as u32).max(1);
-        let small = if w == f.w as u32 { img } else { crate::output::thumbnail(&img, w, h) };
+        let small = (w != f.w as u32).then(|| crate::output::thumbnail(img, w, h));
         self.written += 1;
         let name = format!("{:05}.png", self.written);
         let p = self.dir.join(&name);
-        small.save(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        small.as_ref().unwrap_or(img).save(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         let kind = match kind {
             Kind::Tick => "tick",
             Kind::Chunk => "chunk",

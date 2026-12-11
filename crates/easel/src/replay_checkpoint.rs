@@ -396,7 +396,7 @@ fn reconstruct(s: &mut Session, chunks: &[String], saved: &mut Saved, canvas: Op
     if s.canvas().is_some() != canvas.is_some() {
         return Err("replay checkpoint: reconstructed canvas differs".into());
     }
-    s.st.borrow_mut().canvas = canvas;
+    s.st.borrow_mut().canvas.install(canvas);
     TRACE.with(|t| t.borrow_mut().playback = false);
     Ok(())
 }

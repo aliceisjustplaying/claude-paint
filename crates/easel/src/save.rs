@@ -278,7 +278,7 @@ pub fn read_from(input: impl std::io::Read, path: &std::path::Path) -> Result<Re
                 }
             })
             .collect::<Result<_, _>>()?;
-        st.canvas = Some(canvas);
+        st.canvas.install(Some(canvas));
     }
     let chunks: usize = parse(&h, "chunks")?;
     s.chunks_before = chunks;

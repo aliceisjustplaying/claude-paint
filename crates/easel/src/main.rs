@@ -756,6 +756,9 @@ struct Server {
     // Captured at session startup, before a later rebuild can replace the executable.
     build: u64,
     s: Session,
+    // Immutable between chunks. Scratch and painting never retain each
+    // other's optics, and an async publication can outlive this cache.
+    optics: std::cell::OnceCell<std::sync::Arc<paint::PreparedOptics>>,
     frames: bool,
     replay: replay_checkpoint::Live,
     hand_frames: Option<frames::Recorder>,
@@ -1136,13 +1139,6 @@ fn validate_log(name: &str, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The palette look (look.rs `palette`): the piles the globals hold, over this canvas's
-/// ground. Only reads: no hand time, nothing in the log, the canvas and state untouched.
-fn palette_look(s: &Session) -> Result<(usize, usize, Vec<u8>), String> {
-    let ground = s.ground_color().ok_or("no canvas yet: the first chunk is canvas{...}")?;
-    look::palette(&s.piles(), ground)
-}
-
 /// A point given to an observation of the canvas (`probe`, `look --hold`): on it, or past its far
 /// edges by up to half a pixel (a canvas's height in units is its pixels', which needn't be
 /// round), as the point at the edge.
@@ -1390,7 +1386,7 @@ impl Server {
         let width = committed.as_ref().and_then(|s| s.current.as_ref()).map(|(_, m)| m.painting_width).unwrap_or(width);
         let executable = std::env::current_exe().and_then(std::fs::read).map_err(|e| format!("read build identity: {e}"))?;
         let frames = like.is_none() && name != "scratch" && !name.ends_with("-scratch") && !name.starts_with("sketch");
-        let mut srv = Self { name, build: save::fnv1a(&executable), s: Session::with_box(width, tubes).map_err(|e| e.to_string())?, frames, replay: replay_checkpoint::Live::new(), hand_frames: None, written: None, replayed: 0, scratch: None, display,
+        let mut srv = Self { name, optics: Default::default(), build: save::fnv1a(&executable), s: Session::with_box(width, tubes).map_err(|e| e.to_string())?, frames, replay: replay_checkpoint::Live::new(), hand_frames: None, written: None, replayed: 0, scratch: None, display,
             #[cfg(feature = "state-store")] committed,
             #[cfg(feature = "state-store")] state_failed: false,
         };
@@ -1419,6 +1415,7 @@ impl Server {
         let (width, paper) = { let st = self.s.st.borrow(); (st.width, st.paper) };
         let mut fresh = Session::with_box(width, self.s.tube_box()).and_then(|s| s.with_paper(paper)).map_err(|e| e.to_string())?;
         fresh.chunk_limit = self.s.chunk_limit;
+        self.optics.take();
         self.s = fresh;
         self.replay = replay_checkpoint::Live::new();
         self.replay_log(&text, progress)
@@ -1442,7 +1439,7 @@ impl Server {
             let t0 = Instant::now();
             eprintln!("resuming chunk {}/{}", i + 1, chunks.len());
             self.run_chunk(chunk).map_err(|e| format!("session integrity: replay failed at chunk {}: {e}; refusing partial session", i + 1))?;
-            if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
+            if let Err(e) = self.record_replay(None) { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
             eprintln!("resumed chunk {}/{} {:.2}s", i + 1, chunks.len(), t0.elapsed().as_secs_f64());
             progress(i + 1, chunks.len());
         }
@@ -1477,8 +1474,7 @@ impl Server {
                 }
             }
             if changed {
-                self.record_frame();
-                if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
+                self.record_commit();
             }
             if let Err(e) = self.save_painting_effects() { eprintln!("warning: painting effects: {e}"); }
             return Ok(String::new());
@@ -1526,8 +1522,7 @@ impl Server {
         }
         self.written = Some(text);
         if changed {
-            self.record_frame();
-            if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
+            self.record_commit();
         }
         if let Err(e) = self.save_painting_effects() { eprintln!("warning: painting effects: {e}"); }
         Ok(String::new())
@@ -1554,6 +1549,7 @@ impl Server {
     }
 
     fn run_chunk(&mut self, src: &str) -> Result<session::Ran, String> {
+        self.optics.take();
         let result = frames::with(&mut self.hand_frames, || self.replay.with(|| self.s.run(src)));
         if result.is_err() {
             self.start_hand_frames((!self.s.log.is_empty()).then_some(self.s.log.len()))?;
@@ -1561,24 +1557,36 @@ impl Server {
         result
     }
 
-    fn record_replay(&mut self) -> Result<(), String> {
+    fn record_replay(&mut self, gallery: Option<&image::RgbImage>) -> Result<(), String> {
         let n = self.s.log.len();
         if n == 0 { return Ok(()); }
         let width = self.s.st.borrow().width;
         let source = self.s.program(&self.name);
         let identity = self.replay.identity(&source, width)?;
-        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), n, &identity))?;
+        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), n, &identity, gallery))?;
         self.replay.completed(&session_dir(&self.name).join("replay.ckpt"), &self.s, &source, width)
     }
 
-    fn record_frame(&self) {
-        if !self.frames { return; }
+    /// The live JPEG and hand-time PNG see the same gallery light.
+    /// Keep their shared optics for the next look or probe as well.
+    fn record_commit(&mut self) {
         let n = self.s.log.len();
-        session::PROGRESS.keep(n);
-        let st = self.s.st.borrow();
-        let Some(c) = st.canvas.as_ref() else { return };
-        if let Err(e) = live_frames::write(c, st.recording_ground, &session_dir(&self.name).join("frames"), n) {
-            eprintln!("timelapse: chunk {n} committed, frame not saved: {e}");
+        let dir = session_dir(&self.name);
+        let gallery = self.s.canvas().map(|c| {
+            let f = c.window();
+            let pixels = self.optics(&c).seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+            let image = image::RgbImage::from_raw(f.w as u32, f.h as u32, output::rgb8(&pixels, f.w)).unwrap();
+            if self.frames {
+                session::PROGRESS.keep(n);
+                let ground = self.s.st.borrow().recording_ground;
+                if let Err(e) = live_frames::write(&c, ground, &dir.join("frames"), n, &image) {
+                    eprintln!("timelapse: chunk {n} committed, frame not saved: {e}");
+                }
+            }
+            image
+        });
+        if let Err(e) = self.record_replay(gallery.as_ref()) {
+            eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}");
         }
     }
 
@@ -1612,7 +1620,14 @@ impl Server {
         Ok(v)
     }
 
-    fn look(&mut self, args: &[String], path: Option<PathBuf>) -> Result<String, String> {
+    fn optics(&self, c: &Canvas) -> std::sync::Arc<paint::PreparedOptics> {
+        let capture = || std::sync::Arc::new(c.prepare_optics());
+        // Bound retained buffers to one 2400² frame (32 bytes per pixel).
+        if c.pixels().len() > LIVE_WIDTH * LIVE_WIDTH { return capture(); }
+        self.optics.get_or_init(capture).clone()
+    }
+
+    fn look(&mut self, args: &[String]) -> Result<String, String> {
         // --survey: the whole canvas at full detail, in tiles; --compare <png>: an
         // earlier look beside this one (taken out before the view's own arguments)
         let (mut survey, mut compare, mut rest) = (false, None::<PathBuf>, Vec::new());
@@ -1732,107 +1747,69 @@ impl Server {
             let scale = look::crop_scale(c.window(), &look::View { crop: Some(crop), ..v }, w, h)?;
             return Ok(format!("{} ({w}x{h}, {:.2}s): {pile} held up to the canvas at {},{}{scale}\n", path.display(), t0.elapsed().as_secs_f64(), p[0], p[1]));
         }
-        if survey {
-            return self.survey(&rest);
-        }
         if let Some(prev) = compare {
             return self.compare(&rest, &prev);
         }
-        let args = &rest[..];
-        let v = self.view(args)?;
-        let t0 = Instant::now();
-        if v.palette {
-            let (w, h, png) = palette_look(&self.s)?;
-            let path = new_look(&session_dir(&self.name), &png)?;
-            return Ok(format!("{} ({w}x{h}, {:.2}s)\n", path.display(), t0.elapsed().as_secs_f64()));
-        }
-        let c = self.s.canvas().ok_or("no canvas yet: the first chunk is canvas{...}")?;
-        if let Some(pool) = &self.display && v.display_eligible() {
-            let mut reply = None;
-            pool.submit(|| {
-                let optics = c.prepare_optics();
-                let (w, h, png) = look::render_pixels(optics.frame(), &v, optics.color())?;
-                let path = match path {
-                    Some(p) => {
-                        if let Some(dir) = p.parent() {
-                            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                        }
-                        std::fs::write(&p, &png).map_err(|e| e.to_string())?;
-                        p
-                    }
-                    None => display::new_look(&session_dir(&self.name), &png)?,
-                };
-                let scale = look::crop_scale(optics.frame(), &v, w, h)?;
-                let publication = display::Publication::new(vec![(v, path.clone())])?;
-                reply = Some(format!("{} ({w}x{h}, {:.2}s){scale}\n", path.display(), t0.elapsed().as_secs_f64()));
-                Ok(Box::new(move |cancel| publication.render(optics, cancel)))
-            })?;
-            return Ok(reply.unwrap());
-        }
-        let (w, h, path) = match path {
-            Some(p) => {
-                let (w, h) = look::look(&c, &v, &p)?;
-                (w, h, p)
-            }
-            None => {
-                let (w, h, png) = look::render(&c, &v)?;
-                (w, h, new_look(&session_dir(&self.name), &png)?)
-            }
-        };
-        let scale = look::crop_scale(c.window(), &v, w, h)?;
-        let reply = format!("{} ({w}x{h}, {:.2}s){scale}\n", path.display(), t0.elapsed().as_secs_f64());
-        look::companions(&c, &[(v, path)]);
-        Ok(reply)
-    }
-
-    /// The whole canvas at full detail (2.4 px a unit, as a crop), in tiles of at most 500 units a side,
-    /// in reading order; the view's modes (gallery, value...) apply to each.
-    fn survey(&mut self, args: &[String]) -> Result<String, String> {
-        if args.iter().any(|a| a == "--crop" || a == "--size") {
+        if survey && rest.iter().any(|a| a == "--crop" || a == "--size") {
             return Err("look --survey covers the whole canvas at full detail: no --crop or --size".into());
         }
+        let view = self.view(&rest)?;
         let c = self.s.canvas().ok_or("no canvas yet: the first chunk is canvas{...}")?;
-        // (the canvas as it is seen, lit or not, once for all the tiles)
-        let view = self.view(args)?;
-        let (wu, hu) = (c.width(), c.height());
-        // (a tile is at most 500 units: 1200 px as a crop is shown, the most a crop takes)
-        let cols = (wu / 500.0).ceil().max(1.0) as usize;
-        let rows = (hu / 500.0).ceil().max(1.0) as usize;
-        let (tw, th) = (wu / cols as f32, hu / rows as f32);
-        let render = |seen: &[paint::Rgb], stable: bool| -> Result<_, String> {
-            let mut out = format!("survey: {rows} rows x {cols} columns of {tw:.0} x {th:.0} units, at full detail\n");
+        let t0 = Instant::now();
+        let dir = session_dir(&self.name);
+        let render = |optics: Option<&paint::PreparedOptics>, stable: bool| -> Result<_, String> {
+            let save = if stable { display::new_look } else { new_look };
             let mut views = Vec::new();
-            for r in 0..rows {
-                for k in 0..cols {
-                    let crop = format!("{},{},{},{}", k as f32 * tw, r as f32 * th, (k + 1) as f32 * tw, (r + 1) as f32 * th);
-                    let mut v = view.clone();
-                    v.crop = Some([k as f32 * tw, r as f32 * th, (k + 1) as f32 * tw, (r + 1) as f32 * th]);
-                    let (w, h, png) = look::render_pixels(c.window(), &v, seen)?;
-                    let p = if stable { display::new_look(&session_dir(&self.name), &png)? } else { new_look(&session_dir(&self.name), &png)? };
-                    out += &format!("{} ({w}x{h}): row {} column {} ({crop})\n", p.display(), r + 1, k + 1);
-                    views.push((v, p));
+            let plain = optics.is_none().then(|| c.seen());
+            let mut show = |v: look::View| {
+                let (w, h, png) = match optics {
+                    Some(o) => look::render_prepared(o, &v)?,
+                    None => look::render_pixels(c.window(), &v, plain.as_deref().unwrap())?,
+                };
+                let path = save(&dir, &png)?;
+                views.push((v, path.clone()));
+                Ok::<_, String>((w, h, path))
+            };
+            let mut out;
+            if survey {
+                // Tiles in reading order, at most 500 units on a side.
+                let (wu, hu) = (c.width(), c.height());
+                let cols = (wu / 500.0).ceil().max(1.0) as usize;
+                let rows = (hu / 500.0).ceil().max(1.0) as usize;
+                let (tw, th) = (wu / cols as f32, hu / rows as f32);
+                out = format!("survey: {rows} rows x {cols} columns of {tw:.0} x {th:.0} units, at full detail\n");
+                for r in 0..rows {
+                    for k in 0..cols {
+                        let crop = [k as f32 * tw, r as f32 * th, (k + 1) as f32 * tw, (r + 1) as f32 * th];
+                        let (w, h, path) = show(look::View { crop: Some(crop), ..view.clone() })?;
+                        let [a, b, x, y] = crop;
+                        out += &format!("{} ({w}x{h}): row {} column {} ({a},{b},{x},{y})\n", path.display(), r + 1, k + 1);
+                    }
                 }
+            } else {
+                let (w, h, path) = show(view.clone())?;
+                let scale = look::crop_scale(c.window(), &view, w, h)?;
+                out = format!("{} ({w}x{h}, {:.2}s){scale}\n", path.display(), t0.elapsed().as_secs_f64());
             }
             Ok((out, views))
         };
         if let Some(pool) = &self.display && view.display_eligible() {
-            let mut reply = None;
+            let mut reply = String::new();
             pool.submit(|| {
-                let optics = c.prepare_optics();
-                let (out, views) = render(optics.color(), true)?;
+                let optics = self.optics(&c);
+                let (out, views) = render(Some(&optics), true)?;
                 let publication = display::Publication::new(views)?;
-                reply = Some(out);
-                Ok(Box::new(move |cancel| publication.render(optics, cancel)))
+                reply = out;
+                Ok(Box::new(move |cancel| publication.render(&optics, cancel)))
             })?;
-            return Ok(reply.unwrap());
+            return Ok(reply);
         }
-        let seen = match view.light {
-            Some((az, el)) => c.seen_lit(az, el, 1.0),
-            None => c.seen(),
-        };
-        let (out, views) = render(&seen, false)?;
-        drop(seen);
-        look::companions(&c, &views);
+        if !view.display_eligible() && view.light.is_none() {
+            return Ok(render(self.optics.get().map(|o| o.as_ref()), false)?.0);
+        }
+        let optics = self.optics(&c);
+        let (out, views) = render(Some(&optics), false)?;
+        look::companions(&optics, &views);
         Ok(out)
     }
 
@@ -1868,17 +1845,19 @@ impl Server {
             (i, ((b * f.scale).ceil() as usize).saturating_sub(lo).clamp(i + 1, n))
         };
         let ((px0, px1), (py0, py1)) = (span(x0, x1, f.x0, f.w), span(y0, y1, f.y0, f.h));
-        let (plain, lit, stages) = (c.seen(), c.seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0), c.stages());
+        let optics = self.optics(&c);
+        let lit = optics.lit_region((px0, py0, px1, py1), GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
         let (mut sums, mut counts) = ([[0.0f64; 3]; 2], [0usize; 4]);
         for y in py0..py1 {
             for x in px0..px1 {
                 let i = y * f.w + x;
-                for (sum, seen) in sums.iter_mut().zip([&plain, &lit]) {
+                let j = (y - py0) * (px1 - px0) + x - px0;
+                for (sum, pixel) in sums.iter_mut().zip([optics.color()[i], lit[j]]) {
                     for q in 0..3 {
-                        sum[q] += seen[i][q] as f64;
+                        sum[q] += pixel[q] as f64;
                     }
                 }
-                counts[stages[i] as usize] += 1;
+                counts[c.stage_at_index(i) as usize] += 1;
             }
         }
         let n = (px1 - px0) * (py1 - py0);
@@ -2039,6 +2018,7 @@ impl Server {
             // one canvas at a time is in memory: the scratch canvas rests while the
             // painting is used, and the painting while the scratch canvas is
             if let Some(sc) = self.scratch.as_mut() {
+                sc.optics.take();
                 sc.s.rest().map_err(|e| format!("the scratch canvas couldn't be put aside: {e}"))?;
             }
             self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))?;
@@ -2048,6 +2028,7 @@ impl Server {
             return Err(format!("{cmd} is the painting's: it takes no --scratch"));
         }
         self.ready()?;
+        self.optics.take();
         self.s.rest().map_err(|e| format!("the painting couldn't be put aside: {e}"))?;
         let mut out = String::new();
         // reopened when first asked for, so it never holds up the painting's reopen
@@ -2135,7 +2116,7 @@ impl Server {
                     out.push_str(&format!("{}\n", time::time_of_day(self.s.st.borrow().clock)));
                     out.push_str(&format!("ok · chunk {n} ({:.2} s to compute)\n", ran.secs));
                     if args.iter().any(|a| a == "--look") {
-                        match self.look(&[], None) {
+                        match self.look(&[]) {
                             Ok(l) => out.push_str(&l),
                             Err(e) => out.push_str(&format!("(no look: {e})\n")),
                         }
@@ -2150,7 +2131,7 @@ impl Server {
                 )),
                 Err(e) => Err(format!("{e}\n(the chunk failed and changed nothing)")),
             },
-            "look" => self.look(args, None),
+            "look" => self.look(args),
             "probe" => self.probe(args),
             "log" => Ok(self.s.program(&self.name)),
             "save" => {
@@ -2202,7 +2183,7 @@ impl Server {
                     frames::retry(&mut self.hand_frames)?;
                     if self.hand_frames.as_ref().is_some_and(|r| r.chunk != self.s.log.len()) {
                         let identity = self.replay.identity(&self.s.program(&self.name), self.s.st.borrow().width)?;
-                        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), self.s.log.len(), &identity))?;
+                        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), self.s.log.len(), &identity, None))?;
                     }
                 }
                 frames::with(&mut self.hand_frames, || {
@@ -2558,7 +2539,7 @@ fn run(args: &[String]) -> Result<(), String> {
             state_dump::write_chunk(&s, i + 1, Path::new(&d))?;
         }
         if frames {
-            frames::chunk_end(s.canvas().as_deref(), i + 1, batch.identity())?;
+            frames::chunk_end(s.canvas().as_deref(), i + 1, batch.identity(), None)?;
         }
         if batch.completed(&s, i + 1)? { break; }
     }
@@ -2948,7 +2929,7 @@ mod tests {
         let c = Canvas::new_window(4800, 1.25, [0.8; 3], Some(paint::Crop { units: [400.0, 300.0, 600.0, 500.0], margin: 0.0 }))
             .with_size_mm(200.0).with_paper(paint::paper::Paper::drawing(3));
         let mask = std::sync::Arc::new(paint::Mask::from_fn(c.frame(), |_, _| 1.0));
-        s.st.borrow_mut().canvas = Some(c);
+        s.st.borrow_mut().canvas.install(Some(c));
         s.run(r#"p = pastel(pile{{"vermilion", 1}}, {kind="soft"})"#).unwrap();
         let crop = [440.0, 340.0, 560.0, 460.0];
         let v = look::View { crop: Some(crop), overlays: vec![mask], ..look::View::default() };
@@ -2983,7 +2964,7 @@ mod tests {
     fn reference_looks_do_not_bypass_stick_pose_gating() {
         for paper in [false, true] {
             let mut server = Server {
-                name: "test".into(), build: 0, s: Session::new(160).unwrap().with_paper(paper).unwrap(),
+                name: "test".into(), optics: Default::default(), build: 0, s: Session::new(160).unwrap().with_paper(paper).unwrap(),
                 frames: false, written: None, replayed: 0, scratch: None, display: None,
                 replay: replay_checkpoint::Live::new(), hand_frames: None,
                 #[cfg(feature = "state-store")] committed: None,
@@ -2991,7 +2972,7 @@ mod tests {
             };
             for flag in ["--pose", "--side"] {
                 let args = ["--ref", "missing.jpg", flag, "garbage"].map(String::from);
-                let e = server.look(&args, None).unwrap_err();
+                let e = server.look(&args).unwrap_err();
                 assert!(e.contains(if paper { "go with --hold" } else { "paper-and-pastel switch" }), "{e}");
             }
         }

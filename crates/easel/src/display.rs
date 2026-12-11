@@ -79,19 +79,18 @@ impl Publication {
         Ok(())
     }
 
-    pub fn render(self, optics: paint::PreparedOptics, cancel: &AtomicBool) -> Result<(), String> {
+    pub fn render(self, optics: &paint::PreparedOptics, cancel: &AtomicBool) -> Result<(), String> {
         for preset in crate::look::DISPLAY_PRESETS {
             if cancel.load(Ordering::Acquire) {
                 return Ok(());
             }
-            let seen = optics.seen_lit(preset.light.0, preset.light.1, 1.0);
             for (view, path) in &self.views {
                 if cancel.load(Ordering::Acquire) {
                     return Ok(());
                 }
                 let mut lit = view.clone();
                 lit.light = Some(preset.light);
-                let (_, _, png) = crate::look::render_pixels(optics.frame(), &lit, &seen)?;
+                let (_, _, png) = crate::look::render_prepared(optics, &lit)?;
                 self.write(&preset, path, &png)?;
             }
         }

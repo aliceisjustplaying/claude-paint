@@ -105,10 +105,10 @@ fn lose(lua: &Lua, st: &S, m: Value, o: Option<Table>) -> Result<usize> {
         let want = pile.mix.color;
         held.wipe(0.9);
         held.load(paint, load);
-        time::trip(st, want);
+        time::trip(st, want)?;
         let g = Gesture::new(pts).pressure(p0, p1).ramps(0.25, 0.6);
         time::verb(st, Verb::Marks, |s| {
-            s.canvas.as_mut().ok_or_else(crate::api::no_canvas)?.drag(&mut held, &g, None);
+            s.canvas.edit()?.drag(&mut held, &g, None);
             Ok(())
         })?;
     }

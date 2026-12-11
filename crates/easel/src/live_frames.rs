@@ -8,7 +8,7 @@ pub fn ground_signature(c: &Canvas) -> u64 {
     })
 }
 
-pub fn write(c: &Canvas, ground: u64, dir: &Path, chunk: usize) -> Result<(), String> {
+pub fn write(c: &Canvas, ground: u64, dir: &Path, chunk: usize, image: &image::RgbImage) -> Result<(), String> {
     let path = dir.join(format!("{chunk:06}.jpg"));
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let exists = path.try_exists().map_err(|e| e.to_string())?;
@@ -27,12 +27,10 @@ pub fn write(c: &Canvas, ground: u64, dir: &Path, chunk: usize) -> Result<(), St
     }
     let start = std::time::Instant::now();
     let f = c.window();
-    let pixels = c.seen_lit(crate::GALLERY_LIGHT.0, crate::GALLERY_LIGHT.1, 1.0);
-    let image = image::RgbImage::from_raw(f.w as u32, f.h as u32, crate::output::rgb8(&pixels, f.w)).ok_or("frame: bad buffer")?;
     let scale = 1920.0 / f.w.max(f.h) as f64;
     let width = (f.w as f64 * scale).round().max(1.0) as u32;
     let height = (f.h as f64 * scale).round().max(1.0) as u32;
-    let image = crate::output::thumbnail(&image, width, height);
+    let image = crate::output::thumbnail(image, width, height);
     let mut bytes = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90).encode_image(&image).map_err(|e| e.to_string())?;
     atomic_write(&path, &bytes)?;
@@ -99,6 +97,13 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write(c: &Canvas, ground: u64, dir: &Path, chunk: usize) -> Result<(), String> {
+        let f = c.window();
+        let pixels = c.seen_lit(crate::GALLERY_LIGHT.0, crate::GALLERY_LIGHT.1, 1.0);
+        let image = image::RgbImage::from_raw(f.w as u32, f.h as u32, crate::output::rgb8(&pixels, f.w)).unwrap();
+        super::write(c, ground, dir, chunk, &image)
+    }
 
     #[test]
     fn portrait_frames_fit_the_long_side_and_existing_frames_are_untouched() {

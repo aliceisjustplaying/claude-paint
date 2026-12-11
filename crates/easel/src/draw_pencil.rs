@@ -187,7 +187,7 @@ fn stick_stroke(lua: &Lua, st: &S, p: &Table, pts: &[(f32, f32)], force: &[f32],
         })
         .collect();
     let (volume, length, facets) = crate::time::verb_dry(st, crate::time::Verb::Pass, |s| {
-        let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+        let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
         let l = c.stick_stroke(&mut stick, &sp);
         c.tally_mut().secs += l.secs as f64 + 0.25;
         Ok((l.volume_mm3, stick.length_mm, stick.facets.clone()))
@@ -242,7 +242,7 @@ fn draw_marks(st: &S, p: &Table, marks: &[Mark], seed: u64) -> Result<f32> {
     let lead = lead_of(p)?;
     let mut worn: f32 = p.get::<Option<f32>>("worn")?.unwrap_or(0.0);
     let drawn = crate::time::verb(st, crate::time::Verb::Pass, |s| {
-        let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+        let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
         let mut drawn = 0.0;
         for (k, m) in marks.iter().enumerate() {
             let d = c.draw(&lead, m, worn, seed.wrapping_add(k as u64 * 0x9E37));
@@ -511,7 +511,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
                 o => return err(format!("erase: want a mask or points, got {}", o.type_name())),
             };
             let mut s = st1.borrow_mut();
-            let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+            let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
             c.erase(&m, strength);
             s.mark_effects += 1;
             Ok(())
@@ -528,7 +528,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             };
             let mut s = st1.borrow_mut();
             let paper = s.paper;
-            let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+            let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
             if !c.drawing_optics() {
                 c.fix_drawing(m.as_deref());
             }
@@ -775,7 +775,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
                     }
                     let (force, speed) = (force.unwrap_or(SMUDGE_PATH_FORCE), speed.unwrap_or(SMUDGE_PATH_SPEED));
                     crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| {
-                        let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+                        let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
                         let radius = (paint::pastel::pad_area(force, pad) / std::f32::consts::PI).sqrt();
                         validate_pastel_path(c, &pts, Some(radius))?;
                         let secs = c.rub(&pts, force, pad, speed);
@@ -801,7 +801,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
                     };
                     let o = AreaRub { force, pad_mm2: pad, speed, angle_deg: angle, passes, pattern };
                     crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| {
-                        let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+                        let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
                         let out = c.rub_area(&m, o).map_err(mlua::Error::runtime)?;
                         c.tally_mut().secs += out.secs as f64 + 0.5;
                         Ok(0)
@@ -845,7 +845,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
                 }
                 v => return err(format!("lay_sheet: tone is parts of tubes, {{{{\"lead white\", 3}}, ...}}, not a {}", v.type_name())),
             };
-            let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+            let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
             // the sheet's thickness and pores: a drawing paper of that grammage (paper.rs)
             let paper = paint::paper::Paper { grammage, ..paint::paper::Paper::drawing(0) };
             let mu = c.mean_micro_um().unwrap_or(8.0);
@@ -856,7 +856,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
         let st1 = st.clone();
         g.set("lift_sheet", lua.create_function(move |_, ()| {
             let mut s = st1.borrow_mut();
-            let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+            let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
             if !c.lift_sheet() {
                 return err("lift_sheet: no sheet lies on the picture");
             }
@@ -881,7 +881,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
                 return err("blow: distance 5–500 mm, speed 1–80 m/s (a hard blow 12, peaks to 64; a bulb 20–60), nozzle 1–40 mm (lips about 8)");
             }
             crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| {
-                let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+                let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
                 let v = c.blow_pastel(x, y, h, u, d);
                 c.tally_mut().secs += 1.5;
                 Ok(v)
@@ -897,7 +897,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
                 return err("tap: g, the board's acceleration in gravities (a tapped edge 50–400; an upright sheet 1)");
             }
             crate::time::verb_dry(&st1, crate::time::Verb::Pass, |s| {
-                let c = s.canvas.as_mut().ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
+                let c = s.canvas.try_mut()?.ok_or_else(|| mlua::Error::runtime("no canvas yet: call canvas{} first"))?;
                 let v = c.tap_pastel(a);
                 c.tally_mut().secs += 3.0;
                 Ok(v)
@@ -1031,7 +1031,7 @@ work(everywhere(), {hand="body", pile=pile{{"lead white", 1}}, coverage=3, fill=
         std::fs::remove_file(&path).unwrap();
         assert!(restored.canvas().unwrap().sealed_drawing_guide());
         assert!(restored.program("sealed").lines().any(|line| line == mark));
-        restored.st.borrow_mut().canvas.as_mut().unwrap().dry();
+        restored.st.borrow_mut().canvas.edit().unwrap().dry();
         let dry_pixels = restored.canvas().unwrap().pixels().to_vec();
         run(&mut restored, "erase(everywhere(), {strength=1})");
         assert_eq!(restored.canvas().unwrap().pixels(), dry_pixels);

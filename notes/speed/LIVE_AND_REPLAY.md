@@ -1,8 +1,8 @@
 # Claude Paint performance results
 
-The largest gain was a wet-canvas point probe in an open session, from 10.402 ms to 0.081 ms (128×). Starting a new CLI client for each probe took 15.462 ms before and 3.600 ms after (4.30×). Across eight short renders the sum of median wall times fell from 7.321 s to 6.807 s, a 7.0% reduction. Washes gained the most, at 1.65× on engines 5 and 9.
+The sum of median wall times for eight short renders fell from 7.306 s to 4.521 s, a 38.1% reduction (1.62×). The previous pass measured 6.807 s for the same eight fixtures. The largest new improvement is the brushed ground at 2.13×. The largest total speedup is a wet-canvas point probe at 128.12× in an open session and 4.03× with CLI startup included.
 
-The project-wide 100× and half-size targets remain unmet. The 90 tracked Rust files under the two crates’ src directories went from 64,482 to 64,232 lines, including inline tests. The patch adds 813 lines and removes 1,063 for a net reduction of 250 (0.39%). I kept the older engines, references, tests and file formats. The largest remaining cost in the sampled brush-ground render was physical paint exchange between bristles and pixels.
+The project-wide 100× and half-size targets remain unmet. Counting the 90 tracked Rust files under both crates’ src directories, including inline tests, the patch removes 1,543 lines and adds 1,249. The net change is 64,482 to 64,188 lines (294 fewer, 0.46%). I kept older engine behavior, file formats and reference checks. Timing samples still put most of the cold ground cost in paint exchange between bristles and pixels.
 
 ## Changes on codex/paint-speed
 
@@ -12,6 +12,9 @@ Base commit `50310a56`. The live checkout and remote branches are unchanged.
 - `299fcfff` batches checkpoint writes, shares the existing box blur, defers linen creation on ground-cache hits and reduces copying and scheduling in solvent steps.
 - `2d3dce6f` lights a requested rectangle with shadows from the whole canvas. A regression test compares it to the same rectangle in a full render, bit for bit.
 - `288d3c61` reuses prepared optics between commands, shares gallery rendering across frame writers, consolidates looks and surveys, parallelizes squint and saves the rollback file on first mutable access. Read-only Lua chunks can skip the backup.
+- `540c91c1` consolidates legacy fir and broadleaf painting and shares point conversion with drawn outlines and rocks.
+- `ec45ba83` shares the contact calculation across brush engines and drops zero-weight pixels before the second pass. During raw RGB ground preparation the wet buffer starts empty. The specialized path tracks the five primaries and three residuals that can be nonzero in those passes, while keeping stroke order and all ten paint properties. It returns to the general brush path before painting starts.
+- `8352ac7a` calculates the crop and checks for a valid prepared ground before allocating the empty canvas.
 
 Prepared optics retain roughly 32 bytes per pixel for one current canvas up to 5,760,000 pixels (about 176 MiB at the limit). Larger frames bypass the persistent cache. An active background display job can keep its own reference until it finishes. Starting a chunk or putting a canvas aside releases the server’s reference. A cold probe after reopening can still pay the cost of preparing the frame. The tests used small scenes, so these results do not predict performance or peak memory for full paintings.
 
@@ -25,38 +28,37 @@ macOS, Apple silicon, Rust 1.98.1, same machine and release settings for both bu
 
 | Workload | Before (ms) | After (ms) | Speedup |
 | --- | ---: | ---: | ---: |
-| wet-commit | 1275.085 | 1131.795 | 1.13× |
-| wet-point | 10.402 | 0.081 | 127.96× |
-| wet-region | 10.685 | 0.196 | 54.41× |
-| wet-value | 10.803 | 3.965 | 2.72× |
-| wet-companions | 16.675 | 4.319 | 3.86× |
-| wet-squint | 13.791 | 6.813 | 2.02× |
-| wet-cli-point | 15.462 | 3.600 | 4.30× |
-| wait-commit | 79.451 | 60.857 | 1.31× |
-| wait-point | 7.705 | 0.080 | 96.46× |
-| wait-region | 7.173 | 0.175 | 41.00× |
-| wait-value | 8.027 | 3.952 | 2.03× |
-| wait-companions | 12.597 | 4.037 | 3.12× |
-| wait-squint | 11.950 | 5.979 | 2.00× |
-| wait-cli-point | 11.853 | 3.275 | 3.62× |
-| r19 | 2053.686 | 2022.887 | 1.02× |
-| mixed | 183.720 | 179.673 | 1.02× |
-| wash | 490.067 | 297.701 | 1.65× |
-| ground | 999.431 | 980.740 | 1.02× |
-| sampler | 1410.068 | 1385.721 | 1.02× |
-| mixed9 | 188.270 | 183.152 | 1.03× |
-| wash9 | 515.594 | 312.066 | 1.65× |
-| sampler9 | 1479.831 | 1445.506 | 1.02× |
-| Sum of eight scene medians | 7320.668 | 6807.447 | 1.08× |
+| wet-commit | 1270.918 | 1112.239 | 1.14× |
+| wet-point | 10.965 | 0.086 | 128.12× |
+| wet-region | 11.220 | 0.185 | 60.76× |
+| wet-value | 10.046 | 3.979 | 2.52× |
+| wet-companions | 16.410 | 4.696 | 3.49× |
+| wet-squint | 13.882 | 6.818 | 2.04× |
+| wet-cli-point | 16.073 | 3.992 | 4.03× |
+| wait-commit | 82.446 | 61.867 | 1.33× |
+| wait-point | 7.432 | 0.088 | 83.97× |
+| wait-region | 7.647 | 0.185 | 41.28× |
+| wait-value | 8.690 | 3.965 | 2.19× |
+| wait-companions | 12.318 | 4.683 | 2.63× |
+| wait-squint | 11.968 | 6.853 | 1.75× |
+| wait-cli-point | 12.213 | 3.643 | 3.35× |
+| r19 | 2056.041 | 1356.794 | 1.52× |
+| mixed | 183.310 | 170.607 | 1.07× |
+| wash | 484.621 | 294.117 | 1.65× |
+| ground | 995.401 | 467.547 | 2.13× |
+| sampler | 1406.486 | 827.950 | 1.70× |
+| mixed9 | 188.677 | 180.534 | 1.05× |
+| wash9 | 503.800 | 311.499 | 1.62× |
+| sampler9 | 1487.351 | 912.138 | 1.63× |
+| Sum of eight scene medians | 7305.687 | 4521.185 | 1.62× |
 
-## Verification and limitations
+## Verification and limits
 
-- Built both versions with `cargo build --release --locked -p easel` (28.7 s and 18.6 s with different build caches). `cargo check --workspace --all-features --tests --offline` passed. `git diff --check 50310a56` passed.
-- From the repository root, `python3 compare.py /path/to/before /path/to/after > comparison.csv` took 57.9 s. All 132 measurements agreed by workload on SHA-256 of the checked outputs. The eight scenes matched across 22 chunk digests excluding elapsed time and all final PNG bytes. The live checks compare probe replies, view PNGs and hand-frame PNGs. This samples behavior and cannot prove equivalence for every possible log.
-- A separate four-session check (5.9 s) compared both builds with asynchronous display on and off. A failed edit left a region probe unchanged, a successful edit changed it, and the pre-edit survey, gridded crop and their companions remained byte-identical.
-- `scripts/test` first ran in 137 s with several macOS temporary path mismatches and missing sparse-checkout images. After including the six unchanged reference PNGs from Git and using `TMPDIR=/private/tmp scripts/test`, the run took 125 s and exited 1. Of 60 checks, 57 passed, one was the registered knife-skim failure and two failed. The runner printed macOS warnings about the unsupported pkill session flag. No test servers were left running.
-- The baseline package check found a Python bytecode file left by the separate thinner invocation. After removing that file, `PYTHONDONTWRITEBYTECODE=1 notes/thinner/baseline/tools/verify_package.sh` passed in 3.6 s, including all hashes and 27 reconstructed checkpoints. That brings the verified total to 58 of 60.
-- The unresolved check is `scripts/thinner_check2`. Both the original and changed release executables failed on historical engine-3 state tolerances for overlap, rag and wait, including explicit zero thinner. All six reference images met tolerance. The entire output from each release build and the second gate’s check matched byte for byte (SHA-256 `18c4f09d7cb0f21060d280606703b21b034940293f9fd68090445739e6922a3d`). No expected values or tolerances were edited.
-- The new first-edit rollback test passed separately. Four targeted tests for ground optics, cache reuse, packed paint and layer release passed in 2.3 s. The gate also passed its existing rollback, scratch-memory, replay, old-log, live-frame and lighting checks.
+- `cargo build --release --locked --offline -p easel` built the original and final versions in 26.2 s and 8.5 s with different build caches. `cargo check --workspace --all-features --tests --locked --offline` passed in 6.5 s. `git diff --check 50310a56` passed.
+- `python3 compare.py /path/to/before /path/to/after > comparison.csv` took 51.1 s from the repository root. All 132 measurements agreed by workload on the SHA-256 hashes of the checked outputs. The eight scenes matched across 22 chunk digests excluding elapsed time and all final PNG bytes. The live checks compare probe replies, PNGs and hand frames.
+- `python3 verify.py /path/to/before /path/to/after` took 17.6 s and compared brush strokes and two brushed ground layers on engines 1, 2, 3, 4, 5, 7, 8 and 9. The 16 engine cases and one legacy tree scene agreed on chunk digests and final PNGs. The tree fixture produced 127 fir strokes and 4,339 broadleaf marks. The script also compares cache hits to a fresh render and tests automatic recovery from a truncated cache entry in isolated temporary directories. Median cache-hit wall time over seven runs was 65.83 ms before and 60.92 ms after.
+- The separate ground tests passed in 1.5 s, including a new test comparing saved canvas bytes from the fast path and general brush calculation on whole and cropped frames. A separate four-session test (6.0 s) compared synchronous and asynchronous display, including rollback, edits, a survey, grid and companion images.
+- `TMPDIR=/private/tmp scripts/test` ran 60 checks in 129 s. **58 passed.** The remaining results were the registered knife-skim failure and a historical state tolerance failure in `thinner-check2` (exit 1 overall). Reference-package verification passed. The macOS runner also printed unsupported pkill session-option warnings.
+- The thinner report matched the original release's output byte for byte (SHA-256 `18c4f09d7cb0f21060d280606703b21b034940293f9fd68090445739e6922a3d`). The same overlap, rag and wait fixtures exceed engine-3 state tolerances with omitted and explicit zero thinner. All six reference images meet tolerance. No expected answers or tolerances were changed.
 
-No pending user decisions. Changes remain on the task branch for review.
+These checks sample behavior. They cannot establish equivalence for every painting. No pending user decisions.

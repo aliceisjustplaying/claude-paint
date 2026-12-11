@@ -799,87 +799,18 @@ impl Session {
 
     /// The session as a replayable program.
     pub fn program(&self, name: &str) -> String {
-        let mut s = String::new();
+        let st = self.st.borrow();
+        let b = &st.tubes;
+        let mut s = String::with_capacity(640 + self.log.iter().map(|c| c.src.len() + 16).sum::<usize>());
         let _ = writeln!(s, "-- easel session {name:?}: a painting replayed chunk by chunk.");
         let _ = writeln!(s, "-- Each {MARK:?} line starts one chunk as it was run at the easel.");
-        let tubes = self.st.borrow().tubes.name;
-        if paint::palette::default_box() != Some(tubes) {
-            let _ = writeln!(s, "{BOX_MARK} {tubes}");
+        if paint::palette::default_box() != Some(b.name) {
+            let _ = writeln!(s, "{BOX_MARK} {}", b.name);
         }
-        let engine = self.st.borrow().tubes.engine;
-        if engine != 1 {
-            let _ = writeln!(s, "{ENGINE_MARK} {engine}");
-        }
-        if self.st.borrow().tubes.quarter_tiles {
-            let _ = writeln!(s, "{TILES_MARK} quarter");
-        }
-        if self.st.borrow().tubes.adaptive_sweep {
-            let _ = writeln!(s, "--@ adaptive-sweep");
-        }
-        if self.st.borrow().tubes.knife_skim {
-            let _ = writeln!(s, "{KNIFE_SKIM_MARK}");
-        }
-        if self.st.borrow().tubes.carried_paint {
-            let _ = writeln!(s, "{CARRIED_PAINT_MARK}");
-        }
-        if self.st.borrow().tubes.limbs_join_nearest {
-            let _ = writeln!(s, "{LIMBS_MARK}");
-        }
-        if self.st.borrow().tubes.reload_finite {
-            let _ = writeln!(s, "{RELOAD_FINITE_MARK}");
-        }
-        if self.st.borrow().tubes.blend_feather {
-            let _ = writeln!(s, "{BLEND_FEATHER_MARK}");
-        }
-        if self.st.borrow().tubes.brush_skim {
-            let _ = writeln!(s, "{BRUSH_SKIM_MARK}");
-        }
-        if self.st.borrow().tubes.blend_at_masks {
-            let _ = writeln!(s, "{BLEND_MARK}");
-        }
-        if self.st.borrow().tubes.glaze_film {
-            let _ = writeln!(s, "{GLAZE_FILM_MARK}");
-        }
-        if self.st.borrow().tubes.liquid_film_levels {
-            let _ = writeln!(s, "{LIQUID_FILM_LEVELS_MARK}");
-        }
-        if self.st.borrow().tubes.sealed_drawing_guide {
-            let _ = writeln!(s, "{SEALED_DRAWING_GUIDE_MARK}");
-        }
-        if self.st.borrow().tubes.drawing_optics {
-            let _ = writeln!(s, "{DRAWING_OPTICS_MARK}");
-        }
-        if self.st.borrow().tubes.rag_lift {
-            let _ = writeln!(s, "{RAG_LIFT_MARK}");
-        }
-        if self.st.borrow().tubes.full_palette_refuses {
-            let _ = writeln!(s, "{FULL_PALETTE_MARK}");
-        }
-        if self.st.borrow().tubes.pastel_current_heap {
-            let _ = writeln!(s, "{PASTEL_HEAP_MARK}");
-        }
-        if self.st.borrow().tubes.calls_agree {
-            let _ = writeln!(s, "{CALLS_AGREE_MARK}");
-        }
-        if self.st.borrow().width == SKETCH_WIDTH {
-            let _ = writeln!(s, "{SKETCH_MARK}");
-        }
-        // only a painting width other than the legacy one is named (test sessions use small widths)
-        let width = self.st.borrow().width;
-        if width != LEGACY_WIDTH && WIDTHS.contains(&width) {
-            let _ = writeln!(s, "{WIDTH_MARK} {width}");
-        }
-        // (our switches after main's head lines)
-        if self.st.borrow().tubes.drain {
-            let _ = writeln!(s, "{DRAIN_MARK}");
-        }
-        if self.st.borrow().paper {
-            let _ = writeln!(s, "{PAPER_MARK}");
-        }
-        let material = self.st.borrow().tubes.material;
-        if material != 0 {
-            let _ = writeln!(s, "{MATERIAL_MARK} {material}");
-        }
+        if b.engine != 1 { let _ = writeln!(s, "{ENGINE_MARK} {}", b.engine); }
+        write_switches(&mut s, b, st.width);
+        if st.paper { let _ = writeln!(s, "{PAPER_MARK}"); }
+        if b.material != 0 { let _ = writeln!(s, "{MATERIAL_MARK} {}", b.material); }
         for (i, c) in self.log.iter().enumerate() {
             let _ = writeln!(s, "\n{MARK} {}", i + 1);
             s.push_str(&c.src);
@@ -1428,109 +1359,105 @@ fn unaddressed(e: &str) -> String {
     out
 }
 
-/// The box a session file names in its head (`BOX_MARK` lines before the
-/// first chunk): None if it names none (it was painted from the default box).
-pub fn logged_box(text: &str) -> Result<Option<String>, String> {
-    let mut found = None;
-    for l in text.lines() {
-        let l = l.trim();
-        if l.starts_with(MARK) {
-            break;
+// The same ordered list controls new paintings, old logs and their
+// canonical export. A missing switch in a saved log always means off.
+macro_rules! painting_switches {
+    ($($field:ident => $mark:ident),+ $(,)?) => {
+        fn set_switches(b: &mut Palette, enabled: impl Fn(&str) -> bool) {
+            $(b.$field = enabled($mark);)+
         }
-        if let Some(rest) = l.strip_prefix(BOX_MARK) {
-            let name = rest.trim();
-            if name.is_empty() || !rest.starts_with(' ') {
-                return Err(format!("the log's line {l:?} names no box ({BOX_MARK} <name>)"));
+
+        fn write_switches(s: &mut String, b: &Palette, width: usize) {
+            if b.quarter_tiles { let _ = writeln!(s, "{TILES_MARK} quarter"); }
+            if b.adaptive_sweep { let _ = writeln!(s, "--@ adaptive-sweep"); }
+            $(if b.$field { let _ = writeln!(s, "{}", $mark); })+
+            if width == SKETCH_WIDTH { let _ = writeln!(s, "{SKETCH_MARK}"); }
+            if width != LEGACY_WIDTH && WIDTHS.contains(&width) {
+                let _ = writeln!(s, "{WIDTH_MARK} {width}");
             }
-            if found.is_some() {
-                return Err(format!("the log names its box twice ({BOX_MARK} lines)"));
-            }
-            found = Some(name.to_string());
+            if b.drain { let _ = writeln!(s, "{DRAIN_MARK}"); }
+        }
+    };
+}
+
+painting_switches! {
+    knife_skim => KNIFE_SKIM_MARK,
+    carried_paint => CARRIED_PAINT_MARK,
+    limbs_join_nearest => LIMBS_MARK,
+    reload_finite => RELOAD_FINITE_MARK,
+    blend_feather => BLEND_FEATHER_MARK,
+    brush_skim => BRUSH_SKIM_MARK,
+    blend_at_masks => BLEND_MARK,
+    glaze_film => GLAZE_FILM_MARK,
+    liquid_film_levels => LIQUID_FILM_LEVELS_MARK,
+    sealed_drawing_guide => SEALED_DRAWING_GUIDE_MARK,
+    drawing_optics => DRAWING_OPTICS_MARK,
+    rag_lift => RAG_LIFT_MARK,
+    full_palette_refuses => FULL_PALETTE_MARK,
+    pastel_current_heap => PASTEL_HEAP_MARK,
+    calls_agree => CALLS_AGREE_MARK,
+}
+
+fn header(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK))
+}
+
+/// Check syntax before reporting a duplicate, as older readers did.
+fn logged<T>(text: &str, mark: &str, field: &str, parse: impl Fn(&str) -> Option<T>, invalid: impl Fn(&str) -> String) -> Result<Option<T>, String> {
+    let mut found = None;
+    for line in header(text) {
+        let Some(rest) = line.strip_prefix(mark) else { continue };
+        let value = rest.strip_prefix(' ').and_then(|v| parse(v.trim())).ok_or_else(|| invalid(line))?;
+        if found.replace(value).is_some() {
+            return Err(format!("the log names its {field} twice ({mark} lines)"));
         }
     }
     Ok(found)
 }
 
+/// The box a session file names in its head (`BOX_MARK` lines before the
+/// first chunk): None if it names none (it was painted from the default box).
+pub fn logged_box(text: &str) -> Result<Option<String>, String> {
+    logged(text, BOX_MARK, "box", |v| (!v.is_empty()).then(|| v.to_string()),
+        |l| format!("the log's line {l:?} names no box ({BOX_MARK} <name>)"))
+}
+
 /// The engine version a session file names in its head (its `ENGINE_MARK`
 /// line before the first chunk): 1 if it names none.
 pub fn logged_engine(text: &str) -> Result<u32, String> {
-    let mut found = None;
-    for l in text.lines() {
-        let l = l.trim();
-        if l.starts_with(MARK) {
-            break;
-        }
-        if let Some(rest) = l.strip_prefix(ENGINE_MARK) {
-            let v = rest.strip_prefix(' ').and_then(|v| v.trim().parse::<u32>().ok()).filter(|&v| paint::supported_engine(v));
-            let Some(v) = v else {
-                return Err(format!("the log's line {l:?} names no engine this easel has ({ENGINE_MARK} <1 to {}, {}, {} or {}>)", paint::ENGINE, paint::engine7::ENGINE, paint::REACH_END, paint::PIGMENT_MIXER));
-            };
-            if found.is_some() {
-                return Err(format!("the log names its engine twice ({ENGINE_MARK} lines)"));
-            }
-            found = Some(v);
-        }
-    }
-    Ok(found.unwrap_or(1))
+    Ok(logged(text, ENGINE_MARK, "engine", |v| v.parse().ok().filter(|&v| paint::supported_engine(v)),
+        |l| format!("the log's line {l:?} names no engine this easel has ({ENGINE_MARK} <1 to {}, {}, {} or {}>)", paint::ENGINE, paint::engine7::ENGINE, paint::REACH_END, paint::PIGMENT_MIXER))?.unwrap_or(1))
 }
 
 /// The material revision a session file names in its head (its
 /// `MATERIAL_MARK` line before the first chunk): 0 if it names none.
 pub fn logged_material(text: &str) -> Result<u32, String> {
-    let mut found = None;
-    for l in text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)) {
-        if let Some(rest) = l.strip_prefix(MATERIAL_MARK) {
-            let v = rest.strip_prefix(' ').and_then(|v| v.trim().parse::<u32>().ok()).filter(|&v| (1..=paint::skin::MATERIAL).contains(&v));
-            let Some(v) = v else {
-                return Err(format!("the log's line {l:?} names no material this easel has ({MATERIAL_MARK} <1 to {}>)", paint::skin::MATERIAL));
-            };
-            if found.is_some() {
-                return Err(format!("the log names its material twice ({MATERIAL_MARK} lines)"));
-            }
-            found = Some(v);
-        }
-    }
-    Ok(found.unwrap_or(0))
+    Ok(logged(text, MATERIAL_MARK, "material", |v| v.parse().ok().filter(|v| (1..=paint::skin::MATERIAL).contains(v)),
+        |l| format!("the log's line {l:?} names no material this easel has ({MATERIAL_MARK} <1 to {}>)", paint::skin::MATERIAL))?.unwrap_or(0))
 }
 
 /// The width a session file names in its head (its `WIDTH_MARK` line before
 /// the first chunk): `LEGACY_WIDTH` if it names none.
 pub fn logged_width(text: &str) -> Result<usize, String> {
-    let mut found = None;
-    for l in text.lines() {
-        let l = l.trim();
-        if l.starts_with(MARK) {
-            break;
-        }
-        if let Some(rest) = l.strip_prefix(WIDTH_MARK) {
-            let v = rest.strip_prefix(' ').and_then(|v| v.trim().parse::<usize>().ok()).filter(|v| WIDTHS.contains(v));
-            let Some(v) = v else {
-                return Err(format!("the log's line {l:?} names no width this easel paints at ({WIDTH_MARK} <{}>)", WIDTHS.map(|w| w.to_string()).join("|")));
-            };
-            if found.is_some() {
-                return Err(format!("the log names its width twice ({WIDTH_MARK} lines)"));
-            }
-            found = Some(v);
-        }
-    }
-    Ok(found.unwrap_or(LEGACY_WIDTH))
+    Ok(logged(text, WIDTH_MARK, "width", |v| v.parse().ok().filter(|v| WIDTHS.contains(v)),
+        |l| format!("the log's line {l:?} names no width this easel paints at ({WIDTH_MARK} <{}>)", WIDTHS.map(|w| w.to_string()).join("|")))?.unwrap_or(LEGACY_WIDTH))
 }
 
 /// Whether a session file's head marks it a sketch (a `SKETCH_MARK` line
 /// before the first chunk).
 pub fn logged_sketch(text: &str) -> bool {
-    text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == SKETCH_MARK)
+    header(text).any(|l| l == SKETCH_MARK)
 }
 
 /// Whether a session file's head has the paper-and-pastel switch (a
 /// `PAPER_MARK` line before the first chunk).
 pub fn logged_paper(text: &str) -> bool {
-    text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == PAPER_MARK)
+    header(text).any(|l| l == PAPER_MARK)
 }
 
 pub fn logged_quarter_tiles(text: &str) -> Result<bool, String> {
     let mut found = false;
-    for l in text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)) {
+    for l in header(text) {
         if let Some(rest) = l.strip_prefix(TILES_MARK) {
             if rest.strip_prefix(' ').map(str::trim) != Some("quarter") || found {
                 return Err(format!("the log's line {l:?} names no work tiles this easel has, or names them twice ({TILES_MARK} quarter, at most once)"));
@@ -1547,7 +1474,7 @@ pub fn logged_quarter_tiles(text: &str) -> Result<bool, String> {
 /// Whether a session file's head has the drain switch (a `DRAIN_MARK` line
 /// before the first chunk).
 pub fn logged_drain(text: &str) -> bool {
-    text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == DRAIN_MARK)
+    header(text).any(|l| l == DRAIN_MARK)
 }
 
 /// Where the box of a new painting is set: a file `box` next to the easel's
@@ -1614,21 +1541,7 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     let Some(text) = log else {
         let mut b = find_box(configured.as_ref().map_or(Palette::fallback_box(), |c| c.0.as_str()))?;
         b.engine = paint::PIGMENT_MIXER;
-        b.knife_skim = true;
-        b.limbs_join_nearest = true;
-        b.reload_finite = true;
-        b.carried_paint = true;
-        b.glaze_film = true;
-        b.liquid_film_levels = true;
-        b.sealed_drawing_guide = true;
-        b.drawing_optics = true;
-        b.full_palette_refuses = true;
-        b.pastel_current_heap = true;
-        b.calls_agree = true;
-        b.blend_at_masks = true;
-        b.blend_feather = true;
-        b.brush_skim = true;
-        b.rag_lift = true;
+        set_switches(&mut b, |_| true);
         b.drain = true;
         return Ok(b);
     };
@@ -1640,11 +1553,11 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     if logged_paper(text) && engine < 5 {
         return Err(format!("the log's {PAPER_MARK} line (the paper-and-pastel switch) is engine 5's and later's; this log names engine {engine}; nothing ran"));
     }
-    let adaptive_sweep = text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == "--@ adaptive-sweep");
+    let adaptive_sweep = header(text).any(|l| l == "--@ adaptive-sweep");
     if adaptive_sweep && engine != 5 {
         return Err("the log's adaptive sweep switch requires engine 5".into());
     }
-    let head = |mark: &str| text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == mark);
+    let head = |mark: &str| header(text).any(|l| l == mark);
     let (knife_skim, blend_feather, brush_skim) = (head(KNIFE_SKIM_MARK), head(BLEND_FEATHER_MARK), head(BRUSH_SKIM_MARK));
     if knife_skim && !matches!(engine, paint::engine7::ENGINE | paint::REACH_END | paint::PIGMENT_MIXER) {
         return Err(format!("the log's knife skim switch ({KNIFE_SKIM_MARK}) requires engine 7, 8 or 9"));
@@ -1676,27 +1589,13 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     b.engine = engine;
     b.quarter_tiles = logged_quarter_tiles(text)?;
     b.adaptive_sweep = adaptive_sweep;
-    b.knife_skim = knife_skim;
-    b.carried_paint = head(CARRIED_PAINT_MARK);
-    b.limbs_join_nearest = text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == LIMBS_MARK);
-    b.reload_finite = head(RELOAD_FINITE_MARK);
-    b.glaze_film = text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == GLAZE_FILM_MARK);
-    b.liquid_film_levels = head(LIQUID_FILM_LEVELS_MARK);
-    b.sealed_drawing_guide = head(SEALED_DRAWING_GUIDE_MARK);
-    b.drawing_optics = head(DRAWING_OPTICS_MARK);
+    set_switches(&mut b, head);
     if b.liquid_film_levels && engine < 4 {
         return Err(format!("the log's liquid film leveling switch ({LIQUID_FILM_LEVELS_MARK}) requires engine 4 or later"));
     }
     if b.glaze_film && !paint::engine7::active(engine) {
         return Err(format!("the log's glaze film switch ({GLAZE_FILM_MARK}) requires engine 7, 8 or 9"));
     }
-    b.full_palette_refuses = text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == FULL_PALETTE_MARK);
-    b.pastel_current_heap = head(PASTEL_HEAP_MARK);
-    b.calls_agree = head(CALLS_AGREE_MARK);
-    b.blend_at_masks = text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == BLEND_MARK);
-    b.blend_feather = blend_feather;
-    b.brush_skim = brush_skim;
-    b.rag_lift = text.lines().map(str::trim).take_while(|l| !l.starts_with(MARK)).any(|l| l == RAG_LIFT_MARK);
     if b.rag_lift && !paint::engine7::active(engine) {
         return Err(format!("the log's rag lift switch ({RAG_LIFT_MARK}) requires engine 7, 8 or 9"));
     }

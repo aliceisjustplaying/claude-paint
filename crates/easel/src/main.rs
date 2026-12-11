@@ -300,8 +300,13 @@ fn private_dir(dir: &Path, uid: u32) -> bool {
         Err(_) => false,
     }
 }
+fn log_paths(name: &str) -> [PathBuf; 2] {
+    let base = root();
+    [base.join("paintings/lua").join(format!("{name}.lua")), base.join("out/easel").join(name).join("committed.lua")]
+}
 fn log_path(name: &str) -> PathBuf {
-    root().join("paintings/lua").join(format!("{name}.lua"))
+    let [log, _] = log_paths(name);
+    log
 }
 fn journal_path() -> PathBuf {
     root().join("notes/journal.md")
@@ -458,6 +463,9 @@ fn send_request(s: &mut impl Write, head: &[u8], payload: &[u8]) -> std::io::Res
 /// Read one request as `send_request` sent it: the head line and the payload, without
 /// waiting for the end of file.
 fn read_request(s: &mut impl Read) -> Result<Vec<u8>, String> {
+    // One request per connection. Fetch the header and small bodies in
+    // one read, keeping the existing length limit and read deadline.
+    let mut s = std::io::BufReader::with_capacity(256, s);
     let mut len = Vec::new();
     let mut b = [0u8; 1];
     loop {
@@ -849,7 +857,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                 }
             }
         };
-        let text = String::from_utf8_lossy(&req).to_string();
+        let text = String::from_utf8_lossy(&req);
         let (head, payload) = text.split_once('\n').unwrap_or((&text, ""));
         let mut parts = head.split('\t').map(|s| s.to_string());
         let cmd = parts.next().unwrap_or_default();
@@ -1055,7 +1063,8 @@ fn serving_status<R>(listener: &UnixListener, status: impl Fn() -> Result<String
 
 /// The session's committed record: the log as the session last wrote it.
 fn witness_path(name: &str) -> PathBuf {
-    session_dir(name).join("committed.lua")
+    let [_, witness] = log_paths(name);
+    witness
 }
 
 #[cfg(feature = "state-store")]
@@ -1097,7 +1106,7 @@ fn put_aside(name: &str) -> Result<Option<PathBuf>, String> {
 /// was changed outside the easel and is refused (`validate_log`). What happened, for the
 /// reopen to say.
 fn recover_publication(name: &str) -> Result<Option<String>, String> {
-    let (lp, wp) = (log_path(name), witness_path(name));
+    let [lp, wp] = log_paths(name);
     let pending = wp.with_extension("pending");
     let (Ok(log), Ok(next)) = (std::fs::read(&lp), std::fs::read(&pending)) else { return Ok(None) };
     let witness = std::fs::read(&wp).ok();
@@ -1127,7 +1136,7 @@ fn recover_publication(name: &str) -> Result<Option<String>, String> {
 
 /// The log and the committed record on disk both hold `expected`.
 fn validate_log(name: &str, expected: &str) -> Result<(), String> {
-    for p in [log_path(name), witness_path(name)] {
+    for p in log_paths(name) {
         let actual = std::fs::read(&p).map_err(|e| format!("session integrity: {} can't be read ({e}). The easel goes on only from the log it wrote; nothing ran.", p.display()))?;
         if actual != expected.as_bytes() {
             return Err(format!("session integrity: {} differs from the log the session wrote. The easel goes on only from the log it wrote; nothing ran.", p.display()));

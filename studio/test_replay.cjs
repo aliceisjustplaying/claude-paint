@@ -256,6 +256,20 @@ async function pollUpdate(v, i, replacement) {
       await v.page.close();
     }
     report.checks.push('first scratch keeps the painting visible until the delayed scratch image loads in normal/stream views');
+    {
+      const timeout = "`paint` stopped waiting for the easel's answer";
+      const v = await viewer(browser, [
+        ev('start'), ev('paint', {code:'uncertain()', err:true, out:timeout + '. The chunk is still running'}),
+        ev('paint', {code:'kept()', err:true, out:timeout + ', but the chunk ran: it is in the log.'}),
+        ev('jnote', {text:'test', err:true, out:"the easel didn't answer"}),
+        ev('look', {text:'whole', err:true, out:"the easel didn't answer"}),
+      ], {liveFile:false});
+      await seek(v.page, 4);
+      assert.deepEqual(await v.page.locator('#jbody .chip').allTextContents(),
+        ['⏱ paint request timed out', '🖌 paints', '⏱ journal request timed out', '⏱ view timed out']);
+      assert.deepEqual(await v.page.evaluate(() => events.filter(e => e.kind === 'paint' && paintOK(e)).map(e => e.code)), ['kept()']);
+      await v.page.close();
+    }
     const waits = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/monet-waits.json'), 'utf8')).cases;
     for (const staticMode of [false, true]) {
       const sample = waits[1];

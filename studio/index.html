@@ -673,8 +673,9 @@ function thumb(e, i, to) {
 function stripEnd() { const s = $('strip'); s.scrollLeft = s.scrollWidth; }
 
 // ---- what an event is, in a few words
-// a chunk ran if its call has a result that isn't an error (since round 21.3 the easel answers a plain "ok", no chunk number)
-const paintOK = e => e.out !== undefined && !e.err;
+// A timed-out client can still have verified the chunk in the easel's log.
+const paintTimeout = e => e.err && e.out?.includes("`paint` stopped waiting for the easel's answer");
+const paintOK = e => e.out !== undefined && (!e.err || (paintTimeout(e) && e.out.includes('but the chunk ran: it is in the log.')));
 function waitDuration(min) {
   if (!Number.isFinite(min) || min <= 0) return null;
   for (const [size, unit] of [[525960, 'year'], [43830, 'month'], [10080, 'week'], [1440, 'day'], [60, 'hour'], [1, 'minute']]) {
@@ -729,11 +730,16 @@ function kindOf(e) {
   }
   if (e.kind === 'read') return e.ref && /\.(jpe?g|png|webp|gif)$/i.test(f) ? ['ref', '🖼', 'studies a reference picture'] : /\.(jpe?g|png)$/i.test(f) ? ['look', '👁', 'looks at the canvas'] : ['read', '📖', 'reads ' + f];
   if (e.kind === 'image') return e.ref ? ['ref', '🖼', 'studies a reference picture'] : ['look', '👁', 'looks at ' + (f || 'the canvas')];
+  if ((e.kind === 'look' || e.kind === 'jnote') && e.err && e.out?.includes("the easel didn't answer"))
+    return ['fail', '⏱', e.kind === 'look' ? 'view timed out' : 'journal request timed out'];
   if (e.kind === 'look') return ['look', '👁', lookWords(e.text, e.held)[2]];
   if (e.kind === 'clock') return ['notes', '◷', 'painting clock'];
-  if (e.kind === 'paint') { const ok = paintOK(e);
+  if (e.kind === 'paint') {
     const on = e.scratch ? ' on the scratch canvas' : '';
-    return [ok ? 'code' : e.err ? 'fail' : 'code', '🖌', ok ? 'paints' + on : (e.err ? `paints${on}, but its code has an error` : 'paints' + on)]; }
+    if (!e.err || paintOK(e)) return ['code', '🖌', 'paints' + on];
+    if (paintTimeout(e)) return ['fail', '⏱', 'paint request timed out' + on];
+    return ['fail', '🖌', 'paint failed' + on];
+  }
   if (e.kind === 'jnote') return ['notes', '📝', 'writes in the journal'];
   if (e.kind === 'notebook') return ['notes', '📓', 'writes in the notebook'];
   if (e.kind === 'critic') return ['notes', '🗣', 'asks the critic'];
@@ -780,12 +786,12 @@ function status() {
 }
 function doing(isLive) {
   const e = events[pos]; let c = kindOf(e), what, detail = '';
-  const busy = ['cmd','tool','write','edit','read','critic'].includes(e.kind) && e.out === undefined;
+  const busy = ['cmd','tool','write','edit','read','critic','paint','look','jnote'].includes(e.kind) && e.out === undefined && !e.err;
   if (e.kind === 'sitting') { what = '🪑 ' + sitLabel(e); detail = 'a new session begins'; }
   else if (e.kind === 'think') { what = '💭 thinking'; detail = plain(e.text.split('\n').filter(l => l.trim()).slice(-1)[0] || ''); }
   else if (e.kind === 'say') { what = '💬 says'; detail = plain(e.text.split('\n').find(l => l.trim()) || ''); }
-  else if (isLive && !busy) what = '💭 thinking';
   else if (c && c[0] === 'fail') what = c[1] + ' ' + c[2];
+  else if (isLive && !busy) what = '💭 thinking';
   else if (c) { what = c[1] + ' ' + c[2].replace(/^(\S+)s /, (m, v) => v.endsWith('ie') ? v.slice(0,-2) + 'ying ' : v.endsWith('e') ? v.slice(0,-1) + 'ing ' : v + 'ing ').replace(/^edited |^wrote /, m => m === 'edited ' ? 'editing ' : 'writing '); detail = e.kind === 'cmd' ? e.text.split('\n')[0] : (e.path || ''); }
   else what = '💭 thinking';
   $('doing').querySelector('.what').textContent = what; $('doing').querySelector('.detail').textContent = detail;

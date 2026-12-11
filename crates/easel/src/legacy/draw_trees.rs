@@ -15,8 +15,9 @@
 
 #![allow(dead_code)]
 
-use crate::api::{S, check_keys, err, frame, mask_of, num, points, seed_of, wrap};
-use crate::draw_outline::outline_path;
+use crate::api::{S, check_keys, err, frame, num, seed_of, wrap};
+use crate::draw_outline::pts_table;
+use super::{line_of, paint_foliage, pt, range_of};
 use mlua::{AnyUserData, Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use super::broadleaf::{Clump, Group, GroupSpec, Limb, Season, Species, Touch, Tree, WoodStroke};
 use paint::{Frame, Mask};
@@ -41,30 +42,6 @@ fn detail_for(season: &Season) -> f32 {
     0.35 + 0.65 * season.leaf.clamp(0.0, 1.0)
 }
 
-fn pt(lua: &Lua, p: (f32, f32)) -> Result<Table> {
-    lua.create_sequence_from([p.0, p.1])
-}
-
-fn pts_table(lua: &Lua, pts: &[(f32, f32)]) -> Result<Table> {
-    let t = lua.create_table_with_capacity(pts.len(), 0)?;
-    for (i, p) in pts.iter().enumerate() {
-        t.raw_set(i + 1, pt(lua, *p)?)?;
-    }
-    Ok(t)
-}
-
-fn line_of(v: &Value, what: &str) -> Result<Vec<(f32, f32)>> {
-    match v {
-        Value::UserData(u) => match outline_path(u) {
-            Some((p, _)) => Ok(p),
-            None => err(format!("{what}: want an outline{{}} or points {{{{x, y}}, ...}}")),
-        },
-        Value::Table(_) => points(v),
-        Value::Nil => err(format!("{what}: missing")),
-        o => err(format!("{what}: want an outline{{}} or points, got {}", o.type_name())),
-    }
-}
-
 /// `sun=`: {x, y, z} toward the sun (x right, y down, z to you), or a
 /// world{} (its sun, turned into canvas axes).
 fn sun_of(o: &Table) -> Result<[f32; 3]> {
@@ -81,16 +58,6 @@ fn sun_of(o: &Table) -> Result<[f32; 3]> {
             Err(_) => return err("sun: want {x, y, z} (toward the sun: x right, y down, z to you) or a world{}"),
         },
         v => return err(format!("sun: want {{x, y, z}} or a world{{}}, got {}", v.type_name())),
-    })
-}
-
-fn range_of(o: &Table, k: &str, dflt: (f32, f32)) -> Result<(f32, f32)> {
-    Ok(match o.get::<Value>(k)? {
-        Value::Nil => dflt,
-        Value::Table(t) => (t.get::<Option<f32>>(1)?.unwrap_or(dflt.0), t.get::<Option<f32>>(2)?.unwrap_or(dflt.1)),
-        Value::Number(n) => (n as f32, dflt.1),
-        Value::Integer(n) => (n as f32, dflt.1),
-        v => return err(format!("{k}: want {{lo, hi}}, got {}", v.type_name())),
     })
 }
 
@@ -212,56 +179,10 @@ fn lay(lua: &Lua, trees: &[Rc<Tree>], b: &AnyUserData, opts: Option<Table>) -> R
     let opts = opts.unwrap_or(lua.create_table()?);
     check_keys(&opts, PAINT_KEYS, "tree:paint")?;
     let pick = Pick::of(Some(&opts))?;
-    let color = opts.get::<Value>("color")?;
-    if color.is_nil() {
-        return err("tree:paint: needs color= (a color, or function(touch) returning one)");
-    }
-    let load = num(&opts, "load")?.unwrap_or(0.8);
-    let every = opts.get::<Option<usize>>("every")?.unwrap_or(10).max(1);
-    let press = range_of(&opts, "pressure", (0.75, 0.05))?;
-    let ramps = range_of(&opts, "ramps", (0.1, 0.55))?;
-    let shake = num(&opts, "shake")?.unwrap_or(0.4);
-    let share = num(&opts, "share")?.unwrap_or(1.0).clamp(0.0, 1.0);
-    let fit = opts.get::<Option<bool>>("fit")?.unwrap_or(true);
-    let clip = opts.get::<Value>("clip")?;
-    if !clip.is_nil() {
-        mask_of(&clip)?;
-    }
-    let bw: f32 = b.get("width")?;
-    let mut n = 0;
-    let mut seen = 0usize;
-    for t in trees {
-        for s in t.touches.iter().filter(|s| pick.touch(t, s)) {
-            seen += 1;
-            // a deterministic share of them
-            if share < 1.0 && paint::rng::hash2(seen as i64, 7, t.seed) > share {
-                continue;
-            }
-            if n % every == 0 {
-                let c = match &color {
-                    Value::Function(g) => g.call::<Value>(touch_table(lua, t, s)?)?,
-                    c => c.clone(),
-                };
-                b.call_method::<()>("reload", (c, load))?;
-            }
-            let so = lua.create_table()?;
-            let p0 = if fit {
-                let pw: f32 = b.call_method("pressure_for", s.w.min(bw))?;
-                (pw * press.0 / 0.75).clamp(0.05, 1.0)
-            } else {
-                press.0
-            };
-            so.set("pressure", lua.create_sequence_from([p0, press.1])?)?;
-            so.set("ramps", lua.create_sequence_from([ramps.0, ramps.1])?)?;
-            so.set("shake", shake)?;
-            if !clip.is_nil() {
-                so.set("clip", clip.clone())?;
-            }
-            b.call_method::<()>("stroke", (pts_table(lua, &s.pts)?, so))?;
-            n += 1;
-        }
-    }
-    Ok(n)
+    let marks = trees.iter().flat_map(|t| t.touches.iter().filter(|s| pick.touch(t, s)).map(move |s| {
+        (s.pts.as_slice(), s.w, t.seed, move || touch_table(lua, t, s))
+    }));
+    paint_foliage(lua, b, &opts, true, marks)
 }
 
 const WOOD_KEYS: &[&str] = &["color", "load", "every", "min", "max", "twigs", "pressure", "ramps", "shake", "clip", "detail"];

@@ -17,7 +17,7 @@
 #![allow(dead_code)]
 
 use crate::api::{S, check_keys, err, frame, num, points, seed_of, wrap};
-use crate::draw_outline::{outline_corners, outline_path};
+use crate::draw_outline::{outline_corners, outline_path, pts_table};
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
 use paint::form::{Light, fall_angle};
 use super::rock::{Rock, RockKind, RockSpec};
@@ -185,14 +185,6 @@ fn rock(st: &S, o: Table) -> Result<RockU> {
     let seed = seed_of(st, &o)?;
     let r = Rock::grow(&outline, &corners, &cracks, &planes, &spec, light, seed);
     Ok(RockU { r: Arc::new(r), st: st.clone() })
-}
-
-fn pts_table(lua: &Lua, pts: &[(f32, f32)]) -> Result<Table> {
-    let t = lua.create_table_with_capacity(pts.len(), 0)?;
-    for (i, p) in pts.iter().enumerate() {
-        t.raw_set(i + 1, lua.create_sequence_from([p.0, p.1])?)?;
-    }
-    Ok(t)
 }
 
 impl UserData for RockU {

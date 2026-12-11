@@ -39,7 +39,7 @@
 use crate::api::{self, FieldBox, S, check_keys, err, frame, mask_of, no_canvas, num, pair, seed_of, support, wrap};
 use crate::time::{self, Verb};
 use crate::world::WorldU;
-use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value, Variadic};
+use mlua::{AnyUserData, Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataMethods, Value, Variadic};
 use paint::color::{luminance, to_oklab};
 use paint::{Handling, Mask, Mix, Palette, Pigment, Rgb, Stipple, Style, hex};
 use std::rc::Rc;
@@ -56,10 +56,83 @@ pub mod rock;
 
 use atmos::{Cloud, CloudField, CloudPoint, Clouds, Haze, RangeLayer, Ranges, Silhouette, Sky, SkyField};
 use growth::{Habit, Skeleton, Sward};
+use crate::draw_outline::{outline_path, pts_table};
 
 /// The styles' names: a canvas with one of them is a legacy canvas.
 const FRIEDRICH: &str = "Caspar David Friedrich (legacy)";
 const FRIEDRICH_EARLY: &str = "Caspar David Friedrich, early (legacy)";
+
+fn pt(lua: &Lua, p: (f32, f32)) -> Result<Table> {
+    lua.create_sequence_from([p.0, p.1])
+}
+
+fn line_of(v: &Value, what: &str) -> Result<Vec<(f32, f32)>> {
+    match v {
+        Value::UserData(u) => match outline_path(u) {
+            Some((p, _)) => Ok(p),
+            None => err(format!("{what}: want an outline{{}} or points {{{{x, y}}, ...}}")),
+        },
+        Value::Table(_) => api::points(v),
+        Value::Nil => err(format!("{what}: missing")),
+        o => err(format!("{what}: want an outline{{}} or points, got {}", o.type_name())),
+    }
+}
+
+fn range_of(o: &Table, k: &str, dflt: (f32, f32)) -> Result<(f32, f32)> {
+    Ok(match o.get::<Value>(k)? {
+        Value::Nil => dflt,
+        Value::Table(t) => (t.get::<Option<f32>>(1)?.unwrap_or(dflt.0), t.get::<Option<f32>>(2)?.unwrap_or(dflt.1)),
+        Value::Number(n) => (n as f32, dflt.1),
+        Value::Integer(n) => (n as f32, dflt.1),
+        v => return err(format!("{k}: want {{lo, hi}}, got {}", v.type_name())),
+    })
+}
+
+/// The two foliage APIs share a stroke sequence. Only build a Lua
+/// description at reloads where a color callback actually requests it.
+fn paint_foliage<'a, F: FnOnce() -> Result<Table>>(
+    lua: &Lua, b: &AnyUserData, opts: &Table, broadleaf: bool,
+    marks: impl Iterator<Item = (&'a [(f32, f32)], f32, u64, F)>,
+) -> Result<usize> {
+    let color = opts.get::<Value>("color")?;
+    if color.is_nil() {
+        return err(if broadleaf { "tree:paint: needs color= (a color, or function(touch) returning one)" }
+                   else { "fir:paint: needs color= (a color, or function(stroke) returning one)" });
+    }
+    let load = num(opts, "load")?.unwrap_or(0.8);
+    let every = opts.get::<Option<usize>>("every")?.unwrap_or(10).max(1);
+    let press = range_of(opts, "pressure", (0.75, 0.05))?;
+    let ramps = range_of(opts, "ramps", if broadleaf { (0.1, 0.55) } else { (0.08, 0.6) })?;
+    let shake = num(opts, "shake")?.unwrap_or(0.4);
+    let share = if broadleaf { num(opts, "share")?.unwrap_or(1.0).clamp(0.0, 1.0) } else { 1.0 };
+    let fit = opts.get::<Option<bool>>("fit")?.unwrap_or(true);
+    let clip = opts.get::<Value>("clip")?;
+    if !clip.is_nil() { mask_of(&clip)?; }
+    let bw: f32 = b.get("width")?;
+    let mut n = 0;
+    for (seen, (pts, width, seed, describe)) in marks.enumerate() {
+        if share < 1.0 && paint::rng::hash2((seen + 1) as i64, 7, seed) > share { continue; }
+        if n % every == 0 {
+            let c = match &color {
+                Value::Function(g) => g.call::<Value>(describe()?)?,
+                c => c.clone(),
+            };
+            b.call_method::<()>("reload", (c, load))?;
+        }
+        let so = lua.create_table()?;
+        let p0 = if fit {
+            let pw: f32 = b.call_method("pressure_for", width.min(bw))?;
+            (pw * press.0 / 0.75).clamp(0.05, 1.0)
+        } else { press.0 };
+        so.set("pressure", pt(lua, (p0, press.1))?)?;
+        so.set("ramps", pt(lua, ramps)?)?;
+        so.set("shake", shake)?;
+        if !clip.is_nil() { so.set("clip", clip.clone())?; }
+        b.call_method::<()>("stroke", (pts_table(lua, pts)?, so))?;
+        n += 1;
+    }
+    Ok(n)
+}
 
 /// Is this studio's canvas a legacy canvas (set up by `canvas{style=}`)?
 pub fn on(st: &S) -> bool {

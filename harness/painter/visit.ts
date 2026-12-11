@@ -76,25 +76,18 @@ export function visitMessage(studio: string, occasion: Occasion): string {
 		: `The painter reads it as soon as you finish, and it is saved in the studio as ${CRITIQUE}.`;
 	return [
 		why,
-		"Start with the whole canvas, then take only the few views that answer what you noticed there: a detail crop, the value, squint, " +
-			"mirror, relief or gallery view, the palette. Don't look again at a view you've already seen. " + read,
+		"Start with the whole canvas. " + read + " Take the views you need. Before calling the picture finished, " +
+			"check the entire canvas at full detail with `look` and `survey: true`, including passages outside the painter's question.",
 		list,
 		"Then tell the painter, as one painter talking to another, whether the picture is finished. Open your " +
 			"notes with one line that reads `Verdict: finished` or `Verdict: not finished`. Judge the picture as it " +
-			"stands now, at whatever stage it is. The picture is finished when you see no change that would make it " +
-			"clearly better as a whole, rather than different, and that is worth the risk to what already holds. A " +
-			"fault you can name isn't enough on its own. A picture can be finished early, even after its first sitting " +
-			"or as a direct painting made all at once. The stage the painter says it is in, how many sittings it has " +
-			"had and how much has changed since your last visit are no reason in themselves to call it finished or not " +
-			"finished. The painting ends when the painter ends a sitting without marks, so each point you give keeps " +
-			"it at the easel for at least another sitting. If it is finished, say what holds and stop there. If it " +
-			"isn't, don't default to touching up: what matters most may be something the picture hasn't developed yet, " +
-			"in its forms, its space, its light or the character of the place. An early picture may need building more " +
-			"than mending. Give the one to five things that matter most to the picture. For each, say what you see, " +
-			"what it does to the picture and what you would do about it. You see the painting and the journal, not the " +
-			"painter's code, masks or mixtures, so give your method as one way to try. Go with what you see rather " +
-			"than weighing every alternative, and leave the rest for a later visit. Write your notes once, as you " +
-			"would say them. Say what you would take up first: a passage on the painter's list, one off it or " +
+			"stands now. It can be finished in one sitting. Once you have checked for unfinished work, ask whether " +
+			"any change would improve the whole enough to risk what already holds. If the picture is finished, " +
+			"say what holds and stop there. Otherwise consider what the painter might still build in the forms, " +
+			"the space, the light or the character of the place. Give the one to five things that matter most. " +
+			"For each, say what you see, what it does to the picture and what you would do about it. You can see " +
+			"the painting and journal, but the painter alone knows the code, masks and mixtures. Offer a method as " +
+			"one way to try. Say what you would take up first: a passage on the painter's list, one off it or " +
 			"something across the whole picture. Your last message is what the painter gets. " + gets +
 			" The painter decides what to do with it. Once you've written your notes, your visit is over.",
 	].join("\n\n");

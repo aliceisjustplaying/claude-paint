@@ -452,6 +452,7 @@ pub fn render_pair(c: &Canvas, v: &View, seen: &[Rgb]) -> std::result::Result<((
 pub fn render_prepared(optics: &paint::PreparedOptics, v: &View) -> Result<(usize, usize, Vec<u8>), String> {
     let f = optics.frame();
     let Some((az, el)) = v.light else { return render_pixels(f, v, optics.color()) };
+    if let Some(px) = optics.prepared_light((az, el)) { return render_pixels(f, v, px); }
     let bounds = crop_bounds(f, v)?;
     let rect = f.clip(bounds).ok_or("look: canvas is empty")?;
     render_pixels(f.window(bounds), v, &optics.lit_region(rect, az, el, 1.0))

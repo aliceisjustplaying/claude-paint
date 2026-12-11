@@ -756,9 +756,6 @@ struct Server {
     // Captured at session startup, before a later rebuild can replace the executable.
     build: u64,
     s: Session,
-    // Immutable between chunks. Scratch and painting never retain each
-    // other's optics, and an async publication can outlive this cache.
-    optics: std::cell::OnceCell<std::sync::Arc<paint::PreparedOptics>>,
     frames: bool,
     replay: replay_checkpoint::Live,
     hand_frames: Option<frames::Recorder>,
@@ -1386,7 +1383,7 @@ impl Server {
         let width = committed.as_ref().and_then(|s| s.current.as_ref()).map(|(_, m)| m.painting_width).unwrap_or(width);
         let executable = std::env::current_exe().and_then(std::fs::read).map_err(|e| format!("read build identity: {e}"))?;
         let frames = like.is_none() && name != "scratch" && !name.ends_with("-scratch") && !name.starts_with("sketch");
-        let mut srv = Self { name, optics: Default::default(), build: save::fnv1a(&executable), s: Session::with_box(width, tubes).map_err(|e| e.to_string())?, frames, replay: replay_checkpoint::Live::new(), hand_frames: None, written: None, replayed: 0, scratch: None, display,
+        let mut srv = Self { name, build: save::fnv1a(&executable), s: Session::with_box(width, tubes).map_err(|e| e.to_string())?, frames, replay: replay_checkpoint::Live::new(), hand_frames: None, written: None, replayed: 0, scratch: None, display,
             #[cfg(feature = "state-store")] committed,
             #[cfg(feature = "state-store")] state_failed: false,
         };
@@ -1415,7 +1412,6 @@ impl Server {
         let (width, paper) = { let st = self.s.st.borrow(); (st.width, st.paper) };
         let mut fresh = Session::with_box(width, self.s.tube_box()).and_then(|s| s.with_paper(paper)).map_err(|e| e.to_string())?;
         fresh.chunk_limit = self.s.chunk_limit;
-        self.optics.take();
         self.s = fresh;
         self.replay = replay_checkpoint::Live::new();
         self.replay_log(&text, progress)
@@ -1549,7 +1545,6 @@ impl Server {
     }
 
     fn run_chunk(&mut self, src: &str) -> Result<session::Ran, String> {
-        self.optics.take();
         let result = frames::with(&mut self.hand_frames, || self.replay.with(|| self.s.run(src)));
         if result.is_err() {
             self.start_hand_frames((!self.s.log.is_empty()).then_some(self.s.log.len()))?;
@@ -1574,8 +1569,16 @@ impl Server {
         let dir = session_dir(&self.name);
         let gallery = self.s.canvas().map(|c| {
             let f = c.window();
-            let pixels = self.optics(&c).seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
-            let image = image::RgbImage::from_raw(f.w as u32, f.h as u32, output::rgb8(&pixels, f.w)).unwrap();
+            let optics = self.s.st.borrow().canvas.optics(true);
+            let fresh;
+            let pixels = match optics.prepared_light(GALLERY_LIGHT) {
+                Some(pixels) => pixels,
+                None => {
+                    fresh = optics.seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+                    &fresh
+                }
+            };
+            let image = image::RgbImage::from_raw(f.w as u32, f.h as u32, output::rgb8(pixels, f.w)).unwrap();
             if self.frames {
                 session::PROGRESS.keep(n);
                 let ground = self.s.st.borrow().recording_ground;
@@ -1618,13 +1621,6 @@ impl Server {
         let mut v = look::View::parse(args)?;
         v.overlays = v.mask.iter().map(|name| self.s.mask(name)).collect::<Result<_, _>>()?;
         Ok(v)
-    }
-
-    fn optics(&self, c: &Canvas) -> std::sync::Arc<paint::PreparedOptics> {
-        let capture = || std::sync::Arc::new(c.prepare_optics());
-        // Bound retained buffers to one 2400² frame (32 bytes per pixel).
-        if c.pixels().len() > LIVE_WIDTH * LIVE_WIDTH { return capture(); }
-        self.optics.get_or_init(capture).clone()
     }
 
     fn look(&mut self, args: &[String]) -> Result<String, String> {
@@ -1796,7 +1792,7 @@ impl Server {
         if let Some(pool) = &self.display && view.display_eligible() {
             let mut reply = String::new();
             pool.submit(|| {
-                let optics = self.optics(&c);
+                let optics = self.s.st.borrow().canvas.optics(false);
                 let (out, views) = render(Some(&optics), true)?;
                 let publication = display::Publication::new(views)?;
                 reply = out;
@@ -1805,9 +1801,9 @@ impl Server {
             return Ok(reply);
         }
         if !view.display_eligible() && view.light.is_none() {
-            return Ok(render(self.optics.get().map(|o| o.as_ref()), false)?.0);
+            return Ok(render(self.s.st.borrow().canvas.cached(), false)?.0);
         }
-        let optics = self.optics(&c);
+        let optics = self.s.st.borrow().canvas.optics(false);
         let (out, views) = render(Some(&optics), false)?;
         look::companions(&optics, &views);
         Ok(out)
@@ -1845,13 +1841,20 @@ impl Server {
             (i, ((b * f.scale).ceil() as usize).saturating_sub(lo).clamp(i + 1, n))
         };
         let ((px0, px1), (py0, py1)) = (span(x0, x1, f.x0, f.w), span(y0, y1, f.y0, f.h));
-        let optics = self.optics(&c);
-        let lit = optics.lit_region((px0, py0, px1, py1), GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+        let optics = self.s.st.borrow().canvas.optics(false);
+        let crop;
+        let (lit, stride) = match optics.prepared_light(GALLERY_LIGHT) {
+            Some(full) => (&full[py0 * f.w + px0..], f.w),
+            None => {
+                crop = optics.lit_region((px0, py0, px1, py1), GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+                (crop.as_slice(), px1 - px0)
+            }
+        };
         let (mut sums, mut counts) = ([[0.0f64; 3]; 2], [0usize; 4]);
         for y in py0..py1 {
             for x in px0..px1 {
                 let i = y * f.w + x;
-                let j = (y - py0) * (px1 - px0) + x - px0;
+                let j = (y - py0) * stride + (x - px0);
                 for (sum, pixel) in sums.iter_mut().zip([optics.color()[i], lit[j]]) {
                     for q in 0..3 {
                         sum[q] += pixel[q] as f64;
@@ -1886,7 +1889,8 @@ impl Server {
         }
         let v = self.view(&a)?;
         let c = self.s.canvas().ok_or("no canvas yet: the first chunk is canvas{...}")?;
-        let (_, _, png) = look::render(&c, &v)?;
+        let optics = self.s.st.borrow().canvas.optics(false);
+        let (_, _, png) = look::render_prepared(&optics, &v)?;
         let now = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgb8();
         // an image of this studio (usually an earlier look): a picture under its folder, nothing outside it
         let studio = root().canonicalize().map_err(|e| e.to_string())?;
@@ -2018,7 +2022,6 @@ impl Server {
             // one canvas at a time is in memory: the scratch canvas rests while the
             // painting is used, and the painting while the scratch canvas is
             if let Some(sc) = self.scratch.as_mut() {
-                sc.optics.take();
                 sc.s.rest().map_err(|e| format!("the scratch canvas couldn't be put aside: {e}"))?;
             }
             self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))?;
@@ -2028,7 +2031,6 @@ impl Server {
             return Err(format!("{cmd} is the painting's: it takes no --scratch"));
         }
         self.ready()?;
-        self.optics.take();
         self.s.rest().map_err(|e| format!("the painting couldn't be put aside: {e}"))?;
         let mut out = String::new();
         // reopened when first asked for, so it never holds up the painting's reopen
@@ -2964,7 +2966,7 @@ mod tests {
     fn reference_looks_do_not_bypass_stick_pose_gating() {
         for paper in [false, true] {
             let mut server = Server {
-                name: "test".into(), optics: Default::default(), build: 0, s: Session::new(160).unwrap().with_paper(paper).unwrap(),
+                name: "test".into(), build: 0, s: Session::new(160).unwrap().with_paper(paper).unwrap(),
                 frames: false, written: None, replayed: 0, scratch: None, display: None,
                 replay: replay_checkpoint::Live::new(), hand_frames: None,
                 #[cfg(feature = "state-store")] committed: None,

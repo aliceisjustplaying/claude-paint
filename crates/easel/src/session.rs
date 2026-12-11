@@ -271,6 +271,8 @@ impl CanvasSnapshot {
 pub(crate) struct LiveCanvas {
     current: Option<Canvas>,
     rollback: Rollback,
+    // A display job may keep a reference to its own immutable revision.
+    optics: std::cell::OnceCell<std::sync::Arc<paint::PreparedOptics>>,
 }
 
 #[derive(Default)]
@@ -290,10 +292,29 @@ impl std::ops::Deref for LiveCanvas {
 impl LiveCanvas {
     pub(crate) fn install(&mut self, value: Option<Canvas>) {
         assert!(matches!(self.rollback, Rollback::Idle), "replacing a live canvas during a transaction");
+        self.optics.take();
         self.current = value;
     }
 
+    pub(crate) fn cached(&self) -> Option<&paint::PreparedOptics> {
+        self.optics.get().map(|o| o.as_ref())
+    }
+
+    /// Bound the retained pixel buffers to one 2400² frame at 32 B/px.
+    /// Keep the gallery light (12 B/px) only when it fits that same budget.
+    pub(crate) fn optics(&self, gallery: bool) -> std::sync::Arc<paint::PreparedOptics> {
+        const BYTES: usize = crate::LIVE_WIDTH * crate::LIVE_WIDTH * 32;
+        let c = self.current.as_ref().expect("optics require a live canvas");
+        let n = c.pixels().len();
+        if n > BYTES / 32 { return std::sync::Arc::new(c.prepare_optics()); }
+        self.optics.get_or_init(|| {
+            let o = c.prepare_optics();
+            std::sync::Arc::new(if gallery && n <= BYTES / 44 { o.with_light(crate::GALLERY_LIGHT) } else { o })
+        }).clone()
+    }
+
     pub(crate) fn try_mut(&mut self) -> mlua::Result<Option<&mut Canvas>> {
+        self.optics.take();
         if let Rollback::Armed(deadline) = &self.rollback {
             let start = Instant::now();
             let saved = CanvasSnapshot::take(self.current.as_ref().unwrap());
@@ -1742,10 +1763,14 @@ mod tests {
     fn rollback_is_deferred_until_the_first_edit() {
         let mut live = LiveCanvas::default();
         live.install(Some(Canvas::new_window(8, 1.0, [0.5; 3], None)));
+        let old = live.optics(true);
+        assert!(old.prepared_light(crate::GALLERY_LIGHT).is_some());
+        assert!(std::sync::Arc::ptr_eq(&old, &live.optics(false)));
         live.rollback = Rollback::Armed(Rc::new(Cell::new(None)));
         assert_eq!(live.as_ref().unwrap().frame().w, 8);
         assert!(matches!(live.rollback, Rollback::Armed(_)));
         live.edit().unwrap();
+        assert!(live.cached().is_none());
         let Rollback::Saved(first) = &live.rollback else { panic!("missing backup") };
         let ptr = std::ptr::from_ref(first.as_ref());
         live.edit().unwrap();

@@ -6,6 +6,7 @@ pub struct PreparedOptics {
     color: Vec<Rgb>,
     wet: Vec<f32>,
     lighting: PreparedLighting,
+    light: Option<((f32, f32), Vec<Rgb>)>,
 }
 
 impl PreparedOptics {
@@ -30,6 +31,7 @@ impl PreparedOptics {
             frame,
             color,
             wet,
+            light: None,
             lighting: PreparedLighting::new(surface, frame.w, frame.h, um_px),
         }
     }
@@ -44,6 +46,18 @@ impl PreparedOptics {
 
     pub fn color(&self) -> &[Rgb] {
         &self.color
+    }
+
+    /// Retain one full-strength view when the caller already needs it
+    /// for a full frame and expects to reuse it for subsequent crops.
+    pub fn with_light(mut self, light: (f32, f32)) -> Self {
+        self.light = Some((light, self.seen_lit(light.0, light.1, 1.0)));
+        self
+    }
+
+    pub fn prepared_light(&self, light: (f32, f32)) -> Option<&[Rgb]> {
+        let (key, pixels) = self.light.as_ref()?;
+        (*key == light).then_some(pixels)
     }
 
     pub fn seen_lit(&self, azimuth: f32, elevation: f32, strength: f32) -> Vec<Rgb> {

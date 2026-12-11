@@ -50,6 +50,12 @@ impl PreparedOptics {
         self.lighting
             .lit(&self.color, &self.wet, azimuth, elevation, strength)
     }
+
+    /// Shade a rectangle of buffer pixels (x0, y0, x1, y1, end exclusive).
+    /// Rays still cross its edges and see the entire captured surface.
+    pub fn lit_region(&self, rect: (usize, usize, usize, usize), azimuth: f32, elevation: f32, strength: f32) -> Vec<Rgb> {
+        self.lighting.lit_region(&self.color, &self.wet, rect, azimuth, elevation, strength)
+    }
 }
 
 pub(crate) struct PreparedLighting {
@@ -118,6 +124,19 @@ impl PreparedLighting {
         elevation: f32,
         strength: f32,
     ) -> Vec<Rgb> {
+        self.lit_region(color, wet, (0, 0, self.w, self.h), azimuth, elevation, strength)
+    }
+
+    fn lit_region(
+        &self,
+        color: &[Rgb],
+        wet: &[f32],
+        (x0, y0, x1, y1): (usize, usize, usize, usize),
+        azimuth: f32,
+        elevation: f32,
+        strength: f32,
+    ) -> Vec<Rgb> {
+        assert!(x0 <= x1 && x1 <= self.w && y0 <= y1 && y1 <= self.h);
         let ambient = crate::lerp(0.3, 0.55, crate::smoothstep(10.0, 55.0, elevation));
         let (w, h) = (self.w, self.h);
         // elevation as the easel takes it, 0 to 90 degrees: overhead (90) has
@@ -162,53 +181,58 @@ impl PreparedLighting {
             let hm = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             [v[0] / hm, v[1] / hm, v[2] / hm]
         };
-        (0..w * h)
-            .into_par_iter()
-            .map(|i| {
-                let (x, y) = ((i % w) as isize, (i / w) as isize);
-                let n = self.normals[i];
-                let ndl = (n[0] * lx + n[1] * ly + n[2] * lz).max(0.0);
-                let h0 = self.shade_surface[i];
-                let mut lit = 1.0f32;
-                for &(height, dx, dy) in &rays {
-                    let ray_height = h0 + height;
-                    // (at or above the highest paint nothing further shades it:
-                    // a grazing ray, which doesn't climb, stops there at once)
-                    if ray_height >= self.shade_hi || lit == 0.0 {
-                        break;
-                    }
-                    let (px, py) = (x as f32 + dx, y as f32 + dy);
-                    if px < 0.0 || py < 0.0 || px >= w as f32 || py >= h as f32 {
-                        break;
-                    }
-                    let over = sat(round_nonnegative(px), round_nonnegative(py)) - ray_height;
-                    if over > 0.0 {
-                        // (grazing, anything higher hides the lamp)
-                        lit = if grazing {
-                            0.0
-                        } else {
-                            lit.min(1.0 - (over / (0.5 * rise)).min(1.0))
-                        };
-                    }
+        let width = x1 - x0;
+        let shade_pixel = |k: usize| {
+            let (x, y) = (x0 + k % width, y0 + k / width);
+            let i = y * w + x;
+            let n = self.normals[i];
+            let ndl = (n[0] * lx + n[1] * ly + n[2] * lz).max(0.0);
+            let h0 = self.shade_surface[i];
+            let mut lit = 1.0f32;
+            for &(height, dx, dy) in &rays {
+                let ray_height = h0 + height;
+                // (at or above the highest paint nothing further shades it:
+                // a grazing ray, which doesn't climb, stops there at once)
+                if ray_height >= self.shade_hi || lit == 0.0 {
+                    break;
                 }
-                // (a slope facing a low lamp is lit more than the flat canvas,
-                // 1; capped, so the lowest lights don't burn ridges out to
-                // white; grazing, only slopes toward the lamp are lit, by n·l
-                // itself: lz is 0)
-                let direct = if grazing { ndl * lit } else { ndl * lit / lz };
-                let diffuse = (ambient + (1.0 - ambient) * direct).min(1.6);
-                let shade = (1.0 + strength * (diffuse - 1.0)).max(0.0);
-                let wet = (wet[i] * 4.0).min(1.0);
-                let ndh = (n[0] * hv[0] + n[1] * hv[1] + n[2] * hv[2]).max(0.0);
-                let spec = (0.02 + 0.10 * wet) * ndh.powi(40) * lit;
-                let p = color[i];
-                [
-                    (p[0] * shade + spec).max(0.0),
-                    (p[1] * shade + spec).max(0.0),
-                    (p[2] * shade + spec).max(0.0),
-                ]
-            })
-            .collect()
+                let (px, py) = (x as f32 + dx, y as f32 + dy);
+                if px < 0.0 || py < 0.0 || px >= w as f32 || py >= h as f32 {
+                    break;
+                }
+                let over = sat(round_nonnegative(px), round_nonnegative(py)) - ray_height;
+                if over > 0.0 {
+                    // (grazing, anything higher hides the lamp)
+                    lit = if grazing {
+                        0.0
+                    } else {
+                        lit.min(1.0 - (over / (0.5 * rise)).min(1.0))
+                    };
+                }
+            }
+            // (a slope facing a low lamp is lit more than the flat canvas,
+            // 1; capped, so the lowest lights don't burn ridges out to
+            // white; grazing, only slopes toward the lamp are lit, by n·l
+            // itself: lz is 0)
+            let direct = if grazing { ndl * lit } else { ndl * lit / lz };
+            let diffuse = (ambient + (1.0 - ambient) * direct).min(1.6);
+            let shade = (1.0 + strength * (diffuse - 1.0)).max(0.0);
+            let wet = (wet[i] * 4.0).min(1.0);
+            let ndh = (n[0] * hv[0] + n[1] * hv[1] + n[2] * hv[2]).max(0.0);
+            let spec = (0.02 + 0.10 * wet) * ndh.powi(40) * lit;
+            let p = color[i];
+            [
+                (p[0] * shade + spec).max(0.0),
+                (p[1] * shade + spec).max(0.0),
+                (p[2] * shade + spec).max(0.0),
+            ]
+        };
+        let pixels = 0..width * (y1 - y0);
+        if pixels.len() < 4096 {
+            pixels.map(shade_pixel).collect()
+        } else {
+            pixels.into_par_iter().with_min_len(1024).map(shade_pixel).collect()
+        }
     }
 }
 
@@ -374,6 +398,12 @@ mod tests {
                     (-30.0, 90.0, 1.5),
                 ] {
                     let actual = prepared.lit(&color, &canvas.wet.vol, az, el, strength);
+                    // A window keeps the full frame as the shadow caster.
+                    let rect = (f.w / 3, f.h / 4, f.w, f.h * 3 / 4);
+                    let region = prepared.lit_region(&color, &canvas.wet.vol, rect, az, el, strength);
+                    for (y, row) in (rect.1..rect.3).zip(region.chunks_exact(rect.2 - rect.0)) {
+                        assert_eq!(bits(row), bits(&actual[y * f.w + rect.0..y * f.w + rect.2]));
+                    }
                     let expected = original.original_lit(&color, &canvas.wet.vol, az, el, strength);
                     assert_fields_close(
                         actual.iter().flatten().copied(),

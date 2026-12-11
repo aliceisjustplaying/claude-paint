@@ -270,6 +270,38 @@ async function pollUpdate(v, i, replacement) {
       assert.deepEqual(await v.page.evaluate(() => events.filter(e => e.kind === 'paint' && paintOK(e)).map(e => e.code)), ['kept()']);
       await v.page.close();
     }
+    for (const staticMode of [false, true]) {
+      const text = '**Beech** <img src=x>\n\n' + 'Trees '.repeat(370) + 'last branch';
+      const fixture = [ev('start'), ev('paint', { code:'canvas{}', out:'ok' }),
+        ev('jnote', { text, out:'noted' }), ...Array(251).fill(ev('read', {path:'guide.md'})),
+        ev('jnote', { text:'Lost entry', err:true, out:'error' }), ev('jnote', { text:'New growth' })];
+      const v = await viewer(browser, fixture, { staticMode, liveFile:false });
+      const { page } = v, entries = page.locator('#jbody .entry');
+      if (staticMode) await page.locator('#introok').click();
+      assert.equal(await entries.count(), 0);
+      await page.locator('#notesOnly').click();
+      assert.equal(await entries.count(), 1);
+      assert.equal(await entries.locator('b').textContent(), 'Beech');
+      assert.equal(await entries.locator('img').count(), 0);
+      assert.match(await entries.textContent(), /last branch$/);
+      await pollUpdate(v, fixture.length - 1, ev('jnote', { text:'New growth', out:'noted' }));
+      assert.equal(await entries.count(), 2);
+      assert.equal(await page.locator('#jbody .chip').count(), 0);
+      await seek(page, 1);
+      assert.equal(await entries.count(), 0);
+      assert.match(await page.locator('#jbody').textContent(), /No journal entries/);
+      await seek(page, 2);
+      assert.equal(await entries.count(), 1);
+      await page.getByRole('button', {name:'Activity', exact:true}).click();
+      assert.equal(await entries.count(), 1);
+      assert.equal(await page.locator('#jbody .chip').count(), 1);
+      await seek(page, fixture.length - 1);
+      assert.equal(await entries.count(), 1);
+      assert.match(await entries.textContent(), /New growth/);
+      assert.equal(await page.locator('#jbody .chip.fail').textContent(), '📝 journal entry failed');
+      await page.close();
+    }
+    report.checks.push('full journal prose, confirmed live updates, filtering past the activity window and seeking in live/static replay');
     const waits = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/monet-waits.json'), 'utf8')).cases;
     for (const staticMode of [false, true]) {
       const sample = waits[1];

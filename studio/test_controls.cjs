@@ -144,7 +144,8 @@ const check = async (name, fn) => {
     }
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#intro').isVisible(), false);
-    assert.equal(await page.evaluate(() => localStorage.getItem('studio.intro')), '1');
+    // The browser dispatches the close event after hiding the dialog.
+    await page.waitForFunction(() => localStorage.getItem('studio.intro') === '1');
     await context.close();
   });
 

@@ -141,6 +141,13 @@
   /* a reference picture the painter is studying (read from its studio's reference/): someone else's painting, never this painter's. Its own color, and a tag on the picture itself */
   #other.ref #cap2 b { color:var(--ref) } #reftag { position:absolute; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:#0b0b0d; background:var(--ref); padding:2px 8px; border-radius:0 0 4px 0; pointer-events:none; white-space:nowrap }
   #journal { background:var(--panel2); border-right:none }
+  #logmode { display:flex; gap:18px; padding:0 16px; background:var(--panel2); border-bottom:1px solid #2d2d35 }
+  #logmode button { border:0; border-radius:0; border-bottom:2px solid transparent; padding:8px 1px 6px; color:var(--dim); font-weight:550 }
+  #logmode button:hover { color:var(--fg) }
+  #logmode button[aria-pressed=true] { color:var(--acc); border-color:currentColor }
+  .entry { border-left:2px solid var(--acc); padding:2px 0 2px 13px; overflow-wrap:anywhere }
+  .entry-label { display:flex; align-items:baseline; gap:10px; color:var(--acc); font-size:.86em; font-weight:600; margin-bottom:5px }
+  .entry-label time { font:normal .9em var(--mono); color:var(--dim) }
   #jbody { flex:1; min-height:0; overflow:auto; padding:12px 16px 16px }
   .th { margin:10px 0 12px; padding:2px 0 2px 13px; border-left:2px solid #5e5e6d; font-size:15px; line-height:1.6; color:var(--soft); word-break:break-word }
   .th.last { color:#ffffff } .say { margin:13px 0; color:var(--fg); font-size:15px; line-height:1.6; word-break:break-word }
@@ -199,6 +206,8 @@
     #whole .box:has(img:not([src])) { min-height:180px }
     #other .box { height:auto }
     #other img { position:relative; display:block; height:auto; max-height:180px }
+    #logmode { order:1; position:sticky; bottom:0; border-top:1px solid #2d2d35; justify-content:center; gap:26px }
+    #logmode button { min-height:40px }
     #jbody { flex:none; max-height:none; overflow:visible }
     #viewpane:has(#pip:not([hidden])) { display:flex }
     #pip { flex:none; align-self:stretch; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,130px); align-items:center; max-height:none; margin:6px 8px 8px; gap:8px }
@@ -284,7 +293,13 @@
     <div id="pband" hidden aria-label="Palette"></div>
     <a id="finished" hidden>See the exported painting →</a>
   </section>
-  <section class="pane" id="journal"><div id="jbody"></div></section>
+  <section class="pane" id="journal">
+    <div id="logmode" role="group" aria-label="Painter log">
+      <button aria-pressed="true" aria-controls="jbody">Activity</button>
+      <button aria-pressed="false" aria-controls="jbody" id="notesOnly">Journal</button>
+    </div>
+    <div id="jbody"></div>
+  </section>
 </main>
 <footer>
   <div id="strip"></div>
@@ -309,7 +324,7 @@
 <dialog id="intro" aria-label="About the studio">
   <b>You're watching an AI model paint.</b> It writes every brushstroke as code, and a simulation of bristles, wet paint and linen carries it out.
   The big picture is the painting as it last saw it whole; when it studies a detail up close, squints or checks the picture in grays, that view shows below it.
-  Its thinking runs beside the picture. <span class="live">LIVE</span> means it's working right now.
+  Activity shows the painter’s actions and notes. Choose Journal to read just the entries written up to this point. <span class="live">LIVE</span> means it's working right now.
   Press <b>▶ Replay</b> to watch the painting grow, or tap the painter's name at the top to choose another.
   <div class="row"><a href="/">See the finished paintings</a><button id="introok" autofocus>Got it</button></div>
 </dialog>
@@ -740,7 +755,7 @@ function kindOf(e) {
     if (paintTimeout(e)) return ['fail', '⏱', 'paint request timed out' + on];
     return ['fail', '🖌', 'paint failed' + on];
   }
-  if (e.kind === 'jnote') return ['notes', '📝', 'writes in the journal'];
+  if (e.kind === 'jnote') return e.err ? ['fail', '📝', 'journal entry failed'] : ['notes', '📝', 'writes in the journal'];
   if (e.kind === 'notebook') return ['notes', '📓', 'writes in the notebook'];
   if (e.kind === 'critic') return ['notes', '🗣', 'asks the critic'];
   if (e.kind === 'cmd') {
@@ -800,20 +815,25 @@ function doing(isLive) {
 // ---- code
 // easel tool sessions: the painting is the chunks that ran, in order
 const PAINTED = 'paintings/lua/painting.lua', SCRATCHED = 'paintings/lua/scratch.lua';
-let replayEvents = null, replayCwd = '', replayRevision = 0, fileScan = null, sourceViews = new Map(), paintCounted = 0, replayHasPaint = false;
+let replayEvents = null, replayCwd = '', replayRevision = 0, fileScan = null, sourceViews = new Map(), replayScanned = 0, replayHasPaint = false, noteIndexes = [];
 function invalidateReplay(i) {
   replayRevision++;
-  paintCounted = 0; replayHasPaint = false;
+  replayScanned = 0; replayHasPaint = false; noteIndexes = [];
   if (fileScan && i <= fileScan.at) fileScan = null;
   for (const [p, s] of sourceViews) if (i <= s.at) sourceViews.delete(p);
   journalItems.delete(i + 1);  // image suppression and sitting gaps depend on the preceding event
   for (const k of journalItems.keys()) if (k >= i && events[k]?.kind === 'paint') journalItems.delete(k);
 }
+function savedEntry(e) { return e.kind === 'jnote' && e.out !== undefined && !e.err && e.text?.trim(); }
 function replayCache() {
   if (replayEvents !== events || replayCwd !== cwd) {
-    replayEvents = events; replayCwd = cwd; fileScan = null; sourceViews.clear(); paintCounted = 0; replayHasPaint = false; replayRevision++;
+    replayEvents = events; replayCwd = cwd; fileScan = null; sourceViews.clear(); replayScanned = 0; replayHasPaint = false; noteIndexes = []; replayRevision++;
   }
-  for (; paintCounted < events.length; paintCounted++) if (events[paintCounted].kind === 'paint') replayHasPaint = true;
+  for (; replayScanned < events.length; replayScanned++) {
+    const e = events[replayScanned];
+    if (e.kind === 'paint') replayHasPaint = true;
+    if (savedEntry(e)) noteIndexes.push(replayScanned);
+  }
 }
 function paintingFile(upto) {
   replayCache();
@@ -974,6 +994,16 @@ function codeAt(i, stepping = false) {
 
 // ---- journal: thoughts as prose, actions condensed into chips
 let typed = -1, typer = null, jgen = 0, journalView = null, journalItems = new Map(), journalNodes = new Map(), typingThought = null;
+let notesOnly = false;
+$('logmode').hidden = STREAM;
+for (const button of $('logmode').children) button.onclick = () => {
+  const only = button === $('notesOnly');
+  if (notesOnly === only) return;
+  notesOnly = only;
+  for (const b of $('logmode').children) b.setAttribute('aria-pressed', b === button);
+  journalView = null;
+  if (events.length) journal(pos, journalScroll());
+};
 // (a look's chip shows that look)
 $('jbody').onclick = e => { const el = e.target.closest('.chip.look[data-i]'); if (el) { live = false; stop(); show(+el.dataset.i, true); } };
 function journalScroll() {
@@ -989,14 +1019,20 @@ function journal(i, scroll) {
     clearInterval(typer); typingThought = null; journalItems.clear(); journalNodes.clear(); jb.replaceChildren();
   }
   journalView = { i, live, length:events.length, revision:replayRevision, gen, events };
-  const from = Math.max(0, i - 250); let blocks = [], chips = [], firstChip = -1, lastTm = 0, lastThink = -1;
-  for (let k = i; k >= from; k--) if (events[k].kind === 'think') { lastThink = k; break; }
+  // Activity stays bounded. The journal keeps every saved entry up to the replay cursor.
+  const from = notesOnly ? 0 : Math.max(0, i - 250); let blocks = [], chips = [], firstChip = -1, lastTm = 0, lastThink = -1;
+  for (let k = i; !notesOnly && k >= from; k--) if (events[k].kind === 'think') { lastThink = k; break; }
   const flush = () => { if (chips.length) { blocks.push({ key:'chips:' + firstChip, html:chips.join(''), cls:'chips' }); chips = []; } };
-  for (let k = from; k <= i; k++) { const e = events[k], t = Date.parse(e.ts);
+  for (let n = from; n <= i; n++) {
+    const k = notesOnly ? noteIndexes[n] : n;
+    if (k === undefined || k > i) break;
+    const e = events[k], t = Date.parse(e.ts);
     let item = journalItems.get(k);
     if (item?.event !== e) {
       let html = '';
       if (e.kind === 'think' || e.kind === 'say') html = md(e.text.trim());
+      else if (savedEntry(e))
+        html = '<div class="entry-label">Journal <time>' + hhmm(e.ts) + '</time></div>' + md(e.text.trim());
       else if (e.kind === 'critic') html = '<div class="cq">🗣 asks the critic</div>' + (e.text.trim() ? md(e.text.trim()) : '') +
         '<div class="cq">' + (e.out === undefined ? '🧐 the critic is looking…' : e.err ? '🧐 the critic couldn’t come' : '🧐 the critic writes back') + '</div>' + (e.out ? md(e.out.trim()) : '');
       else if (e.kind === 'sitting') { const gap = k > 0 ? (t - Date.parse(events[k - 1].ts)) / 1000 : 0;
@@ -1015,13 +1051,14 @@ function journal(i, scroll) {
     if (e.kind === 'think') { flush(); blocks.push({ key:'think:' + k, cls:'th' + (k === lastThink ? ' last' : ''), html:item.html, k }); }
     else if (e.kind === 'sitting') { flush(); blocks.push({ key:'sit:' + k, cls:'sit', html:item.html }); lastTm = t; }
     else if (e.kind === 'say') { flush(); blocks.push({ key:'say:' + k, cls:'say', html:item.html }); }
+    else if (savedEntry(e)) { flush(); blocks.push({ key:'entry:' + k, cls:'say entry', html:item.html }); }
     else if (e.kind === 'critic') { flush(); blocks.push({ key:'critic:' + k, cls:'say critic', html:item.html }); }
     else if (item.html) { if (!chips.length) firstChip = k; chips.push(item.html); }
   }
   flush();
   // Keep only the visible window's prepared prose and nodes, including during backward seeks.
   for (const k of journalItems.keys()) if (k < from || k > i) journalItems.delete(k);
-  if (!blocks.length) blocks.push({ key:'empty', tag:'p', cls:'jempty', html:'The painter has just begun.<br>What it thinks and does will show here.' });
+  if (!blocks.length) blocks.push({ key:'empty', tag:'p', cls:'jempty', html:notesOnly ? 'No journal entries yet.' : 'The painter has just begun.<br>What it thinks and does will show here.' });
   const wantsTyping = !matchMedia('(prefers-reduced-motion: reduce)').matches && lastThink >= 0 && live && lastThink === events.length - 1;
   const keepTyping = wantsTyping && typingThought?.k === lastThink && typingThought.gen === gen && typingThought.text === events[lastThink].text.trim();
   if (!keepTyping) { clearInterval(typer); typingThought = null; }

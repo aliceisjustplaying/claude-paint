@@ -122,17 +122,18 @@ impl std::ops::DerefMut for Latent {
 impl Latent {
     pub fn from_color(color: [f32; LAT]) -> Self { Self { color, parts: Vec::new(), layers: Vec::new() } }
 
-    pub(crate) fn layers(&self, volume: f32, hide: Prop) -> Vec<Layer> {
+    pub(crate) fn layers(&mut self, volume: f32, hide: Prop) -> Vec<Layer> {
         if self.layers.is_empty() {
-            return vec![Layer { share: volume, lat: self.clone(), hide }];
+            return vec![Layer { share: volume, lat: std::mem::take(self), hide }];
         }
         let scatter: f32 = self.layers.iter().map(|l| l.share * l.hide[0]).sum();
         let scale = if scatter > 0.0 { hide[0] / scatter } else { 1.0 };
-        self.layers.iter().cloned().map(|mut l| {
+        let mut layers = std::mem::take(&mut self.layers);
+        for l in &mut layers {
             l.share *= volume;
             l.hide[0] *= scale;
-            l
-        }).collect()
+        }
+        layers
     }
 
     pub(crate) fn from_layers(mut layers: Vec<Layer>) -> (f32, Self, Prop) {
@@ -148,7 +149,8 @@ impl Latent {
         (volume, lat, hide)
     }
 
-    pub(crate) fn split_top(&self, volume: f32, hide: Prop, take: f32, drain: bool) -> (Vec<Layer>, Vec<Layer>) {
+    /// Consume the stored layers. The caller replaces this pixel with the remainder.
+    pub(crate) fn split_top(&mut self, volume: f32, hide: Prop, take: f32, drain: bool) -> (Vec<Layer>, Vec<Layer>) {
         let mut below = self.layers(volume, hide);
         let mut top = Vec::new();
         let mut left = take.min(volume).max(0.0);
@@ -196,7 +198,7 @@ impl Latent {
     }
 
     pub(crate) fn blend_parts(&mut self, other: &Self, weight: f32) {
-        self.layers = Vec::new();
+        if !self.layers.is_empty() { self.layers = Vec::new(); }
         if self.parts.is_empty() && other.parts.is_empty() { return; }
         self.scale_parts(1.0 - weight);
         self.add_parts(other, weight);
@@ -459,13 +461,17 @@ pub fn mix_into(rv: &mut f32, rl: &mut Latent, rh: &mut Prop, v: f32, lat: &Late
         return;
     }
     let t = *rv + v;
-    let a = v / t;
+    blend(rl, rh, lat, hide, v / t);
+    *rv = t;
+}
+
+#[inline(always)]
+pub(crate) fn blend(rl: &mut Latent, rh: &mut Prop, lat: &Latent, hide: Prop, a: f32) {
     for k in 0..LAT {
         rl[k] += (lat[k] - rl[k]) * a;
     }
     rl.blend_parts(lat, a);
     lerp_prop(rh, hide, a);
-    *rv = t;
 }
 
 

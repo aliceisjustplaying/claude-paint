@@ -14,8 +14,7 @@
 
 use rayon::prelude::*;
 
-/// `bristle::TOOTH_UM`: relief (µm) that spans a bristle's contact range.
-const TOOTH_UM: f32 = 60.0;
+use crate::bristle::{TOOTH_UM, running_median};
 /// The smallest block side (px).
 const MIN_BLOCK: usize = 64;
 
@@ -193,29 +192,4 @@ fn level(height: &[f32], w: usize, h: usize, run: Rect, rm: usize, rb: usize, hl
         }
     }
     lv
-}
-
-/// `bristle::running_median`: the median of `s[i - r ..= i + r]` (edges
-/// repeated) into `out[i]`.
-fn running_median(s: &[f32], r: usize, out: &mut [f32]) {
-    let n = s.len();
-    let at = |i: isize| s[i.clamp(0, n as isize - 1) as usize];
-    let mut win: Vec<f32> = (-(r as isize)..=r as isize).map(at).collect();
-    win.sort_by(f32::total_cmp);
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = win[r];
-        let (gone, come) = (at(i as isize - r as isize), at(i as isize + r as isize + 1));
-        if gone.to_bits() == come.to_bits() {
-            continue;
-        }
-        let from = win.partition_point(|v| v.total_cmp(&gone).is_lt());
-        let to = win.partition_point(|v| v.total_cmp(&come).is_lt());
-        let to = if to > from { to - 1 } else { to };
-        if from < to {
-            win.copy_within(from + 1..=to, from);
-        } else if to < from {
-            win.copy_within(to..from, to + 1);
-        }
-        win[to] = come;
-    }
 }

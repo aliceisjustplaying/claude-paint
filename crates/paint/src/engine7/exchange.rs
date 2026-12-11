@@ -33,16 +33,15 @@
 use super::Rect;
 use super::add::{Film, Paint7};
 use super::window::{self, COVER, CURE, HIDE0, Hit, LAT0, PACK, SOLV, VOL, Window};
-use crate::bristle::{Bounds, Bristle, Clip, GHOST_TOUCH, Surf, Tool, WET_REACH, capsule_cover, fine_cover, grow, mix_cure};
-use crate::smoothstep;
+use crate::bristle::{Load, Bounds, Bristle, Clip, Surf, Tool, capsule_cover, fine_cover, grow, mix_cure};
 use crate::surface::COAT_UM;
 use crate::wet::{LAT, Latent, Prop, mix_into};
 
-/// One bristle's segment of a stroke, with the brush as it is now.
+/// Geometry, tool and surface for a single bristle segment. Its mutable load
+/// is passed separately so the window and fallback use the same inputs.
+#[derive(Clone, Copy)]
 pub(crate) struct SegmentInput<'a> {
     pub sf: Surf,
-    /// The live bristle: its load changes as the segment is painted.
-    pub bristle: &'a mut Bristle,
     pub tool: &'a Tool,
     /// The capsule's ends and radius (whole-canvas pixels).
     pub a: (f32, f32),
@@ -129,10 +128,10 @@ fn accumulate(acc: &mut [f32; PACK], p: &[f32; PACK], v: f32) {
     }
 }
 
-/// Engine 7's exchange, with `bristle::exchange`'s arguments (`wts` is only
-/// used by the engine-5 fallback for a contact larger than the window).
+/// Dispatch a bristle segment. Fall back to the unbounded rasterizer for a
+/// contact larger than the engine 7 window.
 ///
-/// SAFETY: as `bristle::exchange`: no other thread touches pixels in `lim`.
+/// SAFETY: no other thread touches pixels in `lim`.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn exchange(
@@ -153,14 +152,13 @@ pub(crate) unsafe fn exchange(
     lim: Rect,
 ) {
     // (the capsule's rectangle is at most |b − a| + 2·rb + 4 pixels a side)
-    if ((b.0 - a.0).abs() + 2.0 * rb + 4.0) * ((b.1 - a.1).abs() + 2.0 * rb + 4.0) > window::CAPACITY as f32 {
-        unsafe { crate::bristle::exchange(sf, br, tool, a, b, rb, reach, full, dep, excl, clip, id, wts, bounds, lim) };
+    let input = SegmentInput { sf, tool, a, b, rb, reach, full, dep, excl, clip, stroke_id: id, limit: lim };
+    if sf.e7 && ((b.0 - a.0).abs() + 2.0 * rb + 4.0) * ((b.1 - a.1).abs() + 2.0 * rb + 4.0) <= window::CAPACITY as f32
+        && window::with(|w| unsafe { contact(&input, br, bounds, w) }).is_some()
+    {
         return;
     }
-    let seg = SegmentInput { sf, bristle: &mut *br, tool, a, b, rb, reach, full, dep, excl, clip, stroke_id: id, limit: lim };
-    if window::with(|w| unsafe { contact(seg, bounds, w) }).is_none() {
-        unsafe { crate::bristle::exchange(sf, br, tool, a, b, rb, reach, full, dep, excl, clip, id, wts, bounds, lim) };
-    }
+    unsafe { crate::bristle::exchange(&input, br, wts, bounds) };
 }
 
 /// One ordered contact: pass 1 gathers the capsule's contact into `win`,
@@ -169,9 +167,9 @@ pub(crate) unsafe fn exchange(
 /// pixels it may plough into don't fit the window.
 ///
 /// SAFETY: as `exchange`.
-unsafe fn contact(seg: SegmentInput<'_>, bounds: &mut Bounds, win: &mut Window) -> Option<AcceptedTransfer> {
+unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bounds, win: &mut Window) -> Option<AcceptedTransfer> {
     unsafe {
-        let SegmentInput { sf, bristle: br, tool, a, b, rb, reach, full, dep, excl, clip, stroke_id: id, limit: lim } = seg;
+        let SegmentInput { sf, tool, a, b, rb, full, dep, clip, stroke_id: id, limit: lim, .. } = *input;
         let sf = &sf;
         let (w, h) = (sf.fw, sf.fh);
         let (ox, oy, bw_buf) = (sf.ox, sf.oy, sf.w);
@@ -189,18 +187,8 @@ unsafe fn contact(seg: SegmentInput<'_>, bounds: &mut Bounds, win: &mut Window) 
         let seg2 = dx * dx + dy * dy;
         let seg = seg2.sqrt();
         let fine = tool.point > 0.0 && dep.is_none();
-        // the brush side of the plough, fixed for the contact
-        let ps = (br.hide[1] * (1.0 - br.hide[3]).powi(2)).clamp(0.0, 1.0);
-        let stiffen = ((ps - 0.4) / 0.6).clamp(0.0, 1.0);
-        let hair = if fine || dep.is_some() { rb } else { (tool.hair_radius() * s).min(rb) };
-        let push_k = tool.push * (seg / (2.0 * hair)).clamp(0.0, 1.0) * (hair / rb);
-        let off = if dep.is_some() {
-            rb + 1.0
-        } else if sf.clump && stiffen > 0.0 && !fine && br.rx.abs() > 0.7 {
-            (2.0 * tool.hair_radius() * s * (1.0 + 4.0 * stiffen * stiffen)).max(2.0 * hair).min(3.0)
-        } else {
-            2.0 * hair
-        };
+        let load = input.load(br);
+        let (push_k, off) = input.plough(br, seg, fine, load.stiffen);
         // the pixels its plough may reach on the whole canvas must fit the
         // window (whatever a crop render holds of them, so a crop paints
         // with the same kernel as the whole canvas)
@@ -212,25 +200,8 @@ unsafe fn contact(seg: SegmentInput<'_>, bounds: &mut Bounds, win: &mut Window) 
         let (x0, y0, x1, y1) = (cx0.max(ox), cy0.max(oy), cx1.min(ox + sf.w), cy1.min(oy + sf.h));
         let windowed = (x0, y0, x1, y1) != (cx0, cy0, cx1, cy1);
         if x1 <= x0 || y1 <= y0 {
-            // outside a crop window: the bristle lays paint as if it touched
-            let travel = (seg / s).max(rb / s * 0.5);
             let before = br.vol + br.solvent;
-            if br.solvent > 0.0 {
-                let l = br.vol + br.solvent;
-                let travel = if crate::thinner::exchange() && !sf.laid.is_null() { travel * (1.0 - br.solvent / l).powf(crate::thinner::exchange_kj().0) } else { travel };
-                let left = match dep {
-                    None => l * (1.0 - (1.0 - (-travel / tool.run).exp()) * GHOST_TOUCH),
-                    Some(v) => (l - v.min(l * 0.5) * GHOST_TOUCH).max(0.0),
-                };
-                let f = if l > 0.0 { left / l } else { 0.0 };
-                br.vol *= f;
-                br.solvent *= f;
-            } else {
-                br.vol = match dep {
-                    None => br.vol * (1.0 - (1.0 - (-travel / tool.run).exp()) * GHOST_TOUCH),
-                    Some(v) => (br.vol - v.min(br.vol * 0.5) * GHOST_TOUCH).max(0.0),
-                };
-            }
+            input.ghost(br, seg);
             return Some(AcceptedTransfer { laid: before - br.vol - br.solvent, ..none });
         }
         debug_assert!(
@@ -243,21 +214,7 @@ unsafe fn contact(seg: SegmentInput<'_>, bounds: &mut Bounds, win: &mut Window) 
         }
         let (mx, my) = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
         let (nx, ny) = (-my, mx);
-        let liquid = if br.solvent > 0.0 { br.vol + br.solvent } else { br.vol };
-        let phi = if br.solvent > 0.0 { br.solvent / liquid } else { 0.0 };
-        let exch = phi > 0.0 && !sf.laid.is_null() && crate::thinner::exchange();
-        // a pass that lays a thin film (`Handling::film`): all its strokes
-        // together add no more than its ceiling to a pixel, and what the hair
-        // can't lay stays on it, as a thinned load's does (with both, the
-        // lower ceiling, for the whole pass)
-        let pass_film = sf.film.filter(|_| !sf.laid.is_null());
-        let thinned = phi > 0.0 && !sf.laid.is_null() && !exch;
-        let capped = thinned || pass_film.is_some();
-        let cap = pass_film.map_or(f32::INFINITY, |f| f.0).min(if thinned { crate::thinner::stroke_limit_um(phi) / COAT_UM } else { f32::INFINITY });
-        let wet = smoothstep(0.1, 0.8, liquid / full);
-        let wick = if tool.point > 0.0 { tool.point * smoothstep(0.02, 0.25, liquid / full) } else { 0.0 }.max(WET_REACH * wet);
-        let th = 1.0 - reach.max(wick) * 1.6;
-
+        let Load { liquid, phi, exch, pass_film, capped, cap, th, .. } = load;
         let spread = dep.is_none();
         // where ploughed paint may land: the crop window, the footprint, and
         // within reach of the capsule (a target is ≤ 0.875·off away, and a
@@ -347,39 +304,7 @@ unsafe fn contact(seg: SegmentInput<'_>, bounds: &mut Bounds, win: &mut Window) 
             return Some(none);
         }
         let sum_w = ct.weight;
-        let tack = ct.tack / sum_w;
-
-        let travel = (seg / s).max(rb / s * 0.5);
-        let travel = if exch { travel * (1.0 - phi).powf(crate::thinner::exchange_kj().0) } else { travel };
-        let touch = (sum_w / ct.coverage.max(1e-6)).min(1.0);
-        let dep_total = match dep {
-            None => liquid * (1.0 - (-travel / tool.run).exp()) * touch,
-            Some(v) => v.min(liquid * 0.5) * touch,
-        };
-        let dep_total = if matches!(clip, Some(Clip::Fence { .. })) { dep_total * (ct.fence / sum_w).min(1.0) } else { dep_total };
-        let dep_total = if tack > 0.0 {
-            let g = crate::drying::grab(tack) * crate::drying::stick(b.0, b.1, rb, br.seed, tack);
-            let d = match dep {
-                None => liquid * (1.0 - (-travel * g / tool.run).exp()) * touch,
-                Some(_) => dep_total * g,
-            };
-            d.min(liquid * 0.9)
-        } else {
-            dep_total
-        };
-        let dep_total = if sf.clump && dep.is_none() && !fine && stiffen > 0.0 {
-            let clump_u = tool.hair_radius() * (1.0 + 4.0 * stiffen * stiffen);
-            let bands = (tool.width / (2.0 * clump_u)).clamp(2.0, 48.0);
-            let u = (br.rx.clamp(-1.0, 1.0) + 1.0) * 0.5 * bands;
-            let b0 = floor(u);
-            let f = u - b0;
-            let h0 = crate::rng::hash2(b0 as i64, id as i64, 0x51C0);
-            let h1 = crate::rng::hash2(b0 as i64 + 1, id as i64, 0x51C0);
-            let band = h0 + (h1 - h0) * crate::smoothstep(0.0, 1.0, f);
-            (dep_total * (1.0 + 0.6 * stiffen * (2.0 * band - 1.0))).min(liquid * 0.95)
-        } else {
-            dep_total
-        };
+        let dep_total = input.deposit(br, seg, fine, &load, ct);
         // (what the pixels it touched didn't take stays on the hair)
         let kept = if sf.receptive.is_null() { 1.0 } else { (sum_r / sum_w).min(1.0) };
         let budget = Budget { paint: dep_total * kept * (1.0 - phi), solvent: dep_total * phi };
@@ -430,31 +355,8 @@ unsafe fn contact(seg: SegmentInput<'_>, bounds: &mut Bounds, win: &mut Window) 
                     got_parts.add_parts(picked.as_ref().unwrap_or(&*sf.lat.add(i)), tk * px_area);
                 }
             }
-            if dep_per_w > 0.0 && !capped && phi <= 0.0 {
-                let cv = &mut *sf.cover.add(i);
-                *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
-                film.lay(i, dep_per_w * wt * takes, &laying, sf.skim);
-                *sf.stroke.add(i) = id;
-            } else if dep_per_w > 0.0 {
-                let mut d = dep_per_w * wt * takes;
-                if let Some((_, from)) = pass_film {
-                    d *= crate::bristle::film_lay(&sf, i, from, cap * clip.map_or(1.0, |c| c.at(y as usize * w + x as usize).0), id, d);
-                } else if capped {
-                    let used = if *sf.laid_id.add(i) == id { *sf.laid.add(i) } else { 0.0 };
-                    d = d.min((cap - used).max(0.0));
-                    *sf.laid_id.add(i) = id;
-                    *sf.laid.add(i) = used + d;
-                }
-                if d > 0.0 {
-                    let cv = &mut *sf.cover.add(i);
-                    *cv = if fine { ((if *sf.vol.add(i) < 1e-6 { 0.0 } else { *cv }) + wt * excl).min(1.0) } else { 1.0 };
-                    film.lay(i, d * (1.0 - phi), &laying, sf.skim);
-                    if !sf.solv.is_null() {
-                        *sf.solv.add(i) += d * phi * COAT_UM;
-                    }
-                    *sf.stroke.add(i) = id;
-                    laid_liq += d * px_area;
-                }
+            if dep_per_w > 0.0 {
+                laid_liq += input.lay(i, y as usize * w + x as usize, wt, fine, dep_per_w * wt * takes, &load, &laying) * px_area;
             }
             // plough: gather what moves outward from the path and ahead
             if push_k <= 0.0 {

@@ -29,7 +29,6 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
-import gzip
 import hashlib
 import importlib.util
 import json
@@ -292,10 +291,6 @@ class Atelier:
                 save = next((p for p in saves if p.exists()), None)
                 if save is None:
                     raise Refused(f"{sid}: no saved end state in {folder / 'out/easel/painting'} for gallery and relief")
-                if save.suffix == ".gz":
-                    plain = Path(scratch) / "live.ckpt"
-                    plain.write_bytes(gzip.decompress(save.read_bytes()))
-                    save = plain
                 easel = run([REPO / "scripts/replay_easel"], capture_output=True, text=True, check=True).stdout.strip()
                 for mode in ("gallery", "relief"):
                     run([easel, "render-checkpoint", save, final / f"{mode}.png", "--mode", mode, "--log", log], check=True, capture_output=True)

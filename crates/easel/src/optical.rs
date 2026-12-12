@@ -39,30 +39,14 @@ impl<W: Write> Write for Limited<W> {
 }
 
 fn atomic(path: &Path, budget: u64, write: impl FnOnce(&mut Limited<BufWriter<File>>) -> io::Result<()>) -> io::Result<()> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let mut opened = None;
-    for _ in 0..128 {
-        let part = dir.join(format!(".optical-{}-{}.part", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        match OpenOptions::new().write(true).create_new(true).open(&part) {
-            Ok(file) => { opened = Some((part, file)); break }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    let (part, file) = opened.ok_or_else(|| invalid("cannot create exclusive optical staging file"))?;
-    let result = (|| {
-        let mut writer = Limited { writer: BufWriter::with_capacity(65536, file), left: budget };
-        write(&mut writer)?;
-        writer.flush()?;
-        writer.writer.get_ref().sync_all()?;
-        drop(writer);
-        std::fs::rename(&part, path)?;
-        File::open(dir)?.sync_all()
-    })();
-    if result.is_err() { let _ = std::fs::remove_file(part); }
-    result
+    let (file, part) = crate::save::stage(dir, ".optical-", ".part")?.into_parts();
+    let mut out = Limited { writer: BufWriter::with_capacity(65536, file), left: budget };
+    write(&mut out)?;
+    out.writer.into_inner()?.sync_all()?;
+    part.persist(path)?;
+    File::open(dir)?.sync_all()
 }
 
 pub fn export(args: &[String]) -> Result<(), String> {

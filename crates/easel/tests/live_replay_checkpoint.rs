@@ -138,7 +138,7 @@ impl Studio {
         assert!(output.status.success(), "batch: {}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         Batch {
             source: std::fs::read(self.log()).unwrap(),
-            canvas: std::fs::read(self.root.join("whole.ckpt")).unwrap(),
+            canvas: std::fs::File::open(self.root.join("whole.ckpt")).unwrap(),
             frames: files(&self.root.join("whole")),
         }
     }
@@ -153,7 +153,7 @@ impl Studio {
             &changed
         };
         assert_eq!(std::fs::read(self.log()).unwrap(), batch.source);
-        assert!(self.bytes("live.ckpt") == batch.canvas, "live canvas differs from canonical batch replay");
+        support::assert_checkpoint(&self.dir().join("live.ckpt"), &batch.canvas);
         let live = files(&self.dir().join("hand-frames"));
         let frames = |files: &[(String, Vec<u8>)]| files.iter().filter(|(name, _)| name != "frames.states").cloned().collect::<Vec<_>>();
         assert_files(&frames(&live), &frames(&batch.frames));
@@ -174,12 +174,13 @@ impl Drop for Studio {
             let _ = child.wait();
         }
         support::stop_servers(&self.root);
+        if !std::thread::panicking() { let _ = std::fs::remove_dir_all(&self.root); }
     }
 }
 
 struct Batch {
     source: Vec<u8>,
-    canvas: Vec<u8>,
+    canvas: std::fs::File,
     frames: Vec<(String, Vec<u8>)>,
 }
 
@@ -266,7 +267,7 @@ fn live_open_refuses_obsolete_pigment_checkpoints_without_replaying() {
 struct Fixture {
     source: Vec<u8>,
     pending: Vec<(String, Vec<u8>)>,
-    canvas: Vec<u8>,
+    canvas: std::fs::File,
     completed: Vec<(String, Vec<u8>)>,
 }
 
@@ -306,7 +307,7 @@ fn fixture() -> &'static Fixture {
         whole.close();
         Fixture {
             source, pending,
-            canvas: whole.bytes("live.ckpt"),
+            canvas: std::fs::File::open(whole.dir().join("live.ckpt")).unwrap(),
             completed: files(&whole.dir().join("hand-frames")),
         }
     })
@@ -395,7 +396,7 @@ fn resume_matches_uninterrupted(tag: &str, painter: bool) {
     assert_files(&files(&resumed.dir().join("hand-frames")), &completed);
 
     assert_eq!(whole.source, source);
-    assert!(resumed.bytes("live.ckpt") == whole.canvas, "resumed canvas differs from uninterrupted live session");
+    support::assert_checkpoint(&resumed.dir().join("live.ckpt"), &whole.canvas);
     assert_files(&completed, &whole.completed);
     resumed.batch();
 }

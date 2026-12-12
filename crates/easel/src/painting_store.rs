@@ -249,41 +249,28 @@ pub fn atomic_output(path: &Path, render: impl FnOnce(&Path) -> Result<(), Strin
     if image::ImageFormat::from_path(path).map_err(|e| e.to_string())? != image::ImageFormat::Png {
         return Err("committed-state output must be a PNG".into());
     }
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let mut opened = None;
-    for _ in 0..128 {
-        let part = dir.join(format!(".pending-{}-{}.png", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        match OpenOptions::new().write(true).create_new(true).open(&part) {
-            Ok(file) => { opened = Some((part, file)); break }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    let (part, file) = opened.ok_or("cannot create exclusive output staging file")?;
-    let result = (|| {
-        render(&part)?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        std::fs::rename(&part, path).map_err(|e| e.to_string())?;
-        sync_dir(dir).map_err(|e| e.to_string())
-    })();
-    if result.is_err() { let _ = std::fs::remove_file(part); }
-    result
+    let staged = crate::save::stage(dir, ".pending-", ".png").map_err(|e| e.to_string())?;
+    render(staged.path())?;
+    staged.as_file().sync_all().map_err(|e| e.to_string())?;
+    staged.persist(path).map_err(|e| e.to_string())?;
+    sync_dir(dir).map_err(|e| e.to_string())
 }
 
-fn temp(dir: &Path) -> io::Result<(PathBuf, File)> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    for _ in 0..128 {
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = dir.join(format!(".pending-{}-{n}", std::process::id()));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => return Ok((path, file)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Err(invalid("no exclusive temporary file available"))
+fn temp(dir: &Path) -> io::Result<tempfile::NamedTempFile> {
+    crate::save::stage(dir, ".pending-", "")
+}
+
+fn install_readonly(file: File, pending: tempfile::TempPath, path: &Path, phase: &str,
+                    step: &mut dyn FnMut(&str) -> io::Result<()>) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    file.sync_all()?;
+    file.set_permissions(std::fs::Permissions::from_mode(0o400))?;
+    file.sync_all()?;
+    step(phase)?;
+    pending.persist(path)?;
+    Ok(())
 }
 
 struct HashCount {
@@ -544,14 +531,10 @@ impl PaintingStore {
             if std::fs::read_dir(dir.join("objects"))?.next().is_some() || std::fs::read_dir(dir.join("revisions"))?.next().is_some() {
                 return Err(invalid("painting store lost its current pointer; accepted objects will not be collected"));
             }
-            let (pending, mut file) = temp(&dir)?;
-            let result = (|| {
-                file.write_all(b"none\n")?;
-                file.sync_all()?;
-                std::fs::rename(&pending, dir.join("CURRENT"))
-            })();
-            if result.is_err() { let _ = std::fs::remove_file(pending); }
-            result?;
+            let mut file = temp(&dir)?;
+            file.write_all(b"none\n")?;
+            file.as_file().sync_all()?;
+            file.persist(dir.join("CURRENT"))?;
         }
         sync_dir(&dir)?;
         for ancestor in dir.ancestors() {
@@ -648,19 +631,15 @@ impl PaintingStore {
             step("manifest.installed")?;
             self.gate.lock()?;
             if root(&self.dir)? != m.parent { return Err(invalid("current revision changed before publication")); }
-            let (pending, mut file) = temp(&self.dir)?;
-            let pointer_result = (|| {
-                writeln!(file, "{id}")?;
-                file.sync_all()?;
-                step("pointer.synced")?;
-                std::fs::rename(&pending, self.dir.join("CURRENT"))?;
-                self.current = Some((id, m));
-                step("pointer.installed")?;
-                sync_dir(&self.dir)?;
-                step("pointer.directory.synced")
-            })();
-            if pointer_result.is_err() { let _ = std::fs::remove_file(pending); }
-            pointer_result?;
+            let mut file = temp(&self.dir)?;
+            writeln!(file, "{id}")?;
+            file.as_file().sync_all()?;
+            step("pointer.synced")?;
+            file.persist(self.dir.join("CURRENT"))?;
+            self.current = Some((id, m));
+            step("pointer.installed")?;
+            sync_dir(&self.dir)?;
+            step("pointer.directory.synced")?;
             if let Err(e) = self.prune() { eprintln!("state store: revision is committed but garbage collection was deferred: {e}"); }
             self.gate.unlock()?;
             Ok(())
@@ -696,38 +675,19 @@ impl PaintingStore {
             verify_object(&self.dir, object, kind, object.bytes, false)?;
             return Ok(());
         }
-        let (pending, file) = temp(&self.dir.join("objects"))?;
-        let result = (|| {
-            let mut encoder = zstd::stream::write::Encoder::new(LimitedFile { file, remaining: zstd::zstd_safe::compress_bound(object.bytes as usize) as u64 }, 1)?;
-            encoder.include_checksum(true)?;
-            let mut writer = CheckedEncoder { encoder, hash: HashCount::new(kind, object.bytes) };
-            write(&mut writer)?;
-            if writer.hash.id() != object.id || writer.hash.bytes != object.bytes { return Err(invalid("state changed while its object was being written")); }
-            let file = writer.encoder.finish()?.file;
-            file.sync_all()?;
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o400))?;
-            file.sync_all()?;
-            step(phase)?;
-            std::fs::rename(&pending, path)
-        })();
-        if result.is_err() { let _ = std::fs::remove_file(pending); }
-        result
+        let (file, pending) = temp(&self.dir.join("objects"))?.into_parts();
+        let mut encoder = zstd::stream::write::Encoder::new(LimitedFile { file, remaining: zstd::zstd_safe::compress_bound(object.bytes as usize) as u64 }, 1)?;
+        encoder.include_checksum(true)?;
+        let mut writer = CheckedEncoder { encoder, hash: HashCount::new(kind, object.bytes) };
+        write(&mut writer)?;
+        if writer.hash.id() != object.id || writer.hash.bytes != object.bytes { return Err(invalid("state changed while its object was being written")); }
+        install_readonly(writer.encoder.finish()?.file, pending, &path, phase, step)
     }
 
     fn install(&self, path: &Path, bytes: &[u8], phase: &str, step: &mut dyn FnMut(&str) -> io::Result<()>) -> io::Result<()> {
-        let (pending, mut file) = temp(path.parent().unwrap())?;
-        let result = (|| {
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o400))?;
-            file.sync_all()?;
-            step(phase)?;
-            std::fs::rename(&pending, path)
-        })();
-        if result.is_err() { let _ = std::fs::remove_file(pending); }
-        result
+        let (mut file, pending) = temp(path.parent().unwrap())?.into_parts();
+        file.write_all(bytes)?;
+        install_readonly(file, pending, path, phase, step)
     }
 
     fn prune(&mut self) -> io::Result<()> {

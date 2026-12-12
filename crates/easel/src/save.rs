@@ -124,6 +124,14 @@ pub fn write_to(s: &Session, program: &str, writer: &mut impl Write) -> std::io:
     Ok(true)
 }
 
+/// Stage beside the destination so installation is atomic. Dropping the
+/// temporary file before persist removes it, including on a short write.
+pub(crate) fn stage(dir: &std::path::Path, prefix: &str, suffix: &str) -> std::io::Result<tempfile::NamedTempFile> {
+    use std::os::unix::fs::PermissionsExt;
+    tempfile::Builder::new().prefix(prefix).suffix(suffix)
+        .permissions(std::fs::Permissions::from_mode(0o666)).tempfile_in(dir)
+}
+
 /// Write the session's save to `path` (through a temporary file, renamed into place). No
 /// canvas yet: nothing is written and an old save there is removed.
 pub fn write(s: &Session, program: &str, path: &std::path::Path) -> Result<bool, String> {
@@ -132,38 +140,16 @@ pub fn write(s: &Session, program: &str, path: &std::path::Path) -> Result<bool,
         let _ = std::fs::remove_file(path);
         return Ok(false);
     };
-    static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
-    let filename = path.file_name().ok_or_else(|| format!("{}: save needs a filename", path.display()))?;
-    let mut opened = None;
-    for _ in 0..128 {
-        let serial = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut name = std::ffi::OsString::from(".");
-        name.push(filename);
-        name.push(format!(".{}.{serial}.part", std::process::id()));
-        let part = dir.join(name);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&part) {
-            Ok(f) => {
-                opened = Some((part, f));
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("{}: {e}", part.display())),
-        }
-    }
-    let (part, f) = opened.ok_or_else(|| format!("{}: couldn't create an exclusive save temporary file", path.display()))?;
-    let result = (|| {
-        let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
-        c.write_state(&mut w, &header(s, program))?;
-        w.flush()?;
-        w.get_ref().sync_all()?;
-        drop(w);
-        std::fs::rename(&part, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    result.map_err(|e| format!("{}: {e}", path.display()))?;
+    let save = || -> std::io::Result<()> {
+        let mut part = stage(dir, ".save-", ".part")?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, part.as_file_mut());
+        c.write_state(&mut out, &header(s, program))?;
+        out.into_inner()?.sync_all()?;
+        part.persist(path)?;
+        Ok(())
+    };
+    save().map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(true)
 }
 
@@ -192,9 +178,14 @@ fn hex64(h: &std::collections::BTreeMap<&str, &str>, k: &str) -> Result<u64, Str
 /// session left them. Its next chunk runs as chunk `chunks + 1`, as it would at the end of
 /// the log.
 pub fn read(path: &std::path::Path) -> Result<Restored, String> {
-    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    use std::io::{BufRead, BufReader};
+    let error = |e| format!("{}: {e}", path.display());
+    let mut f = BufReader::new(std::fs::File::open(path).map_err(error)?);
     let input: Box<dyn std::io::Read> = if path.extension().is_some_and(|e| e == "zst") {
-        Box::new(zstd::stream::read::Decoder::new(f).map_err(|e| format!("{}: {e}", path.display()))?)
+        Box::new(zstd::stream::read::Decoder::with_buffer(f).map_err(error)?)
+    } else if f.fill_buf().map_err(error)?.starts_with(&[0x1f, 0x8b]) {
+        // --checkpoint-out accepts any name, even a raw save named *.gz.
+        Box::new(flate2::bufread::MultiGzDecoder::new(f))
     } else {
         Box::new(f)
     };
@@ -299,6 +290,25 @@ pub fn read_from(input: impl std::io::Read, path: &std::path::Path) -> Result<Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gzip_save_checks_the_trailer_and_preserves_the_log_hash() {
+        let mut session = Session::new(32).unwrap();
+        session.run(r#"canvas{size=400,aspect=1,linen=16,seed=3,ground={{pile={{"lead white",1}},um=80,apply="knife"}}}"#).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live.ckpt.gz");
+        let log = session.program("painting");
+        assert!(write(&session, &log, &path).unwrap());
+        let raw = std::fs::read(&path).unwrap();
+        let expected = read(&path).unwrap().log_fnv;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(&raw).unwrap();
+        let compressed = encoder.finish().unwrap();
+        std::fs::write(&path, &compressed).unwrap();
+        assert_eq!(read(&path).unwrap().log_fnv, expected);
+        std::fs::write(&path, &compressed[..compressed.len()-1]).unwrap();
+        assert!(read(&path).is_err());
+    }
 
     #[test]
     fn streaming_canvas_digest_preserves_fnv_bytes() {

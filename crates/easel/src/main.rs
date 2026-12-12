@@ -44,7 +44,7 @@ mod time;
 mod world;
 
 use paint::Canvas;
-use session::{Session, parse_program, root};
+use session::{RebuildReason, Session, parse_program, root};
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -759,6 +759,12 @@ fn serve_lock(name: &str) -> Result<std::fs::File, String> {
 
 // ---------------------------------------------------------------- server
 
+// Studio status polling and journal updates can continue while the
+// canvas is on disk. These commands use the log and Lua state only.
+fn metadata_only(cmd: &str) -> bool {
+    matches!(cmd, "status" | "log" | "note" | "globals")
+}
+
 struct Server {
     name: String,
     // Captured at session startup, before a later rebuild can replace the executable.
@@ -835,11 +841,34 @@ fn serve(args: &[String]) -> Result<(), String> {
     let mut checking: Option<check::Job> = None;
     // requests that came while the log replayed or a chunk ran, read and waiting their turn
     let mut pending = std::collections::VecDeque::from(waiting);
+    let idle = std::env::var("EASEL_IDLE_SECS").ok()
+        .and_then(|v| v.parse::<u32>().ok()).unwrap_or(120);
+    let idle = Duration::from_secs(idle as u64);
+    let mut last_use = Some(Instant::now());
 
     loop {
         let (mut conn, req) = match pending.pop_front() {
             Some(p) => p,
             None => {
+                // Sleep on the socket until a request arrives or the canvas
+                // goes idle. Queued work and running chunks always come first.
+                if !idle.is_zero() && let Some(t) = last_use {
+                    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+                    let remaining = idle.saturating_sub(t.elapsed()).min(Duration::from_secs(86400));
+                    if remaining.is_zero() {
+                        last_use = None;
+                        if let Err(e) = srv.rest_idle() {
+                            eprintln!("warning: keeping the idle canvas in memory ({e})");
+                        }
+                    } else {
+                        let timeout = Timespec::try_from(remaining).unwrap();
+                        match poll(&mut [PollFd::new(&l, PollFlags::IN)], Some(&timeout)) {
+                            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                            Err(e) => eprintln!("warning: idle timer unavailable ({e})"),
+                            Ok(_) => {}
+                        }
+                    }
+                }
                 let Ok((mut conn, _)) = l.accept() else { continue };
                 // a request is a few KB sent at once: a client that stalls mid-request must not hold
                 // the one thread that serves every request
@@ -868,6 +897,8 @@ fn serve(args: &[String]) -> Result<(), String> {
             eprintln!("{cmd} skipped: the client went away before it ran");
             continue;
         }
+        // The first scratch request can replay its log even for a status check.
+        let uses_canvas = !metadata_only(&cmd) || (srv.scratch.is_none() && args.iter().any(|a| a == "--scratch"));
         if cmd == "check" {
             if let Some(j) = checking.take() {
                 j.stop();
@@ -924,19 +955,21 @@ fn serve(args: &[String]) -> Result<(), String> {
                 break;
             }
         }
+        if uses_canvas {
+            last_use = Some(Instant::now());
+        }
         // the same for the scratch canvas, at once (its log is short)
         if let Some(sc) = srv.scratch.as_mut()
-            && sc.s.stale
+            && sc.s.rebuild_reason.is_some()
         {
             if let Err(e) = sc.rebuild(&|_, _| {}) {
                 eprintln!("warning: the scratch canvas couldn't be rebuilt ({e}); it is put away");
                 srv.scratch = None;
             }
         }
-        // a failed chunk left the state inexact, or a resting canvas couldn't be brought back
-        // (session.rs `stale`): rebuild it from the log after the reply, whatever the request
-        // was; status stays available and other requests are refused until done
-        if srv.s.stale {
+        // Rebuild after the reply. Status stays available and other
+        // requests are refused until the live state matches the log.
+        if srv.s.rebuild_reason.is_some() {
             drop(conn);
             let t0 = Instant::now();
             eprintln!("rebuilding from the log ({} chunks)", srv.s.log.len());
@@ -962,7 +995,7 @@ fn replay_status(done: &std::sync::atomic::AtomicUsize, total: &std::sync::atomi
     }
 }
 
-/// Rebuild the session from its log (session.rs `stale`), answering `status` with its progress.
+/// Rebuild the session from its log, answering `status` with its progress.
 fn rebuild_serving_status(listener: &UnixListener, srv: &mut Server) -> Result<(), String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (done, total) = (AtomicUsize::new(0), AtomicUsize::new(srv.s.log.len()));
@@ -1519,7 +1552,7 @@ impl Server {
                 return Err(format!("session integrity: {e}"));
             }
             self.s.log.pop();
-            self.s.stale = true;
+            self.s.rebuild_reason = Some(RebuildReason::PublicationFailed);
             return Err(match undone {
                 Ok(()) => format!("the chunk ran, but the easel couldn't write it to the log ({e}), so it isn't kept: the painting goes on from the chunk before it; the easel rebuilds the painting from its log now; status reports the rebuild's progress and other commands must retry after it"),
                 Err(u) => format!("the chunk ran, but the easel couldn't write it to the log ({e}) or take it back out ({u}): reopen the painting, which goes on from the last chunk the log holds whole"),
@@ -2005,6 +2038,20 @@ impl Server {
         Ok(())
     }
 
+    /// Collect on each allocator thread. Idle workers won't allocate again
+    /// to trigger the usual delayed purge of pages other threads freed.
+    fn rest_idle(&mut self) -> std::io::Result<()> {
+        self.s.rest()?;
+        if let Some(sc) = &mut self.scratch { sc.s.rest()?; }
+        api::M::rest_idle();
+        // SAFETY: mi_collect operates on the calling thread's mimalloc heap
+        // and does not invalidate any live allocations.
+        let purge = || unsafe { libmimalloc_sys::mi_collect(true) };
+        rayon::broadcast(|_| purge());
+        purge();
+        Ok(())
+    }
+
     /// What `check` replays and compares with (check.rs runs it on its own thread).
     fn check_input(&mut self) -> Result<check::Input, String> {
         self.ready()?;
@@ -2028,6 +2075,9 @@ impl Server {
             return Err("--new starts a fresh scratch canvas: do --scratch --new".into());
         }
         if !scratch {
+            if metadata_only(cmd) {
+                return self.serve_cmd(cmd, &args, payload);
+            }
             // one canvas at a time is in memory: the scratch canvas rests while the
             // painting is used, and the painting while the scratch canvas is
             if let Some(sc) = self.scratch.as_mut() {
@@ -2040,7 +2090,9 @@ impl Server {
             return Err(format!("{cmd} is the painting's: it takes no --scratch"));
         }
         self.ready()?;
-        self.s.rest().map_err(|e| format!("the painting couldn't be put aside: {e}"))?;
+        if !metadata_only(cmd) || self.scratch.is_none() {
+            self.s.rest().map_err(|e| format!("the painting couldn't be put aside: {e}"))?;
+        }
         let mut out = String::new();
         // reopened when first asked for, so it never holds up the painting's reopen
         if self.scratch.is_none() && !new {
@@ -2055,7 +2107,9 @@ impl Server {
             self.scratch = None;
             return Err(format!("{out}{e}\n(the scratch canvas is put away; the next chunk painted on it starts a fresh one)"));
         }
-        sc.s.wake().map_err(|e| format!("{out}the scratch canvas couldn't be brought back: {e}"))?;
+        if !metadata_only(cmd) {
+            sc.s.wake().map_err(|e| format!("{out}the scratch canvas couldn't be brought back: {e}"))?;
+        }
         let reply = sc.serve_cmd(cmd, &args, payload).map_err(|e| format!("{out}{e}"))?;
         out += &reply;
         Ok(out)
@@ -2134,13 +2188,11 @@ impl Server {
                     }
                     Ok(out)
                 }
-                Err(e) if self.s.unrestored => Err(format!(
-                    "{e}\n(the chunk failed and is not in the log; status reports the rebuild's progress and other commands must retry after it)"
-                )),
-                Err(e) if self.s.stale => Err(format!(
-                    "{e}\n(the chunk failed and changed nothing. It had changed tables from earlier chunks, and though what they hold is back, how they are laid out (which decides the order `pairs` walks them in, from engine 3 only the length `#` finds in a table with holes) can't be put back, so the easel now rebuilds the painting from its log, as a reopen does; status reports progress and other commands must retry after that)"
-                )),
-                Err(e) => Err(format!("{e}\n(the chunk failed and changed nothing)")),
+                Err(e) => Err(format!("{e}\n({})", match self.s.rebuild_reason {
+                    None => "the chunk failed and changed nothing",
+                    Some(RebuildReason::TableLayout) => "the chunk failed and changed nothing. It had changed tables from earlier chunks, and though what they hold is back, how they are laid out (which decides the order `pairs` walks them in, from engine 3 only the length `#` finds in a table with holes) can't be put back, so the easel now rebuilds the painting from its log, as a reopen does; status reports progress and other commands must retry after that",
+                    Some(_) => "the chunk failed and is not in the log; status reports the rebuild's progress and other commands must retry after it",
+                })),
             },
             "look" => self.look(args),
             "probe" => self.probe(args),

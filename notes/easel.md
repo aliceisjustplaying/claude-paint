@@ -106,11 +106,26 @@ it only moves the clock. This is a placeholder until a real
 open/tacky/touch-dry model exists. The log already carries the times, so
 that model can be dropped in later.
 
-**Memory.** Lua can't see how big a mask is (29 MB at 3200px), so a loop
-building a foliage mask from 109 ribbons piled up gigabytes before the
-garbage collector ran. The easel now counts the mask bytes it makes and
-collects every 400 MB, and after every chunk. Peak RSS for the example at
-3200px went from 6.8 GB to 1.9 GB. Replays keep no snapshots.
+**Memory.** A mask at 3200px can take 29 MB outside the Lua heap.
+The easel asks Lua to collect after each chunk and every 96 MiB of mask
+allocations. It keeps recently used masks dense and packs older masks
+in blocks of 64 pixels. A noisy mask may stay dense when packing would
+save little. The 96 MiB budget for recent masks is separate from the
+memory needed for the painting, its tools and the other live masks.
+
+After 120 seconds without a canvas command, the server packs the canvas
+into a compressed temporary file, packs the remaining mask cache and
+returns free pages to the OS. The first subsequent probe, look, edit or
+close pays the restore cost. Checking status, listing globals, reading
+the log and adding notes leave the canvas asleep. The first request for
+a scratch canvas can still replay its log. Set `EASEL_IDLE_SECS` before
+the server starts to change the delay, or set it to `0` to disable idle
+packing. The interval is real time and never advances the paint clock.
+
+The temporary file lasts only for this session. The Lua log and replay
+checkpoint still handle recovery after interruption. The finished
+`live.ckpt` format is unchanged. The replay easel reads plain, zstd
+(`.zst`) and gzip saves directly for finishing and rendering.
 
 ## How it felt at the easel
 

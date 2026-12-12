@@ -1161,12 +1161,13 @@ fn brushload(st: &S, p: &Value, extra: &Value, what: &str, carry: f32, parts: &[
 
 // ---------------------------------------------------------------- masks
 
-#[derive(Clone)]
-pub struct M(pub Rc<Mask>);
+#[path = "mask_cache.rs"]
+mod mask_cache;
+pub use mask_cache::M;
 
 pub(crate) fn mask_of(v: &Value) -> Result<Rc<Mask>> {
     match v {
-        Value::UserData(u) if u.is::<M>() => Ok(u.borrow::<M>()?.0.clone()),
+        Value::UserData(u) if u.is::<M>() => Ok(u.borrow::<M>()?.read()),
         o => err(format!("want a mask, got {}; use rect(100,100,200,200) or convert a drawn outline with o:mask() (closed), o:below()/o:above() (open), or o:band(10). Call the method: o.mask is not a mask", o.type_name())),
     }
 }
@@ -1196,11 +1197,18 @@ thread_local! {
     /// so without this a loop of mask operations piles up gigabytes.
     static GC: RefCell<(Option<mlua::WeakLua>, usize)> = const { RefCell::new((None, 0)) };
 }
-const GC_EVERY_BYTES: usize = 400 << 20;
+// Give Lua a chance to release temporaries before we pack older masks.
+const GC_EVERY_BYTES: usize = mask_cache::HOT_BYTES;
+
+/// The painting and scratch session take turns on this thread. Each chunk
+/// starts after a full collection, and must collect its own temporaries.
+pub(crate) fn begin_chunk(lua: &Lua) {
+    GC.with(|g| *g.borrow_mut() = (Some(lua.weak()), 0));
+}
 
 pub(crate) fn wrap(m: Mask) -> M {
     note_bytes(m.data.len() * 4);
-    M(Rc::new(m))
+    M::new(m)
 }
 
 /// Count memory handed to Lua values; collect garbage every `GC_EVERY_BYTES`.
@@ -1222,50 +1230,47 @@ pub(crate) fn note_bytes(bytes: usize) {
 
 impl UserData for M {
     fn add_methods<M_: UserDataMethods<Self>>(m: &mut M_) {
-        m.add_method("blur", |_, a, r: f32| Ok(wrap((*a.0).clone().blur(r))));
+        m.add_method("blur", |_, a, r: f32| Ok(wrap(a.copy().blur(r))));
         // m:roughen(units, period?, seed?, edge?): the edge moves in and out
         // by up to about `units` (noise of `period` units), ramping over `edge`
         m.add_method("roughen", |_, a, (amount, period, seed, edge): (f32, Option<f32>, Option<u32>, Option<f32>)| {
-            Ok(wrap((*a.0).clone().roughen(seed.unwrap_or(1), period.unwrap_or(40.0), amount, edge.unwrap_or(0.0))))
+            Ok(wrap(a.copy().roughen(seed.unwrap_or(1), period.unwrap_or(40.0), amount, edge.unwrap_or(0.0))))
         });
         // m:soften(units): a soft edge that many units wide
         m.add_method("soften", |lua, a, w: f32| {
             let graded = lua.app_data_ref::<S>().is_some_and(|st| st.borrow().tubes.blend_at_masks);
-            Ok(wrap(if graded { a.0.soften_graded(move |_, _| w) } else { a.0.soften(move |_, _| w) }))
+            Ok(wrap(if graded { a.read().soften_graded(move |_, _| w) } else { a.read().soften(move |_, _| w) }))
         });
-        m.add_method("offset", |_, a, d: f32| Ok(wrap(a.0.offset(d))));
-        m.add_method("grow", |_, a, d: f32| Ok(wrap(a.0.dilate(d))));
-        m.add_method("shrink", |_, a, d: f32| Ok(wrap(a.0.erode(d))));
-        m.add_method("rim", |_, a, (w, soft): (f32, Option<f32>)| Ok(wrap(a.0.rim(w, soft.unwrap_or(1.0)))));
-        m.add_method("band", |_, a, (lo, hi, soft): (f32, f32, Option<f32>)| Ok(wrap((*a.0).clone().band(lo, hi, soft.unwrap_or(1.0)))));
-        m.add_method("distance", |_, a, ()| Ok(wrap(a.0.distance())));
-        m.add_method("invert", |_, a, ()| Ok(wrap((*a.0).clone().invert())));
-        m.add_method("at", |_, a, (x, y): (f32, f32)| Ok(a.0.sample(x, y)));
-        m.add_method("area", |_, a, ()| {
-            let s = a.0.f.scale;
-            Ok(a.0.data.iter().map(|&v| v as f64).sum::<f64>() / (s as f64 * s as f64))
-        });
+        m.add_method("offset", |_, a, d: f32| Ok(wrap(a.read().offset(d))));
+        m.add_method("grow", |_, a, d: f32| Ok(wrap(a.read().dilate(d))));
+        m.add_method("shrink", |_, a, d: f32| Ok(wrap(a.read().erode(d))));
+        m.add_method("rim", |_, a, (w, soft): (f32, Option<f32>)| Ok(wrap(a.read().rim(w, soft.unwrap_or(1.0)))));
+        m.add_method("band", |_, a, (lo, hi, soft): (f32, f32, Option<f32>)| Ok(wrap(a.copy().band(lo, hi, soft.unwrap_or(1.0)))));
+        m.add_method("distance", |_, a, ()| Ok(wrap(a.read().distance())));
+        m.add_method("invert", |_, a, ()| Ok(wrap(a.copy().invert())));
+        m.add_method("at", |_, a, (x, y): (f32, f32)| Ok(a.sample(x, y)));
+        m.add_method("area", |_, a, ()| Ok(a.area()));
         // m:times(fn(x, y) or mask), m:map(fn(v))
         m.add_method("times", |_, a, g: Value| match g {
-            Value::Function(f) => Ok(wrap((*a.0).clone().mul(&eval_mask(a.0.f, &f)?))),
-            v => Ok(wrap((*a.0).clone().mul(&*mask_of(&v)?))),
+            Value::Function(f) => {
+                let mask = a.copy();
+                let field = eval_mask(mask.f, &f)?;
+                Ok(wrap(mask.mul(&field)))
+            }
+            v => Ok(wrap(a.copy().mul(&*mask_of(&v)?))),
         });
         m.add_method("map", |_, a, f: Function| {
-            let mut out = (*a.0).clone();
+            let mut out = a.copy();
             for v in out.data.iter_mut() {
                 *v = f.call(*v)?;
             }
             Ok(wrap(out))
         });
-        m.add_meta_method(MetaMethod::Add, |_, a, b: Value| Ok(wrap((*a.0).clone().union(&*mask_of(&b)?))));
-        m.add_meta_method(MetaMethod::Mul, |_, a, b: Value| Ok(wrap((*a.0).clone().mul(&*mask_of(&b)?))));
-        m.add_meta_method(MetaMethod::Sub, |_, a, b: Value| Ok(wrap((*a.0).clone().subtract(&*mask_of(&b)?))));
-        m.add_meta_method(MetaMethod::Unm, |_, a, ()| Ok(wrap((*a.0).clone().invert())));
-        m.add_meta_method(MetaMethod::ToString, |_, a, ()| {
-            let s = a.0.f.scale;
-            let area = a.0.data.iter().map(|&v| v as f64).sum::<f64>() / (s as f64 * s as f64);
-            Ok(format!("mask({area:.0} sq units)"))
-        });
+        m.add_meta_method(MetaMethod::Add, |_, a, b: Value| Ok(wrap(a.copy().union(&*mask_of(&b)?))));
+        m.add_meta_method(MetaMethod::Mul, |_, a, b: Value| Ok(wrap(a.copy().mul(&*mask_of(&b)?))));
+        m.add_meta_method(MetaMethod::Sub, |_, a, b: Value| Ok(wrap(a.copy().subtract(&*mask_of(&b)?))));
+        m.add_meta_method(MetaMethod::Unm, |_, a, ()| Ok(wrap(a.copy().invert())));
+        m.add_meta_method(MetaMethod::ToString, |_, a, ()| Ok(format!("mask({:.0} sq units)", a.area())));
     }
 }
 
@@ -1802,7 +1807,7 @@ fn clip_opt(st: &S, o: &Table, limit: Option<std::sync::Arc<Mask>>) -> Result<(O
         Value::Nil => Ok((None, limit)),
         Value::Boolean(b) => Ok((Some(b), limit)),
         Value::UserData(u) if u.borrow::<M>().is_ok() => {
-            let m = (*paint_mask(st, u.borrow::<M>()?.0.clone())).clone();
+            let m = Rc::unwrap_or_clone(paint_mask(st, Rc::new(u.borrow::<M>()?.copy())));
             let m = match limit {
                 Some(l) => m.mul(&l),
                 None => m,
@@ -1918,7 +1923,6 @@ pub(crate) fn current_frame(lua: &Lua) -> Result<Frame> {
 
 pub fn install(lua: &Lua, st: S) -> Result<()> {
     lua.set_app_data(st.clone());
-    GC.with(|g| *g.borrow_mut() = (Some(lua.weak()), 0));
     let g = lua.globals();
 
     // output goes to the chunk's reply

@@ -259,7 +259,8 @@ impl CanvasSnapshot {
         use std::io::Seek;
         let t0 = Instant::now();
         self.file.rewind()?;
-        let c = Canvas::unpack(&mut zstd::stream::read::Decoder::new(&self.file)?, self.aside)?;
+        let decoder = zstd::stream::read::Decoder::new(&self.file)?;
+        let c = Canvas::unpack(&mut std::io::BufReader::with_capacity(1 << 16, decoder), self.aside)?;
         eprintln!("canvas put back: {:.2}s", t0.elapsed().as_secs_f64());
         Ok(c)
     }
@@ -300,16 +301,16 @@ impl LiveCanvas {
         self.optics.get().map(|o| o.as_ref())
     }
 
-    /// Bound the retained pixel buffers to one 2400² frame at 32 B/px.
+    /// Cache at most one 2400² frame, retaining 24 B/px plus optional gallery light.
     /// Keep the gallery light (12 B/px) only when it fits that same budget.
     pub(crate) fn optics(&self, gallery: bool) -> std::sync::Arc<paint::PreparedOptics> {
-        const BYTES: usize = crate::LIVE_WIDTH * crate::LIVE_WIDTH * 32;
+        const BYTES: usize = crate::LIVE_WIDTH * crate::LIVE_WIDTH * 24;
         let c = self.current.as_ref().expect("optics require a live canvas");
         let n = c.pixels().len();
-        if n > BYTES / 32 { return std::sync::Arc::new(c.prepare_optics()); }
+        if n > BYTES / 24 { return std::sync::Arc::new(c.prepare_optics()); }
         self.optics.get_or_init(|| {
             let o = c.prepare_optics();
-            std::sync::Arc::new(if gallery && n <= BYTES / 44 { o.with_light(crate::GALLERY_LIGHT) } else { o })
+            std::sync::Arc::new(if gallery && n <= BYTES / 36 { o.with_light(crate::GALLERY_LIGHT) } else { o })
         }).clone()
     }
 
@@ -359,6 +360,18 @@ struct Snap {
     rags: Vec<(Rc<RefCell<paint::rag::Rag>>, paint::rag::Rag)>,
 }
 
+/// Why the live state must be rebuilt from its log before another chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RebuildReason {
+    /// Lua can restore entries but not table layout. That can change the
+    /// order of `pairs`, or the length `#` reports for a table with holes.
+    /// From engine 3 (`canonical_tables`) only the length can differ.
+    TableLayout,
+    RollbackFailed,
+    WakeFailed,
+    PublicationFailed,
+}
+
 pub struct Session {
     /// Closed by hand in `drop`: the state is created with a fixed hash seed
     /// (see `fixed_lua`), which mlua doesn't own.
@@ -378,16 +391,7 @@ pub struct Session {
     /// before the state is closed).
     heap: Option<(Function, Function)>,
     prelude: Option<(Function, Table, Function, Function)>,
-    /// A failed chunk left tables different after restoration. Their entries are
-    /// back but maybe not their layout (which Lua gives a program no way to
-    /// set), so `pairs` could walk them in another order than a replay of the
-    /// log, or `#` find another border: the state is rebuilt from the log
-    /// (`rebuild`) before the next chunk. From engine 3 (`canonical_tables`)
-    /// only `#` can differ, so only a changed table with more than one border
-    /// (holes before its last integer key) makes a session stale.
-    pub stale: bool,
-    /// Stale because putting back what a failed chunk did failed (not just a layout).
-    pub unrestored: bool,
+    pub rebuild_reason: Option<RebuildReason>,
     /// Every global as the last successful chunk left it, with the chunk that last assigned it
     /// (0: the easel's own). `run` updates it by comparing the globals after each chunk with
     /// it, in a live session and a replay alike, so a reopen or rebuild gives the same answer.
@@ -477,7 +481,7 @@ impl Session {
         })?;
         let own = global_values(&lua)?;
         let globals = own.iter().map(|(k, v)| (k.clone(), (v.clone(), 0))).collect();
-        Ok(Session { lua: ManuallyDrop::new(lua), state, st, log: Vec::new(), replay: false, deadline, chunk_limit: chunk_limit_for(width), heap: Some((snap_f, restore_f)), prelude: Some(prelude), stale: false, unrestored: false, globals, own, chunks_before: 0, resting: None, _serials: serials })
+        Ok(Session { lua: ManuallyDrop::new(lua), state, st, log: Vec::new(), replay: false, deadline, chunk_limit: chunk_limit_for(width), heap: Some((snap_f, restore_f)), prelude: Some(prelude), rebuild_reason: None, globals, own, chunks_before: 0, resting: None, _serials: serials })
     }
 
     /// A session that replays a program from the default box (tests;
@@ -575,7 +579,7 @@ impl Session {
     }
 
     /// Put everything back as it was at `snap`. Returns how many Lua tables
-    /// still differ in contents, traversal order or raw length after restoration (see `stale`).
+    /// still differ in contents, traversal order or raw length after restoration.
     fn restore(&mut self, snap: Snap) -> mlua::Result<usize> {
         let (_, restore_f) = self.heap.as_ref().unwrap();
         // not marking: what restore makes is the painting's again
@@ -616,7 +620,7 @@ impl Session {
     }
 
     /// Replace the state with a replay of the log in a fresh one: the state
-    /// the log gives, exactly (see `stale`). Takes as long as a reopen.
+    /// the log gives, exactly. Takes as long as a reopen.
     pub fn rebuild(&mut self) -> Result<(), String> {
         self.rebuild_with_progress(|_, _| {})
     }
@@ -651,10 +655,11 @@ impl Session {
         if src.trim().is_empty() {
             return Err("empty chunk".into());
         }
-        if self.stale {
+        if self.rebuild_reason.is_some() {
             self.rebuild()?;
         }
         self.wake().map_err(|e| format!("the canvas couldn't be brought back: {e}"))?;
+        api::begin_chunk(&self.lua);
         let trace = (!self.replay).then(crate::replay_checkpoint::mark);
         let mut snap = if !self.replay { Some(self.snap().map_err(|e| e.to_string())?) } else { None };
         let n = (self.chunks_before + self.log.len()) as u64 + 1;
@@ -698,51 +703,36 @@ impl Session {
             Ok(())
         });
         let out = self.st.borrow().out.clone();
-        let (mut fail, globals) = match r {
-            Ok(Ok(g)) => (None, Some(g)),
-            Ok(Err(e)) => (Some(clean_error(&e.to_string())), None),
-            Err(p) => (Some(format!("engine panic: {}", panic_text(&p))), None),
+        // Always recover the backup, even on panic. A Lua pcall cannot
+        // swallow backup or memory failures. Keep the first error.
+        let backup = match std::mem::take(&mut self.st.borrow_mut().canvas.rollback) {
+            Rollback::Saved(saved) => { snap.as_mut().unwrap().saved = Some(saved); Ok(()) }
+            Rollback::Failed(e) => Err(e),
+            Rollback::Idle | Rollback::Armed(_) => Ok(()),
         };
-        // A painter cannot swallow a failed backup with Lua pcall.
-        match std::mem::take(&mut self.st.borrow_mut().canvas.rollback) {
-            Rollback::Saved(saved) => snap.as_mut().unwrap().saved = Some(saved),
-            Rollback::Failed(e) => { fail.get_or_insert(e); }
-            Rollback::Idle | Rollback::Armed(_) => {}
-        }
-        if let Err(e) = feedback {
-            fail.get_or_insert_with(|| clean_error(&e.to_string()));
-        }
-        let globals = if fail.is_some() || self._serials.capped.get() { None } else { globals };
-        if fail.is_none() && self._serials.capped.get() {
-            fail = Some(format!("the chunk asked for more memory than a painting may hold ({} GiB), so nothing it did was kept", LUA_MAX_BYTES >> 30));
-        }
-        // Rollback must finish even after the chunk exhausted its deadline. The
-        // private restore uses raw operations and runs no painter code; collection
-        // below reinstates the deadline because it can run Lua work.
-        // put back what a failed chunk did (no painter code runs in restore)
-        if let Some(e) = fail.as_mut()
-            && let Some(snap) = snap.take()
-        {
-            // A rollback that fails may have left anything half put back: the state is
-            // no longer one the log gives, so it is rebuilt from the log (`stale`) before
-            // anything paints on it.
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.restore(snap))) {
-                Ok(Ok(mismatches)) => self.stale = mismatches > 0,
-                r => {
-                    self.stale = true;
-                    self.unrestored = true;
-                    let why = match r {
-                        Ok(Err(e)) => e.to_string(),
-                        Err(p) => format!("engine panic: {}", panic_text(&p)),
-                        Ok(Ok(_)) => unreachable!(),
-                    };
-                    e.push_str(&format!("\n(the easel couldn't put back what the chunk did ({why}), so it rebuilds the painting from its log before it paints again)"));
-                }
+        let mut result = r.map_err(engine_panic).and_then(|run| {
+            let globals = run.map_err(|e| clean_error(&e.to_string()))?;
+            backup?;
+            feedback.map_err(|e| clean_error(&e.to_string()))?;
+            if self._serials.capped.get() {
+                return Err(format!("the chunk asked for more memory than a painting may hold ({} GiB), so nothing it did was kept", LUA_MAX_BYTES >> 30));
             }
-        }
-        // before collecting: the values the chunk replaced aren't held here any more
-        if let Some(g) = globals {
-            self.globals = g;
+            self.globals = globals;
+            Ok(())
+        });
+        // The private restore runs no painter code. Finish it even after
+        // the deadline, then reinstate the deadline for Lua collection.
+        if let Err(e) = &mut result && let Some(snap) = snap.take() {
+            let restored = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.restore(snap)))
+                .map_err(engine_panic).and_then(|r| r.map_err(|e| e.to_string()));
+            self.rebuild_reason = match restored {
+                Ok(0) => None,
+                Ok(_) => Some(RebuildReason::TableLayout),
+                Err(why) => {
+                    e.push_str(&format!("\n(the easel couldn't put back what the chunk did ({why}), so it rebuilds the painting from its log before it paints again)"));
+                    Some(RebuildReason::RollbackFailed)
+                }
+            };
         }
         // masks and brushes hold memory Lua can't see: collect between chunks, without the
         // snapshot, as a replay does, and within the chunk's time
@@ -750,7 +740,7 @@ impl Session {
         self.deadline.set(deadline);
         let _ = self.lua.gc_collect();
         self.deadline.set(None);
-        if let Some(e) = fail {
+        if let Err(e) = result {
             if let Some(mark) = trace { crate::replay_checkpoint::rollback(mark); }
             let mut msg = out;
             msg.push_str(&e);
@@ -781,14 +771,14 @@ impl Session {
     }
 
     /// Bring a resting canvas back (`rest`). A canvas that can't be brought back
-    /// leaves the session to a rebuild from its log (`stale`) before anything
+    /// leaves the session to a rebuild from its log before anything
     /// paints on it or closes it, as a rollback that fails does.
     pub fn wake(&mut self) -> std::io::Result<()> {
         let Some(snap) = self.resting.take() else { return Ok(()) };
         match snap.restore() {
             Ok(c) => self.st.borrow_mut().canvas.install(Some(c)),
             Err(e) => {
-                self.stale = true;
+                self.rebuild_reason = Some(RebuildReason::WakeFailed);
                 return Err(e);
             }
         }
@@ -848,7 +838,7 @@ impl Session {
     pub fn mask(&self, name: &str) -> Result<std::sync::Arc<paint::Mask>, String> {
         let found = self.globals.get(name).filter(|(_, c)| *c > 0).map(|(v, _)| v);
         if let Some(Value::UserData(u)) = found && let Ok(m) = u.borrow::<api::M>() {
-            return Ok(std::sync::Arc::new((*m.0).clone()));
+            return Ok(std::sync::Arc::new(m.copy()));
         }
         Err(format!("look --mask {name}: no global mask with that name"))
     }
@@ -1280,8 +1270,9 @@ fn hash_seed_fixed() -> bool {
 }
 
 /// What a caught panic said.
-fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
-    p.downcast_ref::<String>().cloned().or(p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
+fn engine_panic(p: Box<dyn std::any::Any + Send>) -> String {
+    let text = p.downcast_ref::<String>().map(String::as_str).or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or_default();
+    format!("engine panic: {text}")
 }
 
 /// Lua errors carry a traceback; the painter needs the first lines. A shape or number error
@@ -1829,7 +1820,7 @@ mod tests {
             }
             let e = failed.run(failing).unwrap_err();
             assert!(e.contains("rollback"), "engine {engine}: {e}");
-            assert!(!failed.stale && !failed.unrestored, "engine {engine}: the rollback left the session to a rebuild");
+            assert_eq!(failed.rebuild_reason, None, "engine {engine}: the rollback left the session to a rebuild");
             assert!(bits(&failed) == bits(&clean), "engine {engine}: the canvas differs after the rollback");
             for chunk in after {
                 failed.run(chunk).unwrap();
@@ -1838,6 +1829,19 @@ mod tests {
             }
             assert_eq!(failed.program("p"), clean.program("p"));
         }
+    }
+
+    #[test]
+    fn failed_rollback_preserves_the_error_and_rebuilds_before_more_lua() {
+        let mut s = Session::new(96).unwrap();
+        s.run("x = 1").unwrap();
+        s.heap.as_mut().unwrap().1 = s.lua.load("return function() error('broken restore') end").eval().unwrap();
+        let error = s.run("x = 2; error('broken chunk')").unwrap_err();
+        assert!(error.contains("broken chunk") && error.contains("broken restore"), "{error}");
+        assert_eq!(s.rebuild_reason, Some(RebuildReason::RollbackFailed));
+        s.run("assert(x == 1)").unwrap();
+        assert_eq!(s.rebuild_reason, None);
+        assert_eq!(s.log.len(), 2);
     }
 
     /// A resting canvas that can't be brought back (its packed file is gone) leaves
@@ -1858,9 +1862,10 @@ mod tests {
         assert!(s.canvas().is_none());
         s.resting.as_ref().unwrap().file.set_len(0).unwrap();
         assert!(s.wake().is_err());
-        assert!(s.stale && s.canvas().is_none(), "a session without its canvas must be stale");
+        assert_eq!(s.rebuild_reason, Some(RebuildReason::WakeFailed));
+        assert!(s.canvas().is_none());
         s.run("x = 1").unwrap();
-        assert!(!s.stale);
+        assert_eq!(s.rebuild_reason, None);
         assert!(bits(&s) == before, "the rebuilt painting differs");
     }
 

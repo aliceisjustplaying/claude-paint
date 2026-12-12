@@ -26,14 +26,6 @@ fn fails(args: &[&str]) -> String {
     String::from_utf8(o.stderr).unwrap()
 }
 
-/// Closes a session however the test ends.
-struct Closing(&'static str);
-impl Drop for Closing {
-    fn drop(&mut self) {
-        support::stop_server(&root().join("out/easel").join(self.0));
-    }
-}
-
 const CANVAS: &str = r#"canvas{size=300, aspect=4, seed=5, linen=15, ground={{pile={{"lead white", 5}, {"yellow ochre", 1}}, um=80, apply="knife"}}}"#;
 const SIXTEEN: &str = r#"p = {} for i = 1, 16 do p[i] = pile{{"lead white", i}, {"vermilion", 1}, name="mix" .. i} end"#;
 const SEVENTEENTH: &str = r#"q = pile{{"lead white", 1}, {"smalt", 1}}"#;
@@ -149,7 +141,7 @@ fn open_reports_failed_status_after_replay_progress() {
 fn a_full_palette_refuses_a_new_pile_and_names_the_piles_on_it() {
     let s = "full";
     let with = |a: &[&'static str]| [&["-s", s][..], a].concat();
-    let _closing = Closing(s);
+    let _closing = support::Closing(root().join("out/easel").join(s));
     ok(&["open", s]);
     ok(&with(&["do", CANVAS]));
     ok(&with(&["do", SIXTEEN]));
@@ -187,7 +179,7 @@ fn a_full_palette_refuses_a_new_pile_and_names_the_piles_on_it() {
 #[test]
 fn an_older_log_still_scrapes_the_oldest_pile_off() {
     let s = "older";
-    let _closing = Closing(s);
+    let _closing = support::Closing(root().join("out/easel").join(s));
     let dir = root().join("out/easel").join(s);
     std::fs::create_dir_all(&dir).unwrap();
     let logs = root().join("paintings/lua");
@@ -214,7 +206,7 @@ fn an_older_log_still_scrapes_the_oldest_pile_off() {
 fn status_answers_a_running_chunks_progress_and_other_requests_wait_their_turn() {
     let s = "progress";
     let with = |a: &[&'static str]| [&["-s", s][..], a].concat();
-    let _closing = Closing(s);
+    let _closing = support::Closing(root().join("out/easel").join(s));
     ok(&["open", s]);
     ok(&with(&["do", CANVAS]));
     let long = "a = pile{{\"lead white\", 3}, {\"smalt\", 1}}\nb = brush(\"round\", 4)\nfor i = 1, 12 do b:load(a, 0.8) b:stroke({{100, 20 * i}, {600, 20 * i}}) end\nlocal sum = 0\nfor i = 1, 400000000 do sum = sum + i end\nassert(sum > 0)";
@@ -250,7 +242,7 @@ fn a_reopen_answers_status_with_its_replay_and_requests_wait_for_it() {
     }
     let s = "reopen";
     let with = |a: &[&'static str]| [&["-s", s][..], a].concat();
-    let _closing = Closing(s);
+    let _closing = support::Closing(root().join("out/easel").join(s));
     ok(&["open", s]);
     for _ in 0..3 {
         ok(&with(&["do", "local sum = 0; for i = 1, 150000000 do sum = sum + i end; assert(sum > 0)"]));

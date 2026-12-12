@@ -4,7 +4,7 @@ use bincode::Options;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -95,7 +95,7 @@ enum Outcome { Value(Vec<u8>), RuntimeError(String) }
 
 #[derive(Default)]
 struct Events {
-    file: Option<RefCell<std::fs::File>>,
+    file: Option<std::fs::File>,
     len: usize,
     end: u64,
     cursor: u64,
@@ -106,79 +106,65 @@ impl Events {
 
     fn push(&mut self, bytes: Vec<u8>) -> Result<(), String> {
         if self.file.is_none() {
-            self.file = Some(RefCell::new(tempfile::tempfile().map_err(|e| e.to_string())?));
+            self.file = Some(tempfile::tempfile().map_err(|e| e.to_string())?);
         }
-        let file = self.file.as_mut().unwrap().get_mut();
+        let file = self.file.as_mut().unwrap();
         file.seek(SeekFrom::Start(self.end)).map_err(|e| e.to_string())?;
         file.write_all(&(bytes.len() as u64).to_le_bytes()).and_then(|_| file.write_all(&bytes)).map_err(|e| e.to_string())?;
-        self.end = file.stream_position().map_err(|e| e.to_string())?;
+        self.end += 8 + bytes.len() as u64;
         self.len += 1;
         Ok(())
     }
 
     fn next(&mut self) -> Result<Option<Vec<u8>>, String> {
         if self.cursor == self.end { return Ok(None); }
-        let file = self.file.as_mut().unwrap().get_mut();
+        let file = self.file.as_mut().unwrap();
         file.seek(SeekFrom::Start(self.cursor)).map_err(|e| e.to_string())?;
-        let bytes = Self::read(file)?;
-        self.cursor = file.stream_position().map_err(|e| e.to_string())?;
-        Ok(Some(bytes))
-    }
-
-    fn read(file: &mut std::fs::File) -> Result<Vec<u8>, String> {
-        let mut length = [0; 8];
-        file.read_exact(&mut length).map_err(|e| e.to_string())?;
-        let length = u64::from_le_bytes(length);
+        let length: u64 = bincode::deserialize_from(&mut *file).map_err(|e| e.to_string())?;
         if length > 4 << 30 { return Err("replay checkpoint: oversized effect event".into()); }
         let mut bytes = vec![0; length as usize];
         file.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-        Ok(bytes)
+        self.cursor += 8 + length;
+        Ok(Some(bytes))
     }
 
     fn truncate(&mut self, len: usize, end: u64, cursor: u64) -> Result<(), String> {
         if let Some(file) = &self.file {
-            file.borrow_mut().set_len(end).map_err(|e| e.to_string())?;
+            file.set_len(end).map_err(|e| e.to_string())?;
         }
         self.len = len;
         self.end = end;
         self.cursor = cursor;
         Ok(())
     }
-}
 
-impl Serialize for Events {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::{Error, SerializeSeq};
-        let mut sequence = serializer.serialize_seq(Some(self.len))?;
-        if let Some(file) = &self.file {
-            let mut file = file.borrow_mut();
-            file.seek(SeekFrom::Start(0)).map_err(S::Error::custom)?;
-            for _ in 0..self.len {
-                let bytes = Self::read(&mut file).map_err(S::Error::custom)?;
-                sequence.serialize_element(&bytes)?;
-            }
+    fn write_to(&self, out: &mut impl Write) -> bincode::Result<()> {
+        bincode::serialize_into(&mut *out, &self.len)?;
+        if let Some(mut file) = self.file.as_ref() {
+            file.rewind()?;
+            let mut input = BufReader::new(file.take(self.end));
+            let copied = copy_events(&mut input, out, self.len, (4 << 30) + 8)?;
+            if copied != self.end { return Err(bincode::ErrorKind::Custom("replay checkpoint: invalid trace length".into()).into()); }
         }
-        sequence.end()
+        Ok(())
     }
 }
 
-impl<'de> Deserialize<'de> for Events {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor;
-        impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = Events;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("replay effect events") }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut sequence: A) -> Result<Events, A::Error> {
-                use serde::de::Error;
-                let mut events = Events::default();
-                while let Some(bytes) = sequence.next_element::<Vec<u8>>()? {
-                    events.push(bytes).map_err(A::Error::custom)?;
-                }
-                Ok(events)
-            }
+// An effect spool already has bincode's fixed-width Vec<u8> layout. Transfer
+// each record in bounded blocks, keeping the byte budget per record and
+// validating lengths before publishing a checkpoint or starting replay.
+fn copy_events(input: &mut impl Read, out: &mut impl Write, count: usize, limit: u64) -> bincode::Result<u64> {
+    let mut end = 0;
+    for _ in 0..count {
+        let n: u64 = bincode::deserialize_from(&mut *input)?;
+        if n > limit.saturating_sub(8) { return Err(bincode::ErrorKind::SizeLimit.into()); }
+        out.write_all(&n.to_le_bytes())?;
+        if io::copy(&mut input.by_ref().take(n), out)? != n {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
         }
-        deserializer.deserialize_seq(Visitor)
+        end += 8 + n;
     }
+    Ok(end)
 }
 
 #[derive(Default)]
@@ -306,15 +292,14 @@ pub(crate) struct Identity {
 impl Identity {
     fn new(source: &str, width: usize) -> Result<Self, String> {
         use std::os::unix::ffi::OsStrExt;
-        let executable = std::env::current_exe().and_then(std::fs::read).map_err(|e| e.to_string())?;
+        let mut executable = std::env::current_exe().and_then(std::fs::File::open).map_err(|e| e.to_string())?;
         let mut environment: Vec<_> = std::env::vars_os().filter(|(k, _)| k.as_bytes().starts_with(b"PAINT_") || matches!(k.as_bytes(), b"EASEL_BOX" | b"EASEL_WIDTH"))
             .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())).collect();
         environment.sort();
-        Ok(Self { build: Sha256::digest(executable).into(), source: Sha256::digest(source.as_bytes()).into(), width, environment })
+        Ok(Self { build: hash_reader(&mut executable)?, source: Sha256::digest(source.as_bytes()).into(), width, environment })
     }
 }
 
-#[derive(Serialize, Deserialize)]
 struct Saved {
     identity: Identity,
     done: usize,
@@ -353,26 +338,28 @@ fn write_checkpoint(path: &Path, s: &Session, identity: &Identity, done: usize, 
     check().map_err(|e| e.to_string())?;
     let state = State::capture(&s.st);
     let mut bytes = 0;
-    atomic(path, |f| {
-        f.write_all(MAGIC).and_then(|_| f.write_all(&[0; 40])).map_err(|e| e.to_string())?;
-        {
-            let mut writer = zstd::stream::write::Encoder::new(&mut *f, 1).map_err(|e| e.to_string())?;
-            writer.write_all(&paint::mixer::film_identity().to_le_bytes()).map_err(|e| e.to_string())?;
-            TRACE.with(|t| {
-                #[derive(Serialize)]
-                struct SavedRef<'a> { identity: &'a Identity, done: usize, events: &'a Events, state: &'a State, digests: &'a Option<Vec<String>> }
-                bincode::serialize_into(&mut writer, &SavedRef { identity, done, events: &t.borrow().events, state: &state, digests }).map_err(|e| e.to_string())
-            })?;
-            bincode::serialize_into(&mut writer, &s.canvas().is_some()).map_err(|e| e.to_string())?;
-            if let Some(c) = s.canvas() { c.write_state(&mut writer, "").map_err(|e| e.to_string())?; }
-            writer.finish().map_err(|e| e.to_string())?;
-        }
-        bytes = f.stream_position().map_err(|e| e.to_string())?;
-        f.seek(SeekFrom::Start(40)).and_then(|_| f.write_all(&elapsed.to_le_bytes())).map_err(|e| e.to_string())?;
-        f.seek(SeekFrom::Start(40)).map_err(|e| e.to_string())?;
-        let digest = hash_reader(&mut *f)?;
-        f.seek(SeekFrom::Start(8)).and_then(|_| f.write_all(&digest)).map_err(|e| e.to_string())
-    })?;
+    let mut write = |f: &mut std::fs::File| -> bincode::Result<()> {
+        f.write_all(MAGIC)?;
+        f.write_all(&[0; 32])?;
+        let mut checked = paint::checkpoint::CheckedFile::new(f);
+        checked.write_all(&elapsed.to_le_bytes())?;
+        let mut encoder = zstd::stream::write::Encoder::new(checked, 1)?;
+        let canvas = s.canvas();
+        // Buffer bincode's field writes together. Canvas::write_state has its own buffer.
+        let mut writer = BufWriter::with_capacity(1 << 16, &mut encoder);
+        writer.write_all(&paint::mixer::film_identity().to_le_bytes())?;
+        bincode::serialize_into(&mut writer, &(identity, done))?;
+        TRACE.with(|t| t.borrow().events.write_to(&mut writer))?;
+        bincode::serialize_into(&mut writer, &(&state, digests, canvas.is_some()))?;
+        writer.into_inner().map_err(|e| e.into_error())?;
+        if let Some(c) = canvas { c.write_state(&mut encoder, "")?; }
+        let digest = encoder.finish()?.digest();
+        bytes = f.stream_position()?;
+        f.seek(SeekFrom::Start(8))?;
+        f.write_all(&digest)?;
+        Ok(())
+    };
+    atomic(path, |f| write(f).map_err(|e| e.to_string()))?;
     eprintln!("replay checkpoint {}: {done} chunks, {bytes} bytes, {:.3}s write", path.display(), started.elapsed().as_secs_f64());
     Ok(())
 }
@@ -586,12 +573,7 @@ impl Batch {
 
 fn hash_reader(reader: &mut impl Read) -> Result<[u8; 32], String> {
     let mut hash = Sha256::new();
-    let mut buffer = [0; 1 << 16];
-    loop {
-        let n = reader.read(&mut buffer).map_err(|e| e.to_string())?;
-        if n == 0 { break; }
-        hash.update(&buffer[..n]);
-    }
+    io::copy(reader, &mut hash).map_err(|e| e.to_string())?;
     Ok(hash.finalize().into())
 }
 
@@ -601,8 +583,11 @@ fn read_saved(reader: &mut impl Read, limit: u64) -> Result<Saved, String> {
     let done = options.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
     let count: usize = options.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
     let mut events = Events::default();
-    for _ in 0..count {
-        events.push(options.deserialize_from(&mut *reader).map_err(|e| e.to_string())?)?;
+    if count > 0 {
+        let mut out = BufWriter::new(tempfile::tempfile().map_err(|e| e.to_string())?);
+        events.end = copy_events(reader, &mut out, count, limit).map_err(|e| e.to_string())?;
+        events.file = Some(out.into_inner().map_err(|e| e.to_string())?);
+        events.len = count;
     }
     let state = options.deserialize_from(&mut *reader).map_err(|e| e.to_string())?;
     let digests = options.deserialize_from(reader).map_err(|e| e.to_string())?;
@@ -622,7 +607,7 @@ fn load(path: &Path) -> Result<(Saved, Option<paint::Canvas>, f64), String> {
         f.seek(SeekFrom::Start(40)).map_err(|e| e.to_string())?;
         let mut elapsed = [0; 8];
         f.read_exact(&mut elapsed).map_err(|e| e.to_string())?;
-        let mut reader = zstd::stream::read::Decoder::new(f).map_err(|e| e.to_string())?;
+        let mut reader = BufReader::with_capacity(1 << 16, zstd::stream::read::Decoder::new(f).map_err(|e| e.to_string())?);
         let mut mixer = [0; 8];
         reader.read_exact(&mut mixer).map_err(|e| e.to_string())?;
         if u64::from_le_bytes(mixer) != paint::mixer::film_identity() {
@@ -723,32 +708,41 @@ print(counter,rand(),drying(300,300))
         bytes
     }
 
+    fn event_bytes(events: &Events) -> Vec<u8> {
+        let mut out = Vec::new();
+        events.write_to(&mut out).unwrap();
+        out
+    }
+
     #[test]
     fn checkpoint_budget_is_per_record_not_per_history() {
         let limit = 64 << 10;
-        let mut saved = Saved {
-            identity: Identity { build: [1; 32], source: [2; 32], width: 64, environment: Vec::new() },
-            done: 20,
-            events: Events::default(),
-            state: State::capture(&session().st),
-            digests: Some(vec!["kept".into()]),
-        };
-        for _ in 0..20 { saved.events.push(vec![7; 8 << 10]).unwrap(); }
-        let mut bytes = encode(&saved).unwrap();
+        let identity = Identity { build: [1; 32], source: [2; 32], width: 64, environment: Vec::new() };
+        let state = State::capture(&session().st);
+        let digests = Some(vec!["kept".to_string()]);
+        // Encode the old wire format independently of the spool reader/writer.
+        let save = |events: &[Vec<u8>]| encode(&(&identity, 20usize, events, &state, &digests)).unwrap();
+        let mut records = vec![vec![7; 8 << 10]; 20];
+        records.push(Vec::new());
+        records.push(vec![9; limit as usize - 8]);
+        let mut bytes = save(&records);
         assert!(bytes.len() > limit as usize);
         bytes.push(0);
         let mut reader = bytes.as_slice();
         let restored = read_saved(&mut reader, limit).unwrap();
-        assert_eq!(restored.identity, saved.identity);
-        assert_eq!(restored.done, saved.done);
-        assert_eq!(encode(&restored.events).unwrap(), encode(&saved.events).unwrap());
-        assert_eq!(encode(&restored.state).unwrap(), encode(&saved.state).unwrap());
-        assert_eq!(restored.digests, saved.digests);
+        assert_eq!(restored.identity, identity);
+        assert_eq!(restored.done, 20);
+        assert_eq!(event_bytes(&restored.events), encode(&records).unwrap());
+        assert_eq!(encode(&restored.state).unwrap(), encode(&state).unwrap());
+        assert_eq!(restored.digests, digests);
         assert_eq!(reader, [0]);
 
-        saved.events = Events::default();
-        saved.events.push(vec![0; limit as usize]).unwrap();
-        assert!(read_saved(&mut encode(&saved).unwrap().as_slice(), limit).err().unwrap().contains("size limit"));
+        let oversized = save(&[vec![0; limit as usize - 7]]);
+        assert!(read_saved(&mut oversized.as_slice(), limit).err().unwrap().contains("size limit"));
+        let mut short = &bytes[..encode(&(&identity, 20usize, records.len())).unwrap().len() + 9];
+        assert!(read_saved(&mut short, limit).is_err());
+        restored.events.file.as_ref().unwrap().set_len(9).unwrap();
+        assert!(restored.events.write_to(&mut io::sink()).is_err());
     }
 
     #[test]
@@ -813,7 +807,7 @@ print(counter,rand(),drying(300,300))
         assert_eq!(resumed.resume(&path, &source, 64, &mut restored, &chunks, "live", &|_, _| {}).unwrap(), 2);
         assert_eq!(canvas(&restored), canvas(&s));
         assert_eq!(encode(&State::capture(&restored.st)).unwrap(), encode(&State::capture(&s.st)).unwrap());
-        assert_eq!(encode(&resumed.trace.events).unwrap(), encode(&live.trace.events).unwrap());
+        assert_eq!(event_bytes(&resumed.trace.events), event_bytes(&live.trace.events));
         let next = "for i=1,4 do blend(m,{coverage=0,seed=i}) end";
         assert_eq!(resumed.with(|| restored.run(next)).unwrap().out, live.with(|| s.run(next)).unwrap().out);
         assert_eq!(canvas(&restored), canvas(&s));
@@ -1031,7 +1025,7 @@ print(counter,rand(),drying(300,300))
         }
         assert_eq!(canvas(&restored), canvas(&s));
         assert_eq!(encode(&State::capture(&restored.st)).unwrap(), encode(&State::capture(&s.st)).unwrap());
-        assert_eq!(encode(&resumed.trace.events).unwrap(), encode(&live.trace.events).unwrap());
+        assert_eq!(event_bytes(&resumed.trace.events), event_bytes(&live.trace.events));
         assert!(!resumed.trace.playback);
         resumed.written -= Duration::from_secs(900);
         resumed.completed(&path, &restored, &source, 64).unwrap();

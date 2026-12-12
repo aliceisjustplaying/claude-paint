@@ -6,7 +6,7 @@ Once the subject is yours, what makes this particular picture worth painting? Fi
 
 While the large shapes are still easy to move, look small. Does the picture already have the feeling you want? If it needs a more daring choice, try a genuinely different arrangement on scratch. Give the hardest relationship an early trial in context. Where forms meet, look at the weight on each side of the contact and the shape of the space between them.
 
-Split slow work into small, coherent batches so each finished section is saved. If a call stops waiting, check `status` and `log` before repeating it. A stroke may still be underway.
+Split slow work into small, coherent batches so each finished section is saved. If a call stops waiting, check `status` and `log` before repeating it. A stroke may still be underway. When you return, compare the last logged marks with the canvas. Before reusing a Lua helper, check where it takes the width and where it takes the coordinates.
 
 As you paint, keep a short handoff in the journal. When you leave a passage unresolved or settle one, use a fresh line headed `Open passages:` with a bullet for each remaining place and what you still need to see there. Use `Open passages: none` when clear. Keep the list current as you go, so an interruption costs little. On returning, check it against the present canvas.
 

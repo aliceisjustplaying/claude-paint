@@ -104,9 +104,9 @@ def test_briefs_are_the_texts_as_section_5_renders_them(tmp_path, monkeypatch):
     assert "on this theme: a harbor at night. Within the theme" in themed.replace("\n", " ")
 
 
-def test_the_house_runner_is_r40s():
+def test_the_house_runner_matches_the_pinned_recovery_revision():
     source = (Path(__file__).with_name("house") / "r21_chains.py").read_bytes()
-    assert hashlib.sha256(source).hexdigest() == "84d26970c1e5a4d7f04b0070ed450850bae9b46a3648b0b09c72890b4d143128"
+    assert hashlib.sha256(source).hexdigest() == "a1355d98b8a4dc8748e11bee5534c1978d961e8186a6e6f1a35dd83c1cfa78eb"
 
 
 def test_the_studios_come_from_studios_json():

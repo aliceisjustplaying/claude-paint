@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from painting_chunks import count_painting_effects
@@ -607,6 +608,14 @@ def crash_counts(sittings):
     return stalled, total
 
 
+def final_review(sittings):
+    """A later interruption or mark leaves any earlier review out of date."""
+    last = sittings[-1] if sittings else {}
+    if last.get("status") == "completed" and last.get("reviewed") and not added_painting(last):
+        return last
+    return None
+
+
 def next_step(sittings, max_crashes=MAX_CRASHES):
     """What the painter does next: ("new", k) a fresh sitting numbered k, ("continue", k) the
     session of sitting k, cut off by a usage limit, carries on, or (None, why) the painter is done.
@@ -624,9 +633,8 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     """
     if not sittings:
         return ("new", 1)
-    done = [s for s in sittings if s.get("status") == "completed"]
-    if done and not added_painting(done[-1]) and done[-1].get("reviewed"):
-        return (None, f"the painter is done: sitting {done[-1]['sitting']} reviewed whole and detail views and added no painting")
+    if review := final_review(sittings):
+        return (None, f"the painter is done: sitting {review['sitting']} reviewed whole and detail views and added no painting")
     stalled, total = crash_counts(sittings)
     if stalled >= max_crashes or total >= 2 * max_crashes:
         return (None, f"NOT FINISHED: {stalled} crashes without new marks, {total} in total (MAX_CRASHES)")
@@ -697,38 +705,8 @@ def session_reviewed(files, painted=True):
     return whole and detail
 
 
-def session_reply(files):
-    """The painter's reply: the last assistant message in the last of these session files that is
-    text with no pending tool call (a completed turn). pi --print emits the same text on stdout, but
-    not always (the Anthropic/pi-black path left stdout empty once, while the session kept the text);
-    the session file is the authoritative record, so prefer it and fall back to stdout."""
-    for f in reversed(files):
-        try:
-            with open(f, "rb") as fh:
-                fh.seek(0, 2)
-                fh.seek(max(0, fh.tell() - 4_000_000))
-                lines = fh.read().decode(errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in reversed(lines):
-            try:
-                m = json.loads(line).get("message") or {}
-            except ValueError:
-                continue
-            if m.get("role") != "assistant" or m.get("stopReason") in ("error", "aborted"):
-                continue
-            content = m.get("content")
-            if not isinstance(content, list) or any(p.get("type") == "toolCall" for p in content):
-                continue
-            text = "\n".join(p.get("text", "") for p in content if p.get("type") == "text").strip()
-            if text:
-                return text
-    return None
-
-
-def session_error(files):
-    """The provider error the last of these pi session files ended on (its last assistant message
-    has stopReason 'error'), or None."""
+def recent_assistant_messages(files):
+    """Newest first. A bounded tail avoids reading a sitting's entire image history."""
     for f in reversed(files):
         try:
             with open(f, "rb") as fh:
@@ -743,7 +721,31 @@ def session_error(files):
             except ValueError:
                 continue
             if m.get("role") == "assistant":
-                return (m.get("errorMessage") or "unknown provider error") if m.get("stopReason") == "error" else None
+                yield m
+
+
+def session_reply(files):
+    """The painter's reply: the last assistant message in the last of these session files that is
+    text with no pending tool call (a completed turn). pi --print emits the same text on stdout, but
+    not always (the Anthropic/pi-black path left stdout empty once, while the session kept the text);
+    the session file is the authoritative record, so prefer it and fall back to stdout."""
+    for m in recent_assistant_messages(files):
+        if m.get("stopReason") in ("error", "aborted"):
+            continue
+        content = m.get("content")
+        if not isinstance(content, list) or any(p.get("type") == "toolCall" for p in content):
+            continue
+        text = "\n".join(p.get("text", "") for p in content if p.get("type") == "text").strip()
+        if text:
+            return text
+    return None
+
+
+def session_error(files):
+    """Only a provider error at the end of the latest turn counts."""
+    last = next(recent_assistant_messages(files), {})
+    if last.get("stopReason") == "error":
+        return last.get("errorMessage") or "unknown provider error"
     return None
 
 
@@ -896,31 +898,33 @@ def load_sittings(rd, n):
     return json.loads(f.read_text()) if f.exists() else []
 
 
-def save_sittings(rd, n, sittings):
-    f = rd / f"p{n}_sittings.json"
-    tmp = f.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(sittings, indent=1))
-    tmp.replace(f)
-
-
-def write_outcome(rd, n, outcome):
-    pending = None
+@contextmanager
+def staged_record(path):
+    """Sync a complete record, then publish it in one rename and sync the directory."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp", delete=False) as f:
+        pending = Path(f.name)
     try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=rd, prefix=f".p{n}_outcome.", suffix=".tmp", delete=False) as f:
-            pending = Path(f.name)
-            json.dump(outcome, f, indent=2)
-            f.write("\n")
-            f.flush()
+        yield pending
+        with pending.open("rb") as f:
             os.fsync(f.fileno())
-        os.replace(pending, rd / f"p{n}_outcome.json")
-        directory = os.open(rd, os.O_RDONLY)
+        os.replace(pending, path)
+        directory = os.open(path.parent, os.O_RDONLY)
         try:
             os.fsync(directory)
         finally:
             os.close(directory)
     finally:
-        if pending is not None:
-            pending.unlink(missing_ok=True)
+        pending.unlink(missing_ok=True)
+
+
+def save_sittings(rd, n, sittings):
+    with staged_record(rd / f"p{n}_sittings.json") as pending:
+        pending.write_text(json.dumps(sittings, indent=1))
+
+
+def write_outcome(rd, n, outcome):
+    with staged_record(rd / f"p{n}_outcome.json") as pending:
+        pending.write_text(json.dumps(outcome, indent=2) + "\n")
 
 
 def close_easel(d):
@@ -963,22 +967,8 @@ def paint(name, n, d, rd):
         reply = Path(sittings[-1]["final_file"]).read_bytes()
         final_path = rd / f"p{n}_final.txt"
         if not final_path.exists() or final_path.read_bytes() != reply:
-            pending = None
-            try:
-                with tempfile.NamedTemporaryFile(dir=rd, prefix=f".p{n}_final.", suffix=".tmp", delete=False) as final:
-                    pending = Path(final.name)
-                    final.write(reply)
-                    final.flush()
-                    os.fsync(final.fileno())
-                os.replace(pending, final_path)
-                directory = os.open(rd, os.O_RDONLY)
-                try:
-                    os.fsync(directory)
-                finally:
-                    os.close(directory)
-            finally:
-                if pending is not None:
-                    pending.unlink(missing_ok=True)
+            with staged_record(final_path) as pending:
+                pending.write_bytes(reply)
         if not (rd / f"p{n}.painted").exists():
             finished_at = previous.get("finished_at") or outcome_path.stat().st_mtime
             (rd / f"p{n}.painted").write_text(f"{finished_at} {len(sittings)} record(s): {previous['reason']}\n")
@@ -1093,7 +1083,7 @@ def paint(name, n, d, rd):
         elif crashed:
             log(f"{tag}: sitting {k} crashed ({gist(why)}); {stalled} failures without new marks "
                 f"(limit {MAX_CRASHES}), {total} total (limit {2 * MAX_CRASHES})")
-    painter_finished = not why_done.startswith("NOT FINISHED")
+    painter_finished = final_review(sittings) is not None
     finished_at = (previous.get("finished_at") or time.time()) if painter_finished else None
     outcome = dict(status="finalization_failed" if painter_finished else "crash_limit_reached",
                    reason=why_done, error="final save pending", finished_at=finished_at)
@@ -1108,9 +1098,8 @@ def paint(name, n, d, rd):
         write_outcome(rd, n, outcome)
     if error:
         log(f"{tag}: FINALIZATION FAILED: {error}; the easel was not stopped")
-    shutil.copy(sittings[-1]["final_file"], rd / f"p{n}_final.txt")
-    with (rd / f"p{n}_final.txt").open("rb") as final:
-        os.fsync(final.fileno())
+    with staged_record(rd / f"p{n}_final.txt") as pending:
+        shutil.copy(sittings[-1]["final_file"], pending)
     if outcome["status"] != "finished":
         return None
     write_outcome(rd, n, outcome)

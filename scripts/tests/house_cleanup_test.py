@@ -93,6 +93,7 @@ class HouseCleanupTests(unittest.TestCase):
                     self.assertEqual(runner.next_step(stalled + [last]), ("continue", 6))
                 clean = dict(crash(7), status="completed")
                 self.assertIn("done", runner.next_step(history + [clean])[1])
+                self.assertEqual(runner.next_step([clean, crash(8, 1)]), ("new", 9))
 
     def test_finishing_requires_the_latest_completed_sitting_to_paint_and_be_called_finished(self):
         for path in self.runners:
@@ -405,6 +406,8 @@ class HouseCleanupTests(unittest.TestCase):
                         with patch.object(runner.shutil, "copy", side_effect=failed_copy), \
                              self.assertRaises(failure):
                             runner.paint("OPUS", 1, self.studio, rd)
+                        self.assertFalse((rd / "p1_final.txt").exists())
+                        self.assertFalse(list(rd.glob(".p1_final.*.tmp")))
                         pending = json.loads((rd / "p1_outcome.json").read_text())
                         self.assertEqual(pending["status"], "finalization_failed")
                         self.assertFalse((rd / "p1.painted").exists())

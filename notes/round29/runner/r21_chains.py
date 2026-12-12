@@ -534,6 +534,14 @@ def crash_counts(sittings):
     return stalled, total
 
 
+def final_review(sittings):
+    """A later interruption or mark leaves any earlier review out of date."""
+    last = sittings[-1] if sittings else {}
+    if last.get("status") == "completed" and last.get("reviewed") and not added_painting(last):
+        return last
+    return None
+
+
 def next_step(sittings, max_crashes=MAX_CRASHES):
     """What the painter does next: ("new", k) a fresh sitting numbered k, ("continue", k) the
     session of sitting k, cut off by a usage limit, carries on, or (None, why) the painter is done.
@@ -551,9 +559,8 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     """
     if not sittings:
         return ("new", 1)
-    done = [s for s in sittings if s.get("status") == "completed"]
-    if done and not added_painting(done[-1]) and done[-1].get("reviewed"):
-        return (None, f"the painter is done: sitting {done[-1]['sitting']} reviewed whole and detail views and added no painting")
+    if review := final_review(sittings):
+        return (None, f"the painter is done: sitting {review['sitting']} reviewed whole and detail views and added no painting")
     stalled, total = crash_counts(sittings)
     if stalled >= max_crashes or total >= 2 * max_crashes:
         return (None, f"NOT FINISHED: {stalled} crashes without new marks, {total} in total (MAX_CRASHES)")
@@ -990,7 +997,7 @@ def paint(name, n, d, rd):
         elif crashed:
             log(f"{tag}: sitting {k} crashed ({gist(why)}); {stalled} failures without new marks "
                 f"(limit {MAX_CRASHES}), {total} total (limit {2 * MAX_CRASHES})")
-    painter_finished = not why_done.startswith("NOT FINISHED")
+    painter_finished = final_review(sittings) is not None
     finished_at = (previous.get("finished_at") or time.time()) if painter_finished else None
     outcome = dict(status="finalization_failed" if painter_finished else "crash_limit_reached",
                    reason=why_done, error="final save pending", finished_at=finished_at)

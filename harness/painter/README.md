@@ -13,7 +13,23 @@ from the machine's global pi setup (packages, `~/.pi/agent/extensions`,
 | `compaction.ts` | extension: `session_before_compact` with a deterministic summary, no model call; also sets the compaction thresholds (see "Settings") |
 | `summary.ts` | the summary `compaction.ts` returns; `test/summary.test.ts` tests it |
 | `notebook.ts` | the atelier's `notebook` tool (`atelier/`, listed in its `--tools` only): appends to or revises `notebook.md`, every call kept in `out/easel/notebook-revisions.jsonl`; `test/notebook.test.ts` tests it |
-| `system_prompt.md` | the painter's system prompt (approved by Alice, 2026-09-27) |
+| `system_prompt.md` | the painter's system prompt and journal handoff guidance |
+
+## Recovery
+
+The house and round 29 runners keep a retry deadline with each failed sitting.
+A restart waits only for the time remaining, including any longer provider hint.
+Six failures without new marks or twelve total stop a run unfinished. Only an
+increase in recorded painting effects clears the stall count. A journal edit,
+a query or a missing effects file cannot reset it. A critic's verdict alone
+cannot end a painting. The painter still needs a clean whole and detail review
+without adding marks.
+
+Keep the latest `Open passages:` list short and complete. The harness quotes it
+before the brief when a sitting resumes or the conversation is condensed, even
+if the journal is long enough to be clipped. For sitting recovery,
+`PAINTER_OPEN_PASSAGES=1` groups it with the critique and `0` omits the extra
+list. The critic gets the journal through `read` after a first look at the canvas.
 
 ## Direct messages
 

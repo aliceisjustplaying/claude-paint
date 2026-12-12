@@ -99,3 +99,13 @@ test("with PAINTER_COMPACTION_NOTES=1 the summary says what carries over, right 
 	const { after, i } = compacted({ PAINTER_COMPACTION_NOTES: "1" });
 	assert.ok(after[i].text.includes(`${HEADER}\n\n${CARRIES_OVER}\n\n## BRIEF.md`), after[i].text.slice(0, 800));
 });
+
+test("a resumed solo painter sees the latest open work before the brief by default", () => {
+	const at = studio();
+	writeFileSync(join(at.studio, "notes/journal.md"), "- day 1, 09:00: Open passages:\n  - the roots\n");
+	const { requests } = run({ PAINTER_SITTING_RECOVERY: "1" }, "Resume.", at);
+	const user = requests[0].find((m) => m.role === "user")!;
+	assert.match(user.text, /^Resume\.\n\n## Passages you left open[\s\S]*> - the roots\n\n## BRIEF/);
+	assert.doesNotMatch(user.text, /critic/);
+	assert.equal(user.images, 1);
+});

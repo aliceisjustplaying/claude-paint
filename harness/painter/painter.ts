@@ -69,7 +69,7 @@ export default function painter(pi: ExtensionAPI) {
 	const tpm = tokensPerMinuteFromEnv();
 	const limitWait = limitWaitFromEnv();
 	let sittingRecovery = process.env.PAINTER_SITTING_RECOVERY === "1";
-	const passagesFirst = process.env.PAINTER_OPEN_PASSAGES === "1";
+	const passagesMode = process.env.PAINTER_OPEN_PASSAGES;
 	const critic = criticFromEnv();
 	let sitting = new AbortController();
 	let openingPrepared = false;
@@ -130,12 +130,13 @@ export default function painter(pi: ExtensionAPI) {
 		const signal = ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal;
 		const opening = (async () => {
 			if (signal.aborted) return { action: "handled" as const };
-			const { summary } = await buildSummary(studio, [], signal, "");
+			// Mode 1 already puts the list beside the critique. Mode 0 opts out.
+			const { summary } = await buildSummary(studio, [], signal, "", passagesMode === undefined);
 			if (signal.aborted) return { action: "handled" as const };
 			const view = CANVAS_VIEW.exec(summary)?.[1];
 			const images = view ? await viewImages(view, ctx, signal) : [];
 			if (signal.aborted) return { action: "handled" as const };
-			let text = passagesFirst
+			let text = passagesMode === "1"
 				? `${event.text}\n\n${passagesToTakeUp(studio, critic !== undefined)}\n\n${summary}`
 				: `${event.text}\n\n${summary}${critic ? sittingCritique(studio) : ""}`;
 			if (view && !images.length) text += `\n\n${unavailableView(view)}`;
@@ -258,7 +259,7 @@ export default function painter(pi: ExtensionAPI) {
 				name: "ask_critic",
 				label: "ask_critic",
 				description:
-					"Ask the critic to visit the studio now. The critic looks at the painting and reads your journal and your note, " +
+					"Ask the critic to visit the studio now. An early visit can test whether the large shapes already carry your idea. Ask what comes across before explaining it. The critic looks at the painting and reads your journal and your note, " +
 					`then writes back whether it thinks the picture is finished and, if not, what matters most to the picture and why. Its notes are this tool's reply, and are saved as ${CRITIQUE}. ` +
 					`note: what you'd like the critic to know or look at; it stays in ${TO_CRITIC} for later visits until you leave another.`,
 				parameters: Type.Object({ note: Type.Optional(Type.String()) }),

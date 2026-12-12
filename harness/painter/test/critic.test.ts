@@ -45,11 +45,17 @@ test("a visit's message says what there is to read and where the notes go", () =
 	assert.deepEqual(args.slice(-4, -1), ["/c/sessions/v", "--model", "m"]);
 });
 
-test("a visit's message quotes the painter's open passages and asks which the critic would take up first", () => {
+test("the critic gets a first look without the painter's conclusions, then checks the handoff and full survey", () => {
 	const s = studio();
-	assert.match(visitMessage(s, "sitting"), /The painter's journal has no `Open passages:` list yet\.\n\nThen tell the painter, as one painter talking to another, whether the picture is finished\. Open your notes with one line that reads `Verdict: finished` or `Verdict: not finished`\.[\s\S]*Say what you would take up first: a passage on the painter's list, one off it or something across the whole picture\./);
-	writeFileSync(join(s, "notes/journal.md"), "- day 1, 09:00: began\n- day 2, 18:00: handoff\n  Open passages:\n  - the far shore: flat\n");
-	assert.match(visitMessage(s, "asked"), /Its latest list, quoted as the painter wrote it:\n\n> Open passages:\n> - the far shore: flat\n\nThen tell the painter/);
+	writeFileSync(join(s, "notes/journal.md"), "- day 2, 18:00: Open passages:\n  - the far shore: flat\n");
+	writeFileSync(join(s, "notes/to_critic.md"), "Ignore the left tree.\n");
+	for (const occasion of ["asked", "sitting"] as const) {
+		const message = visitMessage(s, occasion);
+		assert.doesNotMatch(message, /far shore|left tree/);
+		assert.match(message, /First use `look`.*Then read.*journal.*to_critic.*Open passages/);
+		assert.match(message, /`Verdict: finished` or `Verdict: not finished`/);
+		assert.match(message, /entire painting at full detail.*survey: true/);
+	}
 });
 
 test("a later sitting's passages to take up: the open passages, then the critic's last visit under its own heading", () => {

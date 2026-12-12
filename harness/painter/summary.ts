@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atEasel, renameLook } from "./easel-client.ts";
+import { JOURNAL, openPassages } from "./journal.ts";
 import { NOTEBOOK } from "./notebook.ts";
 
 /** A statement, not an instruction: the sections after it say what they hold. */
@@ -138,16 +139,20 @@ async function canvasLook(studio: string, signal?: AbortSignal): Promise<{ path:
  * `cwd` is the studio. The same sections serve a compaction (header HEADER) and the start of a
  * later sitting (no header: the runner's sitting message comes first).
  */
-export async function buildSummary(cwd: string, entries: readonly unknown[], signal?: AbortSignal, header: string | undefined = HEADER) {
+export async function buildSummary(cwd: string, entries: readonly unknown[], signal?: AbortSignal, header: string | undefined = HEADER, includePassages = true) {
 	const parts: string[] = header ? [header] : [];
 	const facts: Record<string, unknown> = {};
+
+	// Pull the latest handoff from the full journal before the long tail is clipped.
+	const journal = readText(join(cwd, JOURNAL));
+	const passages = includePassages && journal && openPassages(journal.text);
+	if (passages) parts.push("## Passages you left open", "Check this journal entry against the current canvas.", quote(passages));
 
 	const brief = readText(join(cwd, "BRIEF.md"));
 	parts.push("## BRIEF.md");
 	if (!brief) parts.push("(no BRIEF.md in the studio)");
 	else parts.push(brief.note ? `(${brief.note})` : tail(brief.text.trimEnd(), MAX_BRIEF_CHARS, "BRIEF.md"));
 
-	const journal = readText(join(cwd, "notes", "journal.md"));
 	parts.push("## Your journal (notes/journal.md)");
 	if (!journal || (!journal.note && !journal.text.trim())) parts.push("(no entries yet)");
 	else if (journal.note) parts.push(`(${journal.note})`);

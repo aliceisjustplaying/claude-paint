@@ -65,31 +65,22 @@ export function visitMessage(studio: string, occasion: Occasion): string {
 		? "The painter has just ended a sitting at the easel, and you've come to see the painting."
 		: "The painter has asked you to visit while it works, and you've come to see the painting.";
 	const read = existsSync(join(studio, TO_CRITIC))
-		? `Read the painter's journal, ${JOURNAL}, and its note to you, ${TO_CRITIC}.`
-		: `Read the painter's journal, ${JOURNAL}. The painter hasn't left you a note.`;
-	const passages = journalPassages(studio);
-	const list = passages
-		? `The painter's journal handoff lists the passages it has left open. Its latest list, quoted as the painter wrote it:\n\n${quote(passages)}`
-		: `The painter's journal has no \`${OPEN_PASSAGES}\` list yet.`;
+		? `read the painter's journal, ${JOURNAL}, and its note to you, ${TO_CRITIC}.`
+		: `read the painter's journal, ${JOURNAL}. The painter hasn't left you a note.`;
 	const gets = occasion === "sitting"
 		? `It is saved in the studio as ${CRITIQUE}, and the painter gets it at the start of its next sitting.`
 		: `The painter reads it as soon as you finish, and it is saved in the studio as ${CRITIQUE}.`;
 	return [
 		why,
-		"Start with the whole canvas. " + read + " Take the views you need. Before calling the picture finished, " +
-			"check the entire canvas at full detail with `look` and `survey: true`, including passages outside the painter's question.",
-		list,
-		"Then tell the painter, as one painter talking to another, whether the picture is finished. Open your " +
-			"notes with one line that reads `Verdict: finished` or `Verdict: not finished`. Judge the picture as it " +
-			"stands now. It can be finished in one sitting. Once you have checked for unfinished work, ask whether " +
-			"any change would improve the whole enough to risk what already holds. If the picture is finished, " +
-			"say what holds and stop there. Otherwise consider what the painter might still build in the forms, " +
-			"the space, the light or the character of the place. Give the one to five things that matter most. " +
-			"For each, say what you see, what it does to the picture and what you would do about it. You can see " +
-			"the painting and journal, but the painter alone knows the code, masks and mixtures. Offer a method as " +
-			"one way to try. Say what you would take up first: a passage on the painter's list, one off it or " +
-			"something across the whole picture. Your last message is what the painter gets. " + gets +
-			" The painter decides what to do with it. Once you've written your notes, your visit is over.",
+		"First use `look` on the whole canvas and form your own impression. Then " + read +
+			" Check the latest `Open passages:` in the journal if present, and look beyond it.",
+		"Open your reply with exactly `Verdict: finished` or `Verdict: not finished`. " +
+			"Before calling it finished, check the entire painting at full detail with `look` and `survey: true`. " +
+			"Say what holds the picture together and what you would protect. If finished, stop there. " +
+			"Otherwise lead with the single change that would matter most. Locate it, explain its effect on the whole " +
+			"and offer one way to try it. Say what visible difference would tell the painter it worked. " +
+			"Add another concern only if it matters independently. The painter knows the tools and decides how to proceed. " +
+			"Your last message is your report. " + gets,
 	].join("\n\n");
 }
 

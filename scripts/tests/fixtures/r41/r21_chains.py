@@ -141,7 +141,7 @@ def return_message(sittings):
         message += "\n\nYour previous sitting's reply:\n" + final
     return message
 # Completion is a reviewed no-paint sitting, with no sitting-count cap.
-MAX_CRASHES = 6                                   # crashed sittings (in all) before a painter is stopped
+MAX_CRASHES = 6  # failed sittings without new marks; twice this many failures in total
 # only after a usage limit that held for a day (painter.ts waits out shorter ones with nothing added)
 CONTINUE_MESSAGE = "Carry on where you left off."
 CRASH_WAITS = [90, 180, 300, 600, 900, 1200]      # s before the sitting after the 1st, 2nd, ... crash
@@ -593,6 +593,20 @@ def added_painting(s):
     return s.get(after) is not None and s.get(before) is not None and s[after] > s[before]
 
 
+def crash_counts(sittings):
+    """Only confirmed new marks reset the stall count. Keep every failure in the total."""
+    stalled = total = 0
+    for s in sittings:
+        before, after = s.get("effects_before"), s.get("effects_after")
+        failed = s.get("status") == "crashed"
+        total += int(failed)
+        if type(before) is int and type(after) is int and 0 <= before < after:
+            stalled = 0
+        elif failed:
+            stalled += 1
+    return stalled, total
+
+
 def next_step(sittings, max_crashes=MAX_CRASHES):
     """What the painter does next: ("new", k) a fresh sitting numbered k, ("continue", k) the
     session of sitting k, cut off by a usage limit, carries on, or (None, why) the painter is done.
@@ -605,7 +619,7 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     Sittings cut off by a usage limit ('limited') or the runner stopping ('interrupted') count for
     nothing; if the painter had worked in one (a reply that wasn't an error: 'worked'), its session
     carries on (a limited one once the limit lifts); otherwise a fresh sitting follows. After
-    max_crashes crashes the painter stops (not finished).
+    max_crashes failures without new marks or twice that many overall the painter stops unfinished.
     Older records keep their original painting or chunk counts.
     """
     if not sittings:
@@ -613,8 +627,9 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     done = [s for s in sittings if s.get("status") == "completed"]
     if done and not added_painting(done[-1]) and done[-1].get("reviewed"):
         return (None, f"the painter is done: sitting {done[-1]['sitting']} reviewed whole and detail views and added no painting")
-    if sum(1 for s in sittings if s.get("status") == "crashed") >= max_crashes:
-        return (None, f"NOT FINISHED: {max_crashes} crashes (MAX_CRASHES)")
+    stalled, total = crash_counts(sittings)
+    if stalled >= max_crashes or total >= 2 * max_crashes:
+        return (None, f"NOT FINISHED: {stalled} crashes without new marks, {total} in total (MAX_CRASHES)")
     last = sittings[-1]
     if last.get("status") in ("limited", "interrupted") and last.get("worked") and last.get("sessions"):
         return ("continue", last["sitting"])
@@ -996,6 +1011,11 @@ def paint(name, n, d, rd):
             why_done = k
             log(f"{tag}: {why_done}")
             break
+        if sittings and sittings[-1].get("status") == "crashed":
+            delay = sittings[-1].get("retry_at", 0) - time.time()
+            if delay > 0:
+                log(f"{tag}: resuming in {delay:.0f} s")
+                time.sleep(delay)
         if sittings and sittings[-1].get("status") == "limited":
             last = sittings[-1]
             ended = time.mktime(time.strptime(last["end"], "%Y-%m-%d %H:%M:%S")) if last.get("end") else time.time()
@@ -1018,6 +1038,17 @@ def paint(name, n, d, rd):
             part, session = 1, None
             msg = PAINTER_MSG if before == 0 else return_message(sittings)
             first = dict(chunks_before=before, effects_before=effects_before)
+        if sittings and sittings[-1]["status"] in ("crashed", "interrupted"):
+            saved = sittings[-1].get("chunks_after")
+            if saved is not None and before < saved:
+                log(f"{tag}: expected at least {saved} saved chunks, found {before}; stopping for recovery")
+                return None
+            if before:
+                msg += (f"\n\nThe previous sitting was interrupted. The easel now holds {before} saved chunks. "
+                        "Check the end of `log` and the current canvas before repeating any action. "
+                        "Trust what is on the easel if your journal is behind. Pick up the most important open passage. "
+                        "If the painting already holds, review the whole canvas and a detail in normal color, "
+                        "record your judgment and finish without adding marks.")
         stem = f"p{n}_s{k}" + (f"_part{part}" if part > 1 else "")
         known = set(session_dir(d).glob("*.jsonl"))
         rec = dict(sitting=k, part=part, status="running", start=time.strftime("%F %T"), end=None,
@@ -1046,6 +1077,10 @@ def paint(name, n, d, rd):
                    sessions=[str(f) for f in new], error=why[-4000:] if crashed else None,
                    worked=session_worked(new), final=final_reply)
         rec["reviewed"] = session_reviewed(new, painted=added_painting(rec))
+        if rec["status"] == "crashed":
+            stalled, total = crash_counts(sittings)
+            if next_step(sittings)[0] is not None:
+                rec["retry_at"] = time.time() + crash_wait(max(1, stalled), why + "\n" + err_text)
         rec["critic_verdict"] = critic_verdict(d, t0) if rec["status"] == "completed" else None
         save_sittings(rd, n, sittings)
         log(f"{tag}: sitting {k} ended (exit {rc}{', USAGE LIMIT' if limited else ', CRASHED' if crashed else ''}) after {(time.time() - t0) / 60:.0f} min: "
@@ -1056,14 +1091,8 @@ def paint(name, n, d, rd):
         if limited:
             log(f"{tag}: sitting {k} ended on a usage limit ({gist(why)}): not a crash; the painter waits it out")
         elif crashed:
-            crashes = sum(1 for s in sittings if s.get("status") == "crashed")
-            if crashes >= MAX_CRASHES:
-                log(f"{tag}: last error: {gist(why)}")
-            wait = crash_wait(crashes, why + "\n" + err_text)
-            if crashes < MAX_CRASHES:
-                log(f"{tag}: sitting {k} crashed ({gist(why)}); crash {crashes} of at most {MAX_CRASHES}, "
-                    f"not a judgment: another sitting in {wait:.0f} s")
-                time.sleep(wait)
+            log(f"{tag}: sitting {k} crashed ({gist(why)}); {stalled} failures without new marks "
+                f"(limit {MAX_CRASHES}), {total} total (limit {2 * MAX_CRASHES})")
     painter_finished = not why_done.startswith("NOT FINISHED")
     finished_at = (previous.get("finished_at") or time.time()) if painter_finished else None
     outcome = dict(status="finalization_failed" if painter_finished else "crash_limit_reached",

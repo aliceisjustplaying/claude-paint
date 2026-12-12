@@ -73,6 +73,27 @@ class HouseCleanupTests(unittest.TestCase):
     def test_house_and_r41_fixture_have_the_same_runner(self):
         self.assertEqual(RUNNERS[0].read_bytes(), RUNNERS[1].read_bytes())
 
+    def test_crash_budget_counts_stalls_and_keeps_a_hard_ceiling(self):
+        for path in self.runners:
+            with self.subTest(runner=str(path)):
+                runner = self.runner(path)
+                def crash(k, marks=0):
+                    return dict(sitting=k, status="crashed", reviewed=True, effects_before=k,
+                                effects_after=k + marks, chunks_before=k, chunks_after=k + 1)
+                history = [crash(k, 1) for k in range(1, 7)]
+                self.assertEqual(runner.crash_counts(history), (0, 6))
+                self.assertEqual(runner.next_step(history), ("new", 7))
+                self.assertIsNone(runner.next_step(history + [crash(k, 1) for k in range(7, 13)])[0])
+                stalled = [crash(k) for k in range(1, 6)]
+                self.assertEqual(runner.next_step(stalled), ("new", 6))
+                self.assertIsNone(runner.next_step(stalled + [dict(crash(6), effects_after=None)])[0])
+                self.assertEqual(runner.crash_counts(stalled + [crash(6, 1)]), (0, 6))
+                for state in ("limited", "interrupted"):
+                    last = dict(crash(6), status=state, worked=True, sessions=["saved"])
+                    self.assertEqual(runner.next_step(stalled + [last]), ("continue", 6))
+                clean = dict(crash(7), status="completed")
+                self.assertIn("done", runner.next_step(history + [clean])[1])
+
     def test_finishing_requires_the_latest_completed_sitting_to_paint_and_be_called_finished(self):
         for path in self.runners:
             if path == RUNNERS[-1]:
@@ -553,6 +574,55 @@ class HouseCleanupTests(unittest.TestCase):
                                chunks_before=2, chunks_after=2, reviewed=runner.session_reviewed([session]))
                 self.assertFalse(sitting["reviewed"])
                 self.assertEqual(runner.next_step([sitting]), ("new", 3))
+
+    def test_restart_during_backoff_preserves_wait_and_paint_then_reviews(self):
+        for i, path in enumerate(self.runners):
+            with self.subTest(runner=str(path)):
+                runner = self.runner(path)
+                rd = self.root / f"resuming-{i}"
+                rd.mkdir()
+                self.effects(runner, ["canvas{}"], [1])
+                session = self.root / "review.jsonl"
+                session.unlink(missing_ok=True)
+                calls = []
+
+                def painter(cmd, cwd, out, err, env=None):
+                    calls.append(cmd[-1])
+                    if len(calls) == 1:
+                        self.effects(runner, ["canvas{}", "mark()"], [1, 7])
+                        out.write_text("")
+                        err.write_text("provider interrupted, retry in 180s")
+                        return 1
+                    self.assertEqual(len(calls), 2)
+                    self.assertEqual(env["PAINTER_SITTING_RECOVERY"], "1")
+                    self.assertIn("2 saved chunks", cmd[-1])
+                    self.assertEqual(runner.count_painting(cwd), 8)
+                    self.review_session([("look", {}), ("look", {"crop": "0,0,100,100"})])
+                    out.write_text("Finished")
+                    err.write_text("")
+                    return 0
+
+                with patch.object(runner, "log"), \
+                     patch.object(runner, "LANES", {"OPUS": {"model": runner.OPUS}}), \
+                     patch.object(runner, "open_easel", return_value=True), \
+                     patch.object(runner, "close_easel", return_value=None), \
+                     patch.object(runner, "stop_leftovers"), \
+                     patch.object(runner, "session_dir", return_value=self.root), \
+                     patch.object(runner, "run", side_effect=painter), \
+                     patch.object(runner.time, "time", return_value=1000) as clock, \
+                     patch.object(runner.time, "sleep", side_effect=InterruptedError) as sleep:
+                    with self.assertRaises(InterruptedError):
+                        runner.paint("OPUS", 1, self.studio, rd)
+                    sleep.assert_called_once_with(195)
+                    self.assertEqual(runner.load_sittings(rd, 1)[0]["retry_at"], 1195)
+                    clock.return_value = 1110
+                    sleep.side_effect = None
+                    saved = runner.paint("OPUS", 1, self.studio, rd)
+                    sleep.assert_called_with(85)
+                self.assertEqual([s["status"] for s in saved], ["crashed", "completed"])
+                self.assertEqual(saved[1]["effects_before"], saved[0]["effects_after"])
+                self.assertTrue(saved[1]["reviewed"])
+                self.assertEqual(json.loads((rd / "p1_outcome.json").read_text())["status"], "finished")
 
     def test_query_after_review_finishes_without_another_sitting(self):
         for i, path in enumerate(self.runners):

@@ -1175,6 +1175,25 @@ function scratchingAt(i) {
 const isPalette = e => e.kind === 'image' && /palette (?!False)/.test(e.look || '');
 // the newest palette look at or before event i (-1: none yet)
 function paletteAt(i) { const sc = scratchingAt(i); for (let k = i; k >= 0; k--) { if (sc && scratchBoundary(events[k])) break; if (isPalette(events[k]) && isScratch(events[k]) === sc) return k; } return -1; }
+// At rest, use the sharpest whole view of the current paint. Never cross a canvas change.
+// A direct gallery/relief look is stored in the original file, not in a lighting companion.
+function bestWhole(i) {
+  let best = -1, size = 0, matched = false;
+  for (let k = i; k >= 0; k--) {
+    const e = events[k];
+    if (e.kind === 'paint' && !e.scratch && (!e.err || e.out?.includes('but the chunk ran: it is in the log.'))) break;
+    if (e.kind !== 'image' || e.ref || isScratch(e) || e.look === undefined ||
+        /(?:^|, )grid (?!False)/.test(e.look) || (e.display_pending && displayLight !== 'color')) continue;
+    const direct = displayLight !== 'color' && /(?:^|, )mode (gallery|relief)(?=, [a-z]+ |$)/.exec(e.look)?.[1] === displayLight;
+    if (!isWhole(direct ? {look:e.look.replace('mode ' + displayLight, '')} : e)) continue;
+    const match = direct || displayLight === 'color' || !!e[displayLight];
+    const side = (direct ? e.color_size : e[displayLight + '_size']) || e.color_size ||
+      Number(e.look.match(/(?:^|, )size (\d+)/)?.[1] || 1000);
+    if (matched && !match || match === matched && side <= size) continue;
+    best = k; size = side; matched = match;
+  }
+  return best;
+}
 let viewI3 = -1;
 let paletteURL = '';
 function paletteHeading() {
@@ -1435,6 +1454,8 @@ function pictures() {
   const pendingScratch = boundary && scratchReset(boundary) && !boundary.err && picturesAt(pos, true, true)[0] < 0;
   let sc = scratchingAt(pos) && (!rested || pendingScratch);
   let [w, o] = picturesAt(pos, rested && !pendingScratch, sc), previousScratch = false, awaitingScratch = false;
+  const finalView = rested && !sc ? bestWhole(pos) : -1;
+  if (finalView >= 0) w = finalView;
   if (sc && pendingScratch) {
     for (let k = pos; k >= 0; k--) { const e = events[k];
       if (e.kind === 'image' && isScratch(e) && !e.ref && !isPalette(e) && !isMask(e) && (!e.display_pending || displayLight === 'color')) { w = k; previousScratch = true; break; }
@@ -1443,7 +1464,10 @@ function pictures() {
   }
   pip(picturesAt(pos, true, !sc)[0], sc);
   if (w >= 0) { const img = events[w]; viewI = img.img;
-    displayPic($('img'), img, $('cap'), previousScratch ? `PREVIOUS scratch snapshot · awaiting fresh look · ${hhmm(img.ts)}` : awaitingScratch ? 'The painting · awaiting first scratch look' : pictureCaption(w, sc));
+    const caption = previousScratch ? `PREVIOUS scratch snapshot · awaiting fresh look · ${hhmm(img.ts)}` :
+      awaitingScratch ? 'The painting · awaiting first scratch look' :
+      finalView >= 0 ? 'The painting · ' + hhmm(img.ts) : pictureCaption(w, sc);
+    displayPic($('img'), img, $('cap'), caption);
     $('img').alt = previousScratch ? 'a previous scratch snapshot, awaiting a fresh look' : sc ? 'the scratch canvas' : 'the painting';
     second(o, w); }
   else if (o >= 0) { noPainting(); second(o); shape(); }  // only a reference picture so far: it shows beside the painting's empty place

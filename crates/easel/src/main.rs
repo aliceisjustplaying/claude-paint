@@ -2052,16 +2052,24 @@ impl Server {
         Ok(())
     }
 
+    /// Both painting commands and replay checks leave the scratch canvas on disk.
+    fn wake_painting(&mut self) -> Result<(), String> {
+        if let Some(sc) = self.scratch.as_mut() {
+            sc.s.rest().map_err(|e| format!("the scratch canvas couldn't be put aside: {e}"))?;
+        }
+        self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))
+    }
+
     /// What `check` replays and compares with (check.rs runs it on its own thread).
     fn check_input(&mut self) -> Result<check::Input, String> {
         self.ready()?;
-        self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))?;
+        self.wake_painting()?;
         Ok(check::Input {
             width: self.s.st.borrow().width,
             paper: self.s.st.borrow().paper,
             tubes: self.s.tube_box(),
             chunks: self.s.log.iter().map(|c| c.src.clone()).collect(),
-            live: self.s.canvas().map(|a| (bits(&a.seen()), bits_f(a.surface_um()))),
+            live: self.s.canvas().map(|a| (a.seen(), a.surface_um().to_vec())),
         })
     }
 
@@ -2075,15 +2083,7 @@ impl Server {
             return Err("--new starts a fresh scratch canvas: do --scratch --new".into());
         }
         if !scratch {
-            if metadata_only(cmd) {
-                return self.serve_cmd(cmd, &args, payload);
-            }
-            // one canvas at a time is in memory: the scratch canvas rests while the
-            // painting is used, and the painting while the scratch canvas is
-            if let Some(sc) = self.scratch.as_mut() {
-                sc.s.rest().map_err(|e| format!("the scratch canvas couldn't be put aside: {e}"))?;
-            }
-            self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))?;
+            if !metadata_only(cmd) { self.wake_painting()?; }
             return self.serve_cmd(cmd, &args, payload);
         }
         if !matches!(cmd, "do" | "look" | "probe" | "status" | "log" | "globals" | "save") {
@@ -2260,13 +2260,6 @@ impl Server {
             o => Err(format!("unknown command {o:?}")),
         }
     }
-}
-
-fn bits(v: &[paint::Rgb]) -> Vec<u32> {
-    v.iter().flat_map(|p| p.map(f32::to_bits)).collect()
-}
-fn bits_f(v: &[f32]) -> Vec<u32> {
-    v.iter().map(|x| x.to_bits()).collect()
 }
 
 // ---------------------------------------------------------------- replay

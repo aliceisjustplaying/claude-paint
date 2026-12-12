@@ -118,6 +118,18 @@ fn the_painting_and_the_scratch_canvas_take_turns_in_memory() {
 }
 
 #[test]
+fn checking_the_painting_parks_the_scratch_canvas_before_replay() {
+    let mut studio = Studio::new("check-scratch", "0");
+    studio.ok(&["do", CANVAS]);
+    studio.ok(&["do", "--scratch", PREPARE]);
+    let parked = studio.server_log().matches("canvas put aside:").count();
+    assert!(studio.ok(&["check"]).contains("replay matches"));
+    assert_eq!(studio.server_log().matches("canvas put aside:").count(), parked + 1);
+    studio.ok(&["do", "--scratch", "assert(b ~= nil)"]);
+    studio.close();
+}
+
+#[test]
 fn idle_painting_sleeps_through_status_and_wakes_for_the_next_stroke() {
     let mut studio = Studio::new("idle", "1");
     studio.ok(&["do", CANVAS]);

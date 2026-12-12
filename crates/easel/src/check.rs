@@ -24,7 +24,6 @@
 
 use crate::session::Session;
 use std::io::Write;
-use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,42 +33,22 @@ use std::time::Instant;
 const HOOK_EVERY: u32 = 1_000_000;
 const STOPPED: &str = "check stopped";
 
-#[repr(C)]
-struct PollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
-}
-#[cfg(target_os = "linux")]
-type NFds = u64;
-#[cfg(not(target_os = "linux"))]
-type NFds = u32;
-unsafe extern "C" {
-    fn poll(fds: *mut PollFd, n: NFds, timeout: i32) -> i32;
-}
-const POLLOUT: i16 = 0x4;
-const POLLERR: i16 = 0x8;
-const POLLHUP: i16 = 0x10;
-const POLLNVAL: i16 = 0x20;
-
 /// Whether the client at the other end of `conn` is gone (it closed, timed out or died), so
 /// nobody will read the reply. The server has read the whole request (its length comes
 /// first), so the check asks the socket: a socket whose peer has closed reports POLLHUP and,
 /// on macOS, is no longer writable. (Clients before the length line shut down their sending
 /// side, which macOS also reports as POLLHUP, hence the writability test there.)
 pub fn client_gone(conn: &UnixStream) -> bool {
-    let mut p = PollFd { fd: conn.as_raw_fd(), events: POLLOUT, revents: 0 };
-    if unsafe { poll(&mut p, 1, 0) } < 0 {
-        return false;
-    }
-    if p.revents & (POLLERR | POLLNVAL) != 0 {
-        return true;
-    }
-    if cfg!(target_os = "linux") { p.revents & POLLHUP != 0 } else { p.revents & POLLHUP != 0 && p.revents & POLLOUT == 0 }
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    let mut fds = [PollFd::new(conn, PollFlags::OUT)];
+    if poll(&mut fds, Some(&Timespec::default())).is_err() { return false; }
+    let events = fds[0].revents();
+    events.intersects(PollFlags::ERR | PollFlags::NVAL)
+        || (events.contains(PollFlags::HUP) && (cfg!(target_os = "linux") || !events.contains(PollFlags::OUT)))
 }
 
-/// What a check compares: the log's chunks and the live canvas (None: no canvas yet) as
-/// bits of what's seen and of the surface.
+/// What a check compares: the log's chunks and the live canvas (None: no canvas yet).
+/// Move the rendered pixels to the checker, copying only the borrowed heights.
 pub struct Input {
     pub width: usize,
     /// The paper-and-pastel switch (session.rs `PAPER_MARK`).
@@ -77,7 +56,7 @@ pub struct Input {
     /// The box the session paints from.
     pub tubes: paint::Palette,
     pub chunks: Vec<String>,
-    pub live: Option<(Vec<u32>, Vec<u32>)>,
+    pub live: Option<(Vec<paint::Rgb>, Vec<f32>)>,
 }
 
 /// A check running on its own thread.
@@ -161,16 +140,14 @@ fn replay(conn: &UnixStream, input: &Input, stop: &Arc<AtomicBool>) -> Result<bo
     })
 }
 
-fn matches(seen: &[u32], surface: &[u32], replay_seen: &[paint::Rgb], replay_surface: &[f32]) -> bool {
-    if seen.len() != replay_seen.len() * 3 || surface.len() != replay_surface.len() || replay_seen.len() != replay_surface.len() {
+fn matches(seen: &[paint::Rgb], surface: &[f32], replay_seen: &[paint::Rgb], replay_surface: &[f32]) -> bool {
+    if seen.len() != replay_seen.len() || surface.len() != replay_surface.len() || replay_seen.len() != replay_surface.len() {
         return false;
     }
     let channel = |v: f32| (paint::color::linear_to_srgb(v) * 255.0).round() as u8;
-    seen.iter().zip(replay_seen.iter().flatten()).all(|(&a, &b)| {
-        let a = f32::from_bits(a);
+    seen.iter().flatten().zip(replay_seen.iter().flatten()).all(|(&a, &b)| {
         a.is_finite() && b.is_finite() && channel(a).abs_diff(channel(b)) <= 2
     }) && surface.iter().zip(replay_surface).all(|(&a, &b)| {
-        let a = f32::from_bits(a);
         a.is_finite() && b.is_finite() && (a - b).abs() <= 1e-6 + 1e-5 * a.abs()
     })
 }
@@ -179,28 +156,38 @@ fn matches(seen: &[u32], surface: &[u32], replay_seen: &[paint::Rgb], replay_sur
 mod tests {
     use super::*;
 
+    #[test]
+    fn client_can_finish_sending_and_still_wait_for_the_reply() {
+        let (server, client) = UnixStream::pair().unwrap();
+        assert!(!client_gone(&server));
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(!client_gone(&server));
+        drop(client);
+        assert!(client_gone(&server));
+    }
+
     fn linear(level: u8) -> f32 {
         paint::color::srgb_to_linear(f32::from(level) / 255.0)
     }
 
     #[test]
     fn visible_color_accepts_two_srgb_levels_at_every_pixel() {
-        let live = crate::bits(&[[linear(100); 3]; 4]);
-        let surface = crate::bits_f(&[50.0; 4]);
+        let live = [[linear(100); 3]; 4];
+        let surface = [50.0; 4];
         for level in [98, 99, 100, 101, 102] {
             assert!(matches(&live, &surface, &[[linear(level); 3]; 4], &[50.0; 4]));
         }
-        assert!(matches(&crate::bits(&[[0.0; 3]]), &crate::bits_f(&[0.0]), &[[0.0001; 3]], &[0.0]));
+        assert!(matches(&[[0.0; 3]], &[0.0], &[[0.0001; 3]], &[0.0]));
     }
 
     #[test]
     fn visible_color_rejects_three_srgb_levels_in_any_channel() {
-        let live = crate::bits(&[[linear(100); 3]]);
+        let live = [[linear(100); 3]];
         for channel in 0..3 {
             for level in [97, 103] {
                 let mut replay = [[linear(100); 3]];
                 replay[0][channel] = linear(level);
-                assert!(!matches(&live, &crate::bits_f(&[0.0]), &replay, &[0.0]));
+                assert!(!matches(&live, &[0.0], &replay, &[0.0]));
             }
         }
     }
@@ -208,37 +195,34 @@ mod tests {
     #[test]
     fn surface_uses_absolute_and_relative_tolerance() {
         let color = [[linear(100); 3]];
-        let seen = crate::bits(&color);
         for (live, replay, expected) in [(0.0, 1e-6, true), (0.0, 1.1e-6, false), (100.0, 100.0009, true), (100.0, 100.002, false), (-100.0, -100.0009, true)] {
-            assert_eq!(matches(&seen, &crate::bits_f(&[live]), &color, &[replay]), expected, "{live} -> {replay}");
+            assert_eq!(matches(&color, &[live], &color, &[replay]), expected, "{live} -> {replay}");
         }
     }
 
     #[test]
     fn nonfinite_color_and_surface_never_match() {
         let color = [[linear(100); 3]];
-        let seen = crate::bits(&color);
-        let surface = crate::bits_f(&[0.0]);
+        let surface = [0.0];
         for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert!(!matches(&crate::bits(&[[value; 3]]), &surface, &[[value; 3]], &[0.0]));
-            assert!(!matches(&seen, &surface, &[[value; 3]], &[0.0]));
-            assert!(!matches(&crate::bits(&[[value; 3]]), &surface, &color, &[0.0]));
-            assert!(!matches(&seen, &crate::bits_f(&[value]), &color, &[value]));
-            assert!(!matches(&seen, &surface, &color, &[value]));
-            assert!(!matches(&seen, &crate::bits_f(&[value]), &color, &[0.0]));
+            assert!(!matches(&[[value; 3]], &surface, &[[value; 3]], &[0.0]));
+            assert!(!matches(&color, &surface, &[[value; 3]], &[0.0]));
+            assert!(!matches(&[[value; 3]], &surface, &color, &[0.0]));
+            assert!(!matches(&color, &[value], &color, &[value]));
+            assert!(!matches(&color, &surface, &color, &[value]));
+            assert!(!matches(&color, &[value], &color, &[0.0]));
         }
     }
 
     #[test]
     fn color_and_surface_counts_must_match() {
         let color = [[linear(100); 3]];
-        let seen = crate::bits(&color);
-        let surface = crate::bits_f(&[0.0]);
-        assert!(!matches(&seen[..2], &surface, &color, &[0.0]));
-        assert!(!matches(&seen, &surface, &color.repeat(2), &[0.0]));
-        assert!(!matches(&seen, &surface, &color, &[0.0, 0.0]));
-        assert!(!matches(&seen, &[], &color, &[0.0]));
-        assert!(!matches(&seen, &surface, &color, &[]));
+        let surface = [0.0];
+        assert!(!matches(&color.repeat(2), &surface, &color, &[0.0]));
+        assert!(!matches(&color, &surface, &color.repeat(2), &[0.0]));
+        assert!(!matches(&color, &surface, &color, &[0.0, 0.0]));
+        assert!(!matches(&color, &[], &color, &[0.0]));
+        assert!(!matches(&color, &surface, &color, &[]));
         assert!(!matches(&[], &surface, &[], &[0.0]));
     }
 }

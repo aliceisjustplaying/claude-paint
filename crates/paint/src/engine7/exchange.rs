@@ -211,6 +211,13 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         let interior = (x0.saturating_sub(pad).max(lx), y0.saturating_sub(pad).max(ly), (x1 + pad).min(hx), (y1 + pad).min(hy));
         win.begin((x0, y0, x1, y1), interior);
         let (lx, ly, hx, hy) = (interior.0 as isize, interior.1 as isize, interior.2 as isize, interior.3 as isize);
+        let (ct, sum_r) = input.contacts::<true, false>((x0, y0, x1, y1), fine, th, |i, x, y, wt, fl| {
+            win.hits.push(Hit { i, x: x as u32, y: y as u32, fl });
+            win.weights.push(wt);
+        });
+        if ct.weight <= 1e-6 {
+            return Some(AcceptedTransfer::default());
+        }
         // where a pixel's ploughed paint goes, on either side of the path:
         // a fixed offset from it (outward and ahead by `off`), so the same
         // whole-pixel steps and bilinear shares for every pixel on that side
@@ -229,13 +236,6 @@ unsafe fn contact(input: &SegmentInput<'_>, br: &mut Bristle, bounds: &mut Bound
         }
         let n_to = if spread { 4 } else { 1 };
 
-        let (ct, sum_r) = input.contacts::<true, false>((x0, y0, x1, y1), fine, th, |i, x, y, wt, fl| {
-            win.hits.push(Hit { i, x: x as u32, y: y as u32, fl });
-            win.weights.push(wt);
-        });
-        if ct.weight <= 1e-6 {
-            return Some(AcceptedTransfer::default());
-        }
         let sum_w = ct.weight;
         let dep_total = input.deposit::<false>(br, seg, fine, &load, ct);
         // (what the pixels it touched didn't take stays on the hair)

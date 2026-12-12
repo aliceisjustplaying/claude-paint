@@ -147,13 +147,18 @@ impl Mask {
     /// Value at a point in units, bilinear between pixel centers (clamped at
     /// the canvas edge).
     pub fn sample(&self, x: f32, y: f32) -> f32 {
-        let f = self.f;
+        Self::sample_with(self.f, x, y, |i| self.data[i])
+    }
+
+    /// The same interpolation for a mask held in another layout.
+    #[inline]
+    pub fn sample_with(f: Frame, x: f32, y: f32, pixel: impl Fn(usize) -> f32) -> f32 {
         let (px, py) = (x * f.scale - 0.5, y * f.scale - 0.5);
         let (x0, y0) = (px.floor(), py.floor());
         let (tx, ty) = (px - x0, py - y0);
         let cx = |i: f32| (i as isize).clamp(0, f.w as isize - 1) as usize;
         let cy = |j: f32| (j as isize).clamp(0, f.h as isize - 1) as usize;
-        let at = |i: f32, j: f32| self.data[cy(j) * f.w + cx(i)];
+        let at = |i: f32, j: f32| pixel(cy(j) * f.w + cx(i));
         let a = at(x0, y0) + (at(x0 + 1.0, y0) - at(x0, y0)) * tx;
         let b = at(x0, y0 + 1.0) + (at(x0 + 1.0, y0 + 1.0) - at(x0, y0 + 1.0)) * tx;
         a + (b - a) * ty

@@ -432,17 +432,21 @@ impl Film {
         })
     }
 
-    /// Rebuild from per-pixel columns (top down), as a checkpoint stores them.
-    pub(crate) fn from_columns(columns: Vec<Vec<Packet>>, ticked: f64) -> Film {
-        let mut f = Film { top: vec![NONE; columns.len()], pool: Vec::new(), free: Vec::new(), live: 0, ticked };
-        for (i, column) in columns.into_iter().enumerate() {
+    /// A checkpoint lists packets top down. Reverse one column at a time
+    /// into the pool so that each packet can point at the one below it.
+    pub(crate) fn from_columns(n: usize, ticked: f64, mut read: impl FnMut(&mut Vec<Packet>) -> std::io::Result<()>) -> std::io::Result<Self> {
+        let mut f = Self { top: Vec::with_capacity(n), ticked, ..Self::default() };
+        let mut column = Vec::new();
+        for _ in 0..n {
+            column.clear();
+            read(&mut column)?;
             let mut below = NONE;
-            for p in column.into_iter().rev() {
+            for &p in column.iter().rev() {
                 below = f.push(Packet { below, ..p });
             }
-            f.top[i] = below;
+            f.top.push(below);
         }
-        f
+        Ok(f)
     }
 }
 
@@ -522,9 +526,10 @@ fn one_coat_minutes(engine: u32, drain: bool, hd: &crate::wet::Prop) -> f32 {
     Pace::of(engine).to_dry(0.0, rate(1.0, lean_of(drain, hd), hd[2])).max(1.0)
 }
 
+// A full wrinkle pass uses up to 25 planes. Keep the buffers for
+// smaller patches without pinning a full canvas's worth on this thread.
+const SCRATCH_FLOATS: usize = (32 << 20) / size_of::<f32>();
 thread_local! {
-    /// The pass's buffers, kept between ticks: a pass over the picture
-    /// allocates nothing.
     static SCRATCH: std::cell::RefCell<Vec<Vec<f32>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -532,7 +537,6 @@ thread_local! {
 fn take(n: usize) -> Vec<Vec<f32>> {
     let mut s = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
     s.resize_with(n, Vec::new);
-    s.truncate(n);
     for b in &mut s {
         b.clear();
     }
@@ -540,7 +544,9 @@ fn take(n: usize) -> Vec<Vec<f32>> {
 }
 
 fn give(s: Vec<Vec<f32>>) {
-    SCRATCH.with(|c| *c.borrow_mut() = s);
+    if s.iter().map(Vec::capacity).sum::<usize>() <= SCRATCH_FLOATS {
+        SCRATCH.with(|c| *c.borrow_mut() = s);
+    }
 }
 
 /// What the band's filter (the relief blurred twice at radius `r`, less
@@ -817,6 +823,14 @@ impl Canvas {
         let mut k = first;
         while k <= last {
             self.skin_tick(k * TICK_MIN);
+            if self.skin.live == 0 {
+                // No more chemistry until the next bake. Keep the clock and
+                // the initialized top map, but release all the retired films.
+                self.skin.pool = Vec::new();
+                self.skin.free = Vec::new();
+                self.skin.ticked = last * TICK_MIN;
+                break;
+            }
             k += 1.0;
         }
     }
@@ -896,7 +910,7 @@ impl Canvas {
         let mut dw = buffer(pw * ph);
         // the pixels the pass touches: the amount of the pattern each takes
         // and whether the wrinkle relieves its compression
-        let mut took: Vec<(usize, f32, bool, f32)> = Vec::new();
+        let mut took: Vec<(usize, bool, f32)> = Vec::new();
         let (mut tmp, mut mr, mut m2r, mut mi, mut near, mut far, mut rho, mut wrinkled) = (buffer(0), buffer(0), buffer(0), buffer(0), buffer(0), buffer(0), buffer(0), buffer(0));
         let (mut zr, mut px, mut py, mut dot) = (buffer(pw * ph), buffer(pw * ph), buffer(pw * ph), buffer(pw * ph));
         let (mut shape, mut rms) = (buffer(0), buffer(0));
@@ -1030,6 +1044,7 @@ impl Canvas {
             blur2(&lam, 2 * r, &mut sig);
             blur2(&has, 2 * r, &mut weight);
             sig.par_iter_mut().zip(&weight).for_each(|(l, n)| *l = BAND_LAMBDA * 0.961 / std::f32::consts::TAU * if *n > 1e-6 { *l / n } else { r as f32 });
+            drop((lam, has, weight));
             gauss_into(&skin, pw, ph, sb, &sig, 1.0, &mut px, &mut zr);
             gauss_into(&skin, pw, ph, sb, &sig, 2.0, &mut px, &mut wrinkled);
             // (a band's pattern is the finest band's r times over: it
@@ -1115,6 +1130,7 @@ impl Canvas {
             {
                 let n0 = down(&need.iter().map(|v| v.max(0.0)).collect::<Vec<f32>>());
                 let (ig, sh) = (down(&grows), down(&shape));
+                drop(grows);
                 let (mut pressed, mut spare) = (Vec::new(), Vec::new());
                 box2(&down(&press), &mut pressed, &mut spare);
                 let grad = |c: usize| {
@@ -1130,10 +1146,11 @@ impl Canvas {
                 ];
                 for t in &mut tensor {
                     for _ in 0..2 {
-                        let v = t.clone();
-                        box2(&v, t, &mut spare);
+                        crate::surface::box_blur_into(t, cw, ch, 2, &mut spare);
+                        crate::surface::box_blur_into(&spare, cw, ch, 2, t);
                     }
                 }
+                drop(spare);
                 let [txx, tyy, txy] = tensor;
                 let tangent = |i: usize| {
                     let th = 0.5 * (2.0 * txy[i]).atan2(txx[i] - tyy[i]);
@@ -1393,6 +1410,8 @@ impl Canvas {
                     *v = skin[y * pw + x] * (top + (bottom - top) * ty);
                 }
             });
+            // The coarse grid has been drawn back onto the fine one.
+            drop((cm, cv, cs, ct, c1, c2, cn, cf, cr, cmr));
             // the skin is compressed the same every way, and a ripple
             // relieves it only across itself (½ w_x² takes up strain along
             // x, ½ w_y² along y): a skin rippled across a knife's drag is
@@ -1419,6 +1438,7 @@ impl Canvas {
             blur2(&skin, rb, &mut s1);
             blur2(&skin, 2 * rb, &mut s2);
             let lift: Vec<f32> = (0..pw * ph).into_par_iter().map(|k| if s1[k] > 1e-6 && s2[k] > 1e-6 { a1[k] / s1[k] - a2[k] / s2[k] } else { 0.0 }).collect();
+            drop((a1, a2, s1, s2));
             let (sum, count) = (sb.1..sb.3).into_par_iter().map(|y| (sb.0..sb.2).map(|x| y * pw + x).filter(|&k| skin[k] > 0.0).fold((0.0f64, 0usize), |(s, c), k| (s + (lift[k] as f64).powi(2), c + 1))).collect::<Vec<_>>().into_iter().fold((0.0f64, 0usize), |(s, c), (a, b)| (s + a, c + b));
             let spread = if count > 0 { (sum / count as f64).sqrt() as f32 } else { 0.0 };
             // (a ridge's axis has no sign: each place moves across its
@@ -1451,6 +1471,7 @@ impl Canvas {
                     *v = skin[k] * (top + (bottom - top) * ty);
                 }
             });
+            drop((settled, lift));
             // and is drawn at its own wavelengths alone: the saturated
             // ridges' edges are finer than the finest bands' pixels can hold
             gauss_into(&shape, pw, ph, sb, &sig, 1.0, &mut px, &mut near);
@@ -1506,7 +1527,7 @@ impl Canvas {
             // the pattern is bounded by `TALL` of it, so the wall of a
             // stroke at the skin's edge is not a wrinkle's worth of relief
             let cap = TALL * BAND_LAMBDA * r as f32 * dx_um * std::f32::consts::FRAC_1_SQRT_2 / std::f32::consts::PI;
-            let drawn: Vec<(usize, f32, bool, f32, f32, f32)> = soft.par_iter().filter_map(|&k| {
+            let draw_pixel = |&k: &usize| {
                 let s = site[k];
                 if s.share(band) == 0.0 {
                     return None;
@@ -1533,14 +1554,19 @@ impl Canvas {
                 let gave = if far[p] > 0.0 { (rms[p] / far[p]).min(1.0).powi(2) } else { 0.0 };
                 let (rise, more) = if a != 0.0 { (a * (shape[p] / far[p]).clamp(-cap, cap), gave * delta) } else { (0.0, 0.0) };
                 Some((k, a, relieved, gave * asked, rise, more))
-            }).collect();
-            for (k, a, relieved, asked, rise, more) in drawn {
-                let p = padded(k);
-                if a != 0.0 {
-                    dw[p] += rise;
-                    msq[p] += more;
+            };
+            // Apply the band in raster order without retaining a second
+            // full list of every pixel it touches.
+            for pixels in soft.chunks(32768) {
+                let drawn: Vec<_> = pixels.par_iter().filter_map(draw_pixel).collect();
+                for (k, a, relieved, asked, rise, more) in drawn {
+                    let p = padded(k);
+                    if a != 0.0 {
+                        dw[p] += rise;
+                        msq[p] += more;
+                    }
+                    took.push((k, relieved, asked));
                 }
-                took.push((k, a, relieved, asked));
             }
         }
         for &k in &soft {
@@ -1560,7 +1586,7 @@ impl Canvas {
             // it reaches, each by its share of the plate's stiffness (a
             // trough cut short at the paint under it is credited in full:
             // the skin there is held a little less than it would be)
-            for &(k, _, relieved, asked) in &took {
+            for &(k, relieved, asked) in &took {
                 let s = site[k];
                 let i = (bx.1 + k / bw) * w + bx.0 + k % bw;
                 let relief = if relieved { 0.5 * SKIN_PA / (1.0 - NU * NU) * asked * 1e-6 } else { 0.0 };
@@ -1655,6 +1681,7 @@ impl Canvas {
             p.x = p.x * e + rate * EXPAND_MIN * (1.0 - e);
             p.n += SKIN_PA / (1.0 - NU * NU) * EXPAND * p.binder * (x_int * 1e-6 / EXPAND_MIN);
         });
+        drop(above);
         // 2. at every pixel of the box: the plate (every cured layer down
         // to the first soft one), its compression, and whether the gel under
         // it gives: the critical wavenumber and force of the plate on it
@@ -1805,9 +1832,12 @@ impl Canvas {
                     need[padded(k)] = s.delta;
                 }
             }
-            let mut bands: Vec<u8> = site.iter().filter(|s| s.at != NONE).flat_map(|s| [s.band, if s.mix > 0.0 { s.next } else { s.band }]).collect();
-            bands.sort_unstable();
-            bands.dedup();
+            let mut used = [false; BAND_MAX + 1];
+            for s in site.iter().filter(|s| s.at != NONE) {
+                used[s.band as usize] = true;
+                if s.mix > 0.0 { used[s.next as usize] = true; }
+            }
+            let bands: Vec<u8> = BANDS.into_iter().filter(|&b| used[b as usize]).collect();
             // (a pass runs where the skin asks for one, and over the skin
             // around it as far as its windows reach, found in tiles: there it
             // draws, and measures every skin; where the skin only has to be
@@ -1857,13 +1887,22 @@ impl Canvas {
             for (tx0, ty0, tx1, ty1) in boxes {
                 let draw = (ty0..ty1).any(|ty| asks[ty * tw + tx0..ty * tw + tx1].contains(&2));
                 let (sx0, sy0, sx1, sy1) = (tx0 * TILE, ty0 * TILE, (tx1 * TILE).min(bw), (ty1 * TILE).min(bh));
-                let site: Vec<Site> = (sy0..sy1).flat_map(|y| site[y * bw + sx0..y * bw + sx1].iter().copied()).collect();
+                // A full-width patch is already contiguous. Avoid copying
+                // every Site alongside the wrinkle buffers.
+                let patch;
+                let site = if sx0 == 0 && sx1 == bw {
+                    &site[sy0 * bw..sy1 * bw]
+                } else {
+                    patch = (sy0..sy1).flat_map(|y| site[y * bw + sx0..y * bw + sx1].iter().copied()).collect::<Vec<_>>();
+                    &patch[..]
+                };
                 let bx = (bx.0 + sx0, bx.1 + sy0, bx.0 + sx1, bx.1 + sy1);
                 let pb = (bx.0.saturating_sub(pad), bx.1.saturating_sub(pad), (bx.2 + pad).min(w), (bx.3 + pad).min(self.f.h));
                 let bands: Vec<u8> = bands.iter().copied().filter(|&band| site.iter().any(|s| s.at != NONE && s.share(band) > 0.0)).collect();
-                self.wrinkle(&site, bx, pb, bands, draw);
+                self.wrinkle(site, bx, pb, bands, draw);
             }
         }
+        drop(site);
         // 4. packets cured through from the bottom up are done: their
         // wrinkle is part of the picture, and the record goes. A cured
         // packet over soft bulk stays: it is the plate, and what the
@@ -1951,6 +1990,55 @@ mod tests {
 
     fn total_paint(c: &Canvas) -> f64 {
         c.height.iter().map(|&h| h as f64).sum()
+    }
+
+    #[test]
+    fn wrinkle_scratch_is_bounded_across_all_planes() {
+        let mut small = take(2);
+        small[0].push(1.0);
+        give(small);
+        let mut large = take(2);
+        assert!(large[0].is_empty() && large[0].capacity() > 0);
+        for plane in &mut large {
+            plane.reserve(SCRATCH_FLOATS / 2 + 1);
+        }
+        give(large);
+        assert!(take(2).iter().all(|plane| plane.capacity() == 0));
+    }
+
+    #[test]
+    fn cured_packets_are_released_and_the_same_canvas_can_bake_again() {
+        let mut c = canvas(4, 4);
+        for _ in 0..2 {
+            for i in 0..16 {
+                c.skin_bake(i, 1.0, GEL, c.clock());
+            }
+            assert_eq!(c.skin.live, 16);
+            c.wait(30.0 * 24.0 * 60.0);
+            assert_eq!(c.skin.live, 0);
+            assert_eq!(c.skin.top, vec![NONE; 16]);
+            assert_eq!(c.skin.pool.capacity(), 0);
+            assert_eq!(c.skin.free.capacity(), 0);
+            assert_eq!(c.skin.ticked, (c.clock() / TICK_MIN).floor() * TICK_MIN);
+            let mut bytes = Vec::new();
+            c.write_state(&mut bytes, "").unwrap();
+            let (restored, _) = Canvas::read_state(&mut &bytes[..]).unwrap();
+            assert_eq!(restored.skin, c.skin);
+        }
+    }
+
+    #[test]
+    fn a_checkpoint_rejects_truncated_or_nonfinite_film_packets() {
+        let mut c = canvas(1, 1);
+        lay(&mut c, &paint(0.1), 40.0, (0, 0, 1, 1));
+        c.dry();
+        assert_eq!(c.skin.live, 1);
+        let mut bytes = Vec::new();
+        c.write_state(&mut bytes, "").unwrap();
+        let end = bytes.len();
+        assert!(Canvas::read_state(&mut &bytes[..end - 1]).is_err());
+        bytes[end - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(Canvas::read_state(&mut &bytes[..]).is_err());
     }
 
     #[test]

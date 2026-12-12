@@ -323,7 +323,7 @@ impl RenderSnapshot {
             self.frame,
             self.um_px,
             self.color,
-            &self.surface,
+            self.surface,
             self.wet,
         )
     }

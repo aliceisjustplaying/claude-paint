@@ -45,15 +45,18 @@ pub(super) fn encode(rgb: Rgb, hiding: f32) -> [f32; super::LATENT_SIZE] {
             candidates.push(lat);
         }
     }
-    let mut best = *candidates
+    let (first, mut distance) = candidates
         .iter()
-        .min_by(|a, b| error(a).total_cmp(&error(b)))
+        .map(|c| (c, error(c)))
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
         .unwrap();
-    let mut distance = error(&best);
+    let mut best = *first;
     for _ in 0..4 {
         let start = best;
         for candidate in &candidates {
-            for t in [0.125, 0.25, 0.5, 1.0] {
+            // At t = 1 the result is the candidate already scored above.
+            // Its error cannot improve on the best found so far.
+            for t in [0.125, 0.25, 0.5] {
                 let lat = std::array::from_fn(|k| start[k] * (1.0 - t) + candidate[k] * t);
                 let d = error(&lat);
                 if d < distance {
@@ -71,6 +74,9 @@ pub(super) fn encode(rgb: Rgb, hiding: f32) -> [f32; super::LATENT_SIZE] {
     let (mut lo, mut hi) = (-9.0f32, 9.0f32);
     for _ in 0..40 {
         let mid = 0.5 * (lo + hi);
+        if mid == lo || mid == hi {
+            break;
+        }
         let scatter = scatter * mid.exp();
         let black = luminance(super::over9(&best, scatter, [0.0; 3], 1.0));
         let white = luminance(super::over9(&best, scatter, [1.0; 3], 1.0));

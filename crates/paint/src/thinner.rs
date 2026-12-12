@@ -192,6 +192,7 @@ struct FlowScratch {
     indices: Vec<usize>,
     out: Vec<[f32; 4]>,
     next: Vec<FlowCell>,
+    tail: Vec<FlowCell>,
 }
 
 thread_local! {
@@ -277,6 +278,10 @@ impl Canvas {
     /// step); a bare pixel it reaches takes the drying thickness of the
     /// films it came from too.
     pub(crate) fn spread(&mut self, dt: f32, solvent: &mut Vec<usize>) {
+        self.spread_banded(dt, solvent, 32768);
+    }
+
+    fn spread_banded(&mut self, dt: f32, solvent: &mut Vec<usize>, band: usize) {
         if solvent.is_empty() { return; }
         let (w, h) = (self.f.w, self.f.h);
         // the drain switch: paint packed on an absorbent ground
@@ -323,7 +328,7 @@ impl Canvas {
         // the box of the pixels the flow changed
         let mut moved: Option<(usize, usize, usize, usize)> = None;
         let original_len = solvent.len();
-        let FlowScratch { mut active, mut indices, mut out, mut next } = FLOW_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
+        let FlowScratch { mut active, mut indices, mut out, mut next, mut tail } = FLOW_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
         active.clear();
         active.extend(solvent.iter().copied().filter(|&i| mob(wet, i) > 0.0));
         let mut m_max = m0;
@@ -343,7 +348,6 @@ impl Canvas {
             let (rw, rh) = (x1 - x0, y1 - y0);
             let wet = &self.wet;
             let height = &self.height;
-            let absorb = &self.absorb;
             let sparse = active.len() < rw * rh / 8;
             indices.clear();
             if sparse {
@@ -407,134 +411,150 @@ impl Canvas {
             let more = left > 0.0 && used < MAX_SUBSTEPS;
             // pass 2: each pixel keeps what didn't leave and gathers what came
             // in, each part with the paint and solvent of where it came from
-            let cure_of = |i: usize| if timed { wet.clock.px[i].cure } else { 0.0 };
-            let th_of = |i: usize| if timed { wet.clock.px[i].th } else { 0.0 };
-            let at = |x: usize, y: usize| if sparse { indices.binary_search(&(y * w + x)).ok() } else { Some((y - y0) * rw + x - x0) };
-            // (and the mobility it then has, for the next substep's length,
-            // and the drying thickness of the paint that came in)
-            (0..len)
-                .into_par_iter()
-                .with_min_len(1024)
-                .map(|k2| {
-                    let i = index(k2);
-                    let (x, y) = (i % w, i / w);
-                    let (v, s) = (wet.vol[i], wet.solv[i] / COAT_UM);
-                    let l = v + s;
-                    let gone: f32 = out[k2].iter().sum();
-                    let keep = if l > 0.0 { ((l - gone) / l).max(0.0) } else { 0.0 };
-                    let (mut pv, mut ps, mut lat, mut hide, mut cure) = (v * keep, s * keep, wet.lat[i].clone(), wet.hide[i], cure_of(i));
-                    let pk = packed(wet, i);
-                    if pk > 0.0 && gone > 0.0 {
-                        // the liquid left from above the packed paint, which
-                        // stays: the film's packed share grows, its oil falls
-                        // by the surface paint's
-                        let lm = l - v * pk;
-                        let (pl, sl) = (gone * v * (1.0 - pk) / lm, gone * s / lm);
-                        (pv, ps) = ((v - pl).max(0.0), (s - sl).max(0.0));
-                        if pv > 1e-9 {
-                            let top = crate::bristle::surface_oil(&hide);
-                            hide[4] = ((hide[4] * v - top * pl) / pv).max(0.0);
-                            hide[7] = (pk * v / pv).min(1.0);
-                        }
-                    }
-                    let mut changed = gone > 0.0;
-                    let (mut qin, mut thin) = (0.0f32, 0.0f32);
-                    // from the left neighbor (its rightward flow), the right
-                    // (leftward), above (downward), below (upward)
-                    let from = [(x > 0 && x > x0).then(|| (x - 1, y, 1usize)), (x + 1 < x1).then(|| (x + 1, y, 0usize)), (y > 0 && y > y0).then(|| (x, y - 1, 3usize)), (y + 1 < y1).then(|| (x, y + 1, 2usize))];
-                    for f in from.iter().flatten() {
-                        let (fx, fy, d) = *f;
-                        let Some(k) = at(fx, fy) else { continue };
-                        let q = out[k][d];
-                        if q <= 0.0 {
-                            continue;
-                        }
-                        let j = fy * w + fx;
-                        // (the liquid above any packed paint, which came)
-                        let vj = wet.vol[j] * (1.0 - packed(wet, j));
-                        let lj = vj + wet.solv[j] / COAT_UM;
-                        if lj <= 0.0 {
-                            continue;
-                        }
-                        let (qp, qs) = (q * vj / lj, q * (wet.solv[j] / COAT_UM) / lj);
-                        if qp > 0.0 {
-                            qin += qp;
-                            thin += qp * th_of(j);
-                            cure = if pv + qp > 0.0 { cure + (cure_of(j) - cure) * qp / (pv + qp) } else { cure };
-                            let hj = wet.hide[j];
-                            let hj = if drain { let mut h = crate::bristle::fluid_of(hj); h[4] = crate::bristle::surface_oil(&hj); h } else { hj };
-                            crate::wet::mix_into(&mut pv, &mut lat, &mut hide, qp, &wet.lat[j], hj);
-                        }
-                        ps += qs;
-                        changed = true;
-                    }
-                    // (the drain switch: the ground here drains the film the
-                    // paint came into, as `Surf::add` does; what is left of
-                    // its pores goes back with the rest)
-                    let mut cap = if soaks { absorb[i] } else { 0.0 };
-                    if soaks && qin > 0.0 {
-                        let scatter = hide[0];
-                        pv = crate::bristle::ground_drain(&mut cap, pv, &mut hide);
-                        if self.engine >= crate::PIGMENT_MIXER && scatter > 0.0 { lat.concentrate(hide[0] / scatter); }
-                    }
-                    let cure = if pv <= 0.0 { 0.0 } else { cure };
-                    // (the drying thickness a bare pixel takes, by amount)
-                    let own = th_of(i);
-                    let th_in = if qin <= 0.0 { own } else if own > 0.0 && v * keep > 0.0 { (own * v * keep + thin) / (v * keep + qin) } else { thin / qin };
-                    let mobility = if more {
-                        let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
-                        mob_of(flowing, ps, cure)
-                    } else { 0.0 };
-                    (pv, ps, lat, hide, cure, changed, mobility, th_in, cap)
-                })
-                .collect_into_vec(&mut next);
-            // Move the mixtures back, retaining scratch capacity. Only a
-            // further substep needs the active set and maximum mobility.
+            // Both index lists are strictly increasing in raster order. A
+            // neighbor is at most w entries away, even in the sparse list.
+            // Hold back the last w results until the next band has read
+            // their old values. All other cells can be committed immediately.
             m_max = 0.0;
             active.clear();
-            for (k2, (pv, ps, lat, hide, cure, changed, mobility, th_in, cap)) in next.drain(..).enumerate() {
-                if mobility > 0.0 {
-                    active.push(index(k2));
-                    m_max = m_max.max(mobility);
-                }
-                if !changed { continue; }
-                let i = index(k2);
-                let (x, y) = (i % w, i / w);
-                moved = Some(match moved {
-                    None => (x, y, x + 1, y + 1),
-                    Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x + 1), d.max(y + 1)),
-                });
-                let was_bare = self.wet.vol[i] < 1e-5;
-                self.wet.vol[i] = pv;
-                if ps > 0.0 && self.wet.solv[i] <= 0.0 { solvent.push(i); }
-                self.wet.solv[i] = ps * COAT_UM;
-                self.wet.lat[i] = lat;
-                self.wet.lat[i].layers = Vec::new();
-                self.wet.hide[i] = hide;
-                if soaks {
-                    self.absorb[i] = cap;
-                }
-                if was_bare && pv >= 1e-5 {
-                    self.wet.cover[i] = 1.0;
-                }
-                if timed {
-                    let p = &mut self.wet.clock.px[i];
-                    p.cure = cure;
-                    // the flow isn't a brush working the film: the film keeps
-                    // its own drying. A bare pixel it reaches takes the
-                    // drying thickness of the films it came from (when they
-                    // have one; else it is judged at the next drying step,
-                    // as a bare pixel's always was), so its drying doesn't
-                    // depend on when that step falls (`wait_on_grid`)
-                    if !was_bare {
-                        p.seen = pv;
-                    } else if th_in > 0.0 {
-                        p.th = th_in;
-                        if pv >= 1e-5 {
-                            (p.seen, p.lev) = (pv, if self.engine >= 9 { 0.0 } else { crate::surface::SET_TIME * crate::drying::fluid(cure) });
+            for start in (0..len).step_by(band.max(w)) {
+                let end = len.min(start.saturating_add(band.max(w)));
+                let wet = &self.wet;
+                let absorb = &self.absorb;
+                let cure_of = |i: usize| if timed { wet.clock.px[i].cure } else { 0.0 };
+                let th_of = |i: usize| if timed { wet.clock.px[i].th } else { 0.0 };
+                let at = |x: usize, y: usize| if sparse { indices.binary_search(&(y * w + x)).ok() } else { Some((y - y0) * rw + x - x0) };
+                // (and the mobility it then has, for the next substep's length,
+                // and the drying thickness of the paint that came in)
+                (start..end)
+                    .into_par_iter()
+                    .with_min_len(1024)
+                    .map(|k2| {
+                        let i = index(k2);
+                        let (x, y) = (i % w, i / w);
+                        let (v, s) = (wet.vol[i], wet.solv[i] / COAT_UM);
+                        let l = v + s;
+                        let gone: f32 = out[k2].iter().sum();
+                        let keep = if l > 0.0 { ((l - gone) / l).max(0.0) } else { 0.0 };
+                        // Flow replaces the layers with their mixed pigment. Never
+                        // clone buried films just to discard them on writeback.
+                        let mut lat = crate::wet::Latent {
+                            color: wet.lat[i].color, parts: wet.lat[i].parts.clone(), layers: Box::default(),
+                        };
+                        let (mut pv, mut ps, mut hide, mut cure) = (v * keep, s * keep, wet.hide[i], cure_of(i));
+                        let pk = packed(wet, i);
+                        if pk > 0.0 && gone > 0.0 {
+                            // the liquid left from above the packed paint, which
+                            // stays: the film's packed share grows, its oil falls
+                            // by the surface paint's
+                            let lm = l - v * pk;
+                            let (pl, sl) = (gone * v * (1.0 - pk) / lm, gone * s / lm);
+                            (pv, ps) = ((v - pl).max(0.0), (s - sl).max(0.0));
+                            if pv > 1e-9 {
+                                let top = crate::bristle::surface_oil(&hide);
+                                hide[4] = ((hide[4] * v - top * pl) / pv).max(0.0);
+                                hide[7] = (pk * v / pv).min(1.0);
+                            }
+                        }
+                        let mut changed = gone > 0.0;
+                        let (mut qin, mut thin) = (0.0f32, 0.0f32);
+                        // from the left neighbor (its rightward flow), the right
+                        // (leftward), above (downward), below (upward)
+                        let from = [(x > 0 && x > x0).then(|| (x - 1, y, 1usize)), (x + 1 < x1).then(|| (x + 1, y, 0usize)), (y > 0 && y > y0).then(|| (x, y - 1, 3usize)), (y + 1 < y1).then(|| (x, y + 1, 2usize))];
+                        for f in from.iter().flatten() {
+                            let (fx, fy, d) = *f;
+                            let Some(k) = at(fx, fy) else { continue };
+                            let q = out[k][d];
+                            if q <= 0.0 {
+                                continue;
+                            }
+                            let j = fy * w + fx;
+                            // (the liquid above any packed paint, which came)
+                            let vj = wet.vol[j] * (1.0 - packed(wet, j));
+                            let lj = vj + wet.solv[j] / COAT_UM;
+                            if lj <= 0.0 {
+                                continue;
+                            }
+                            let (qp, qs) = (q * vj / lj, q * (wet.solv[j] / COAT_UM) / lj);
+                            if qp > 0.0 {
+                                qin += qp;
+                                thin += qp * th_of(j);
+                                cure = if pv + qp > 0.0 { cure + (cure_of(j) - cure) * qp / (pv + qp) } else { cure };
+                                let hj = wet.hide[j];
+                                let hj = if drain { let mut h = crate::bristle::fluid_of(hj); h[4] = crate::bristle::surface_oil(&hj); h } else { hj };
+                                crate::wet::mix_into(&mut pv, &mut lat, &mut hide, qp, &wet.lat[j], hj);
+                            }
+                            ps += qs;
+                            changed = true;
+                        }
+                        // (the drain switch: the ground here drains the film the
+                        // paint came into, as `Surf::add` does; what is left of
+                        // its pores goes back with the rest)
+                        let mut cap = if soaks { absorb[i] } else { 0.0 };
+                        if soaks && qin > 0.0 {
+                            let scatter = hide[0];
+                            pv = crate::bristle::ground_drain(&mut cap, pv, &mut hide);
+                            if self.engine >= crate::PIGMENT_MIXER && scatter > 0.0 { lat.concentrate(hide[0] / scatter); }
+                        }
+                        let cure = if pv <= 0.0 { 0.0 } else { cure };
+                        // (the drying thickness a bare pixel takes, by amount)
+                        let own = th_of(i);
+                        let th_in = if qin <= 0.0 { own } else if own > 0.0 && v * keep > 0.0 { (own * v * keep + thin) / (v * keep + qin) } else { thin / qin };
+                        let mobility = if more {
+                            let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
+                            mob_of(flowing, ps, cure)
+                        } else { 0.0 };
+                        (pv, ps, lat, hide, cure, changed, mobility, th_in, cap)
+                    })
+                    .collect_into_vec(&mut next);
+                let first = start - tail.len();
+                let ready = if end == len { next.len() } else { next.len() - w };
+                for (k2, (pv, ps, lat, hide, cure, changed, mobility, th_in, cap)) in
+                    (first..).zip(tail.drain(..).chain(next.drain(..ready)))
+                {
+                    if mobility > 0.0 {
+                        active.push(index(k2));
+                        m_max = m_max.max(mobility);
+                    }
+                    if !changed { continue; }
+                    let i = index(k2);
+                    let (x, y) = (i % w, i / w);
+                    moved = Some(match moved {
+                        None => (x, y, x + 1, y + 1),
+                        Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x + 1), d.max(y + 1)),
+                    });
+                    let was_bare = self.wet.vol[i] < 1e-5;
+                    self.wet.vol[i] = pv;
+                    if ps > 0.0 && self.wet.solv[i] <= 0.0 { solvent.push(i); }
+                    self.wet.solv[i] = ps * COAT_UM;
+                    self.wet.lat[i] = lat;
+                    self.wet.hide[i] = hide;
+                    if soaks {
+                        self.absorb[i] = cap;
+                    }
+                    if was_bare && pv >= 1e-5 {
+                        self.wet.cover[i] = 1.0;
+                    }
+                    if timed {
+                        let p = &mut self.wet.clock.px[i];
+                        p.cure = cure;
+                        // the flow isn't a brush working the film: the film keeps
+                        // its own drying. A bare pixel it reaches takes the
+                        // drying thickness of the films it came from (when they
+                        // have one; else it is judged at the next drying step,
+                        // as a bare pixel's always was), so its drying doesn't
+                        // depend on when that step falls (`wait_on_grid`)
+                        if !was_bare {
+                            p.seen = pv;
+                        } else if th_in > 0.0 {
+                            p.th = th_in;
+                            if pv >= 1e-5 {
+                                (p.seen, p.lev) = (pv, if self.engine >= 9 { 0.0 } else { crate::surface::SET_TIME * crate::drying::fluid(cure) });
+                            }
                         }
                     }
                 }
+                tail.append(&mut next);
             }
         }
         if solvent.len() != original_len {
@@ -545,7 +565,11 @@ impl Canvas {
         if let Some((a, b, c, d)) = moved {
             self.wet.touch(a, b, c, d);
         }
-        FLOW_SCRATCH.with(|s| *s.borrow_mut() = FlowScratch { active, indices, out, next });
+        // Reuse ordinary buffers between ticks. A single full-canvas wash
+        // must not pin its peak outflow and index allocations indefinitely.
+        if out.capacity() <= 1 << 20 && active.capacity() + indices.capacity() <= 2 << 20 {
+            FLOW_SCRATCH.with(|s| *s.borrow_mut() = FlowScratch { active, indices, out, next, tail });
+        }
     }
 
     /// Cure of the open film at a point (units): 0 fresh, `drying::GEL` at
@@ -612,6 +636,37 @@ mod tests {
         assert!(fluid.2 > 0.0 && half.2 > 0.0 && half.1.iter().all(|&v| v >= 1.0 - 1e-6), "half packed keeps its packed paint: {:?}", half.1);
         assert!(half.2 / half.3 < fluid.2 / fluid.3, "the liquid above packed paint is leaner: {} < {}", half.2 / half.3, fluid.2 / fluid.3);
         crate::tests::image_tolerance::assert_fields_close(run(false, 1.0).0, fluid.0);
+    }
+
+    #[test]
+    fn banded_flow_matches_one_pass_across_dense_and_sparse_boundaries() {
+        for stride in [1, 17] {
+            let mut original = canvas(9).with_drain(true);
+            original.wet.ensure_solvent();
+            let indices: Vec<_> = (0..original.wet.vol.len()).step_by(stride).collect();
+            let paint = sienna(0.5);
+            for &i in &indices {
+                original.wet.vol[i] = 0.5 + (i % 7) as f32 * 0.1;
+                original.wet.solv[i] = super::COAT_UM * 0.3;
+                original.wet.lat[i] = paint.latent();
+                original.wet.hide[i] = paint.prop();
+            }
+            let run = |band| {
+                let mut c = original.clone();
+                let mut solvent = indices.clone();
+                c.spread_banded(0.1, &mut solvent, band);
+                assert!(c.wet.vol != original.wet.vol);
+                let mut bytes = Vec::new();
+                c.write_state(&mut bytes, "").unwrap();
+                (solvent, bytes)
+            };
+            let expected = run(usize::MAX);
+            for band in [120, 127, 1027] {
+                let (solvent, bytes) = run(band);
+                assert_eq!(solvent, expected.0);
+                assert!(bytes == expected.1, "stride {stride}, band {band}");
+            }
+        }
     }
 
     /// With the drain switch, thinned paint that flows off a film whose

@@ -196,7 +196,7 @@ pub struct Canvas {
     pub(crate) keep: (usize, usize, usize, usize),
     /// Linear RGB reflectance, row major.
     pub(crate) px: Vec<Rgb>,
-    pub(crate) backing: Vec<crate::mixer::Backing>,
+    pub(crate) backing: Vec<crate::mixer::BackingRow>,
     /// Physical surface height, µm: woven linen, ground layers, paint films.
     pub(crate) height: Vec<f32>,
     /// Accumulated paint film in coats (bookkeeping).
@@ -284,6 +284,64 @@ pub struct Canvas {
     pub(crate) sheet: Option<crate::sheet::Sheet>,
 }
 
+// One list of checkpoint bits and the engines that understand them. Changing
+// engines clears incompatible switches. Loading a checkpoint rejects them.
+macro_rules! engine_switches {
+    ($($bit:literal => $field:ident, $setter:ident, $supports:expr;)+) => {
+        impl Canvas {
+            $(
+                pub fn $setter(mut self, enabled: bool) -> Self {
+                    self.$field = enabled && ($supports)(self.engine);
+                    self
+                }
+                pub fn $field(&self) -> bool { self.$field }
+            )+
+
+            /// Paint with engine version `v` (see `crate::ENGINE`).
+            pub fn with_engine(mut self, v: u32) -> Self {
+                self.engine = v;
+                $(self.$field &= ($supports)(v);)+
+                if v < crate::PIGMENT_MIXER { self.material = 0; }
+                self
+            }
+
+            pub(crate) fn engine_word(&self) -> u64 {
+                // Drawing optics also depend on the drawing's layout.
+                self.engine as u64 | ((self.drawing_optics as u64) << 42)
+                    $(| ((self.$field as u64) << $bit))+
+            }
+
+            pub(crate) fn restore_engine(&mut self, word: u64) -> Option<u32> {
+                let known = (1u64 << 42) $(| (1u64 << $bit))+;
+                let v = u32::try_from(word & !known).ok()?;
+                if !crate::supported_engine(v) { return None; }
+                self.drawing_optics = word & (1 << 42) != 0;
+                $(
+                    self.$field = word & (1 << $bit) != 0;
+                    if self.$field && !($supports)(v) { return None; }
+                )+
+                Some(v)
+            }
+        }
+    };
+}
+
+fn surface_transfer(v: u32) -> bool {
+    matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER)
+}
+
+engine_switches! {
+    33 => quarter_tiles, with_quarter_tiles, |v| v == 5;
+    34 => adaptive_sweep, with_adaptive_sweep, |v| v == 5;
+    35 => knife_skim, with_knife_skim, surface_transfer;
+    36 => glaze_film, with_glaze_film, crate::engine7::active;
+    37 => blend_feather, with_blend_feather, surface_transfer;
+    38 => brush_skim, with_brush_skim, surface_transfer;
+    39 => rag_lift, with_rag_lift, crate::engine7::active;
+    40 => liquid_film_levels, with_liquid_film_levels, |v| v >= 4;
+    41 => sealed_drawing_guide, with_sealed_drawing_guide, |_| true;
+}
+
 impl Canvas {
     /// `aspect` = width / height. A crop render if `set_crop` asked for one.
     pub fn new(width_px: usize, aspect: f32, ground: Rgb) -> Self {
@@ -359,23 +417,6 @@ impl Canvas {
         }
     }
 
-    /// Paint with engine version `v` (see `crate::ENGINE`): a replay
-    /// paints as the version its painting was painted with.
-    pub fn with_engine(mut self, v: u32) -> Self {
-        self.engine = v;
-        self.quarter_tiles &= v == 5;
-        self.adaptive_sweep &= v == 5;
-        self.liquid_film_levels &= v >= 4;
-        self.glaze_film &= crate::engine7::active(v);
-        self.rag_lift &= crate::engine7::active(v);
-        self.knife_skim &= matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
-        self.blend_feather &= matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
-        self.brush_skim &= matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
-        if v < crate::PIGMENT_MIXER {
-            self.material = 0;
-        }
-        self
-    }
     pub fn engine(&self) -> u32 {
         self.engine
     }
@@ -399,15 +440,6 @@ impl Canvas {
         self.drain
     }
 
-    pub fn with_quarter_tiles(mut self, enabled: bool) -> Self {
-        self.quarter_tiles = enabled && self.engine == 5;
-        self
-    }
-
-    pub fn quarter_tiles(&self) -> bool {
-        self.quarter_tiles
-    }
-
     pub(crate) fn work_tile_mode(&self) -> Option<String> {
         if self.engine != 5 {
             return None;
@@ -415,44 +447,8 @@ impl Canvas {
         std::env::var("PAINT_SMALL_TILES").ok().or_else(|| self.quarter_tiles.then(|| "quarter".to_string()))
     }
 
-    pub fn with_adaptive_sweep(mut self, enabled: bool) -> Self {
-        self.adaptive_sweep = enabled && self.engine == 5;
-        self
-    }
-
-    pub fn adaptive_sweep(&self) -> bool {
-        self.adaptive_sweep
-    }
-
-    pub fn with_glaze_film(mut self, enabled: bool) -> Self {
-        self.glaze_film = enabled && crate::engine7::active(self.engine);
-        self
-    }
-
-    pub fn glaze_film(&self) -> bool {
-        self.glaze_film
-    }
-
     pub(crate) fn spectral_films(&self) -> bool {
         self.engine >= crate::PIGMENT_MIXER && self.glaze_film
-    }
-
-    pub fn with_liquid_film_levels(mut self, enabled: bool) -> Self {
-        self.liquid_film_levels = enabled && self.engine >= 4;
-        self
-    }
-
-    pub fn liquid_film_levels(&self) -> bool {
-        self.liquid_film_levels
-    }
-
-    pub fn with_sealed_drawing_guide(mut self, enabled: bool) -> Self {
-        self.sealed_drawing_guide = enabled;
-        self
-    }
-
-    pub fn sealed_drawing_guide(&self) -> bool {
-        self.sealed_drawing_guide
     }
 
     /// Select separate retained/removable color before the first drawing.
@@ -464,42 +460,6 @@ impl Canvas {
 
     pub fn drawing_optics(&self) -> bool {
         self.drawing_optics
-    }
-
-    pub fn with_rag_lift(mut self, enabled: bool) -> Self {
-        self.rag_lift = enabled && crate::engine7::active(self.engine);
-        self
-    }
-
-    pub fn rag_lift(&self) -> bool {
-        self.rag_lift
-    }
-
-    pub fn with_knife_skim(mut self, enabled: bool) -> Self {
-        self.knife_skim = enabled && matches!(self.engine, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
-        self
-    }
-
-    pub fn knife_skim(&self) -> bool {
-        self.knife_skim
-    }
-
-    pub fn with_blend_feather(mut self, enabled: bool) -> Self {
-        self.blend_feather = enabled && matches!(self.engine, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
-        self
-    }
-
-    pub fn blend_feather(&self) -> bool {
-        self.blend_feather
-    }
-
-    pub fn with_brush_skim(mut self, enabled: bool) -> Self {
-        self.brush_skim = enabled && matches!(self.engine, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER);
-        self
-    }
-
-    pub fn brush_skim(&self) -> bool {
-        self.brush_skim
     }
 
     /// Physical width of the painting in mm (default 700).
@@ -823,8 +783,8 @@ impl Canvas {
     /// room, or a gallery's light from above).
     pub fn seen_lit(&self, azimuth: f32, elevation: f32, strength: f32) -> Vec<Rgb> {
         crate::prepared_optics::PreparedLighting::new(
-            &self.wet_surface(), self.f.w, self.f.h, self.px_mm() * 1000.0,
-        ).lit(&self.seen(), &self.wet.vol, azimuth, elevation, strength)
+            self.wet_surface(), self.f.w, self.f.h, self.px_mm() * 1000.0,
+        ).lit_owned(self.seen(), &self.wet.vol, azimuth, elevation, strength)
     }
 
     pub fn prepare_optics(&self) -> crate::PreparedOptics {

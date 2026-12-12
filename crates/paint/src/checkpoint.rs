@@ -127,6 +127,26 @@ use crate::canvas::{Canvas, Frame};
 use crate::surface::Linen;
 use crate::wet::LAT;
 use std::io::{self, Read, Write};
+use sha2::{Digest, Sha256};
+
+/// Hash only the bytes accepted by the file, including partial writes.
+/// Avoid reading a multi-GiB cache entry back to compute its checksum.
+pub struct CheckedFile<'a>(&'a mut std::fs::File, Sha256);
+
+impl<'a> CheckedFile<'a> {
+    pub fn new(file: &'a mut std::fs::File) -> Self { Self(file, Sha256::new()) }
+    pub fn digest(self) -> [u8; 32] { self.1.finalize().into() }
+}
+
+impl Write for CheckedFile<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.0.write(buf)?;
+        self.1.update(&buf[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> { self.0.flush() }
+}
+
 
 const MAGIC: &[u8; 8] = b"PAINTCK8";
 const MAGIC7: &[u8; 8] = b"PAINTCK7";
@@ -168,18 +188,6 @@ const DRAIN_V: u64 = 1;
 /// Marks the skin section ("SKIN"), and its version.
 const SKIN_MARK: u64 = 0x4e494b53;
 const SKIN_V: u64 = 1;
-const QUARTER_TILES: u64 = 1 << 33;
-const ADAPTIVE_SWEEP: u64 = 1 << 34;
-const GLAZE_FILM: u64 = 1 << 36;
-const KNIFE_SKIM: u64 = 1 << 35;
-// (1 << 35 and 1 << 36 are taken by the knife skim and the glaze film)
-const BLEND_FEATHER: u64 = 1 << 37;
-const BRUSH_SKIM: u64 = 1 << 38;
-const RAG_LIFT: u64 = 1 << 39;
-const LIQUID_FILM_LEVELS: u64 = 1 << 40;
-const SEALED_DRAWING_GUIDE: u64 = 1 << 41;
-const DRAWING_OPTICS: u64 = 1 << 42;
-
 /// Why an engine-3 PAINTCK8 file can't be read.
 const OLD_ENGINE3: &str = "an engine-3 canvas saved before the thinner (format PAINTCK8, by the easel at af49348): this easel saves engine 3 as PAINTCK9 and doesn't convert old saves; open it with that version (git af49348) or replay its log";
 
@@ -209,6 +217,13 @@ fn put_all(w: &mut impl Write, v: impl Iterator<Item = f32>) -> io::Result<()> {
     Ok(())
 }
 
+fn put_slice(w: &mut impl Write, values: &[f32]) -> io::Result<()> {
+    #[cfg(target_endian = "little")]
+    { w.write_all(bytemuck::cast_slice(values)) }
+    #[cfg(target_endian = "big")]
+    { put_all(w, values.iter().copied()) }
+}
+
 fn put_parts(w: &mut impl Write, parts: &[(usize, f32)]) -> io::Result<()> {
     put_u64(w, parts.len() as u64)?;
     for &(i, amount) in parts {
@@ -218,27 +233,55 @@ fn put_parts(w: &mut impl Write, parts: &[(usize, f32)]) -> io::Result<()> {
     Ok(())
 }
 
-/// `n` floats, read through a small buffer: the only allocation is the result
-/// (a 2400 px canvas's latents are close to a gigabyte, and a canvas is read
-/// back beside the live one when a chunk is rolled back).
-fn get_all(r: &mut impl Read, n: usize) -> io::Result<Vec<f32>> {
-    let mut v = Vec::with_capacity(n);
-    get_into(r, n, |x| v.push(x))?;
-    Ok(v)
+fn get_parts(r: &mut impl Read, layer: bool) -> io::Result<Vec<(usize, f32)>> {
+    let label = if layer { "layer pigment" } else { "pigment" };
+    let invalid = |field: &str| bad(&format!("checkpoint {label}{field} is invalid"));
+    let count = usize::try_from(get_u64(r)?).map_err(|_| invalid(" count"))?;
+    if layer && count > 1 << 20 { return Err(invalid(" count")); }
+    // Reserve an ordinary recipe exactly. Never trust a file to set a large capacity.
+    let mut parts = Vec::with_capacity(count.min(128));
+    for _ in 0..count {
+        let i = usize::try_from(get_u64(r)?).map_err(|_| invalid(""))?;
+        let amount = get_f32(r)?;
+        if !amount.is_finite() || amount < 0.0 || parts.iter().any(|&(id, _)| id == i) {
+            return Err(invalid(" list"));
+        }
+        parts.push((i, amount));
+    }
+    Ok(parts)
 }
 
-fn get_into(r: &mut impl Read, n: usize, mut put: impl FnMut(f32)) -> io::Result<()> {
-    let mut buf = [0u8; 1 << 16];
-    let mut left = n * 4;
-    while left > 0 {
-        let take = left.min(buf.len());
-        r.read_exact(&mut buf[..take])?;
-        for b in buf[..take].as_chunks::<4>().0 {
-            put(f32::from_le_bytes(*b));
+/// Decode complete records into their final buffers. A temporary plane
+/// of six floats per pixel would add 132 MiB for a square 2400px canvas.
+fn records<const N: usize>(r: &mut impl Read, mut n: usize, mut accept: impl FnMut([f32; N])) -> io::Result<()> {
+    const { assert!(N > 0 && N <= 16384); }
+    let mut buf = [[0u8; 4]; 16384];
+    while n > 0 {
+        let count = n.min(buf.len() / N);
+        let batch = &mut buf[..count * N];
+        r.read_exact(batch.as_flattened_mut())?;
+        for record in batch.as_chunks::<N>().0 {
+            accept(record.map(f32::from_le_bytes));
         }
-        left -= take;
+        n -= count;
     }
     Ok(())
+}
+
+fn collect_records<const N: usize, T>(r: &mut impl Read, n: usize, decode: impl Fn([f32; N]) -> T) -> io::Result<Vec<T>> {
+    let mut out = Vec::with_capacity(n);
+    records(r, n, |a| out.push(decode(a)))?;
+    Ok(out)
+}
+
+fn get_all(r: &mut impl Read, n: usize) -> io::Result<Vec<f32>> {
+    collect_records(r, n, |[x]| x)
+}
+
+fn get_array<const N: usize>(r: &mut impl Read) -> io::Result<[f32; N]> {
+    let mut bytes = [[0; 4]; N];
+    r.read_exact(bytes.as_flattened_mut())?;
+    Ok(bytes.map(f32::from_le_bytes))
 }
 
 fn bad(msg: &str) -> io::Error {
@@ -262,7 +305,7 @@ fn write_soak(w: &mut impl Write, s: &crate::soak::Soak) -> io::Result<()> {
     }
     put_u64(w, s.t0.to_bits())?;
     put_u64(w, s.seed)?;
-    put_all(w, s.weave.iter().copied())
+    put_slice(w, &s.weave)
 }
 
 fn read_soak(r: &mut impl Read, n: usize) -> io::Result<crate::soak::Soak> {
@@ -327,7 +370,7 @@ fn write_paper(w: &mut impl Write, p: &crate::paper::Paper, micro: &[f32]) -> io
             put_f32(w, l.deficit)?;
         }
     }
-    put_all(w, micro.iter().copied())
+    put_slice(w, micro)
 }
 
 fn read_paper(r: &mut impl Read, n: usize) -> io::Result<(crate::paper::Paper, Vec<f32>)> {
@@ -380,8 +423,8 @@ fn write_sheet(w: &mut impl Write, s: &crate::sheet::Sheet) -> io::Result<()> {
         put_f32(w, v)?;
     }
     put_all(w, s.over.iter().map(|&o| if o { 1.0 } else { 0.0 }))?;
-    put_all(w, s.a.iter().copied())?;
-    put_all(w, s.r.iter().flat_map(|c| *c))
+    put_slice(w, &s.a)?;
+    put_slice(w, s.r.as_flattened())
 }
 
 /// The sheet's section after its mark.
@@ -400,11 +443,10 @@ fn read_sheet_body(r: &mut impl Read, n: usize) -> io::Result<crate::sheet::Shee
     }
     let over: Vec<bool> = over.into_iter().map(|o| o > 0.5).collect();
     let a = get_all(r, n)?;
-    let rgb = get_all(r, n * 3)?;
-    if !v.iter().chain(&a).chain(&rgb).all(|x| x.is_finite()) {
+    let r = collect_records::<3, _>(r, n, std::convert::identity)?;
+    if !v.iter().chain(&a).chain(r.as_flattened()).all(|x| x.is_finite()) {
         return Err(bad("checkpoint sheet is invalid"));
     }
-    let r = rgb.as_chunks::<3>().0.to_vec();
     Ok(crate::sheet::Sheet { over, caliper_um: v[0], micro_um: v[1], tone: [v[2], v[3], v[4]], a, r })
 }
 
@@ -460,8 +502,13 @@ impl Canvas {
     pub fn write_state(&self, w: &mut impl Write, header: &str) -> io::Result<()> {
         let mut buffer = io::BufWriter::with_capacity(1 << 16, w);
         let w = &mut buffer;
-        let layers = self.wet.lat.iter().any(|p| !p.layers.is_empty());
-        let pigments = layers || self.wet.lat.iter().any(|p| !p.parts.is_empty());
+        let (layers, pigments) = match &self.wet.lat {
+            crate::wet::Pigments::Blank(_) => (false, false),
+            crate::wet::Pigments::Pixels(p) => {
+                let layers = p.iter().any(|l| !l.layers.is_empty());
+                (layers, layers || p.iter().any(|l| !l.parts.is_empty()))
+            }
+        };
         let backing = self.spectral_films() && !self.backing.is_empty();
         // (a raw canvas is engine 3's: version 10 holds version 9's bytes)
         if self.soak.is_some() && self.engine < 3 {
@@ -529,16 +576,20 @@ impl Canvas {
                 }
             }
         }
-        put_all(w, self.px.iter().flat_map(|p| *p))?;
-        put_all(w, self.height.iter().copied())?;
-        put_all(w, self.film.iter().copied())?;
-        put_all(w, wt.vol.iter().copied())?;
+        put_slice(w, self.px.as_flattened())?;
+        put_slice(w, &self.height)?;
+        put_slice(w, &self.film)?;
+        put_slice(w, &wt.vol)?;
         let width = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
         // Move whole pigment vectors into the stream, with no padding
         // or unused lanes from the extended mixer in older engines.
-        for pixel in &wt.lat {
-            let bytes = pixel.color.map(f32::to_le_bytes);
-            w.write_all(bytes[..width].as_flattened())?;
+        match &wt.lat {
+            crate::wet::Pigments::Blank(n) => {
+                io::copy(&mut io::repeat(0).take((n * width * 4) as u64), w)?;
+            }
+            crate::wet::Pigments::Pixels(p) => {
+                for pixel in p { put_slice(w, &pixel.color[..width])?; }
+            }
         }
         if version >= 11 {
             // (engine 4's five properties: the pigment's packing, `Prop`'s
@@ -549,8 +600,8 @@ impl Canvas {
             // (three properties, as before engine 4: its paint is a tube's in oil)
             put_all(w, wt.hide.iter().flat_map(|h| [h[0], h[1], h[2]]))?;
         }
-        put_all(w, wt.stroke.iter().map(|&v| f32::from_bits(v)))?;
-        put_all(w, wt.touched.iter().map(|&v| f32::from_bits(v)))?;
+        put_slice(w, bytemuck::cast_slice(&wt.stroke))?;
+        put_slice(w, bytemuck::cast_slice(&wt.touched))?;
         let ck = &wt.clock;
         put_u64(w, ck.now.to_bits())?;
         put_u64(w, ck.mark as u64)?;
@@ -568,7 +619,7 @@ impl Canvas {
             put_all(w, ck.px.iter().flat_map(|p| [p.cure, p.lev, p.seen, p.sub, p.srate, p.th]))?;
         }
         put_f32(w, self.ground_um)?;
-        put_all(w, wt.cover.iter().copied())?;
+        put_slice(w, &wt.cover)?;
         match &self.drawing {
             None => put_u64(w, 0)?,
             Some(d) => {
@@ -589,17 +640,17 @@ impl Canvas {
         for v in self.tally.to_words() {
             put_u64(w, v)?;
         }
-        put_u64(w, self.engine as u64 | if self.drawing_optics { DRAWING_OPTICS } else { 0 } | if self.sealed_drawing_guide { SEALED_DRAWING_GUIDE } else { 0 } | if self.liquid_film_levels { LIQUID_FILM_LEVELS } else { 0 } | if self.quarter_tiles { QUARTER_TILES } else { 0 } | if self.adaptive_sweep { ADAPTIVE_SWEEP } else { 0 } | if self.glaze_film { GLAZE_FILM } else { 0 } | if self.rag_lift { RAG_LIFT } else { 0 } | if self.knife_skim { KNIFE_SKIM } else { 0 } | if self.blend_feather { BLEND_FEATHER } else { 0 } | if self.brush_skim { BRUSH_SKIM } else { 0 })?;
+        put_u64(w, self.engine_word())?;
         // engine 4's section (versions 11 and 12): gloss and absorbency per pixel
         if version >= 11 {
-            put_all(w, self.gloss.iter().copied())?;
-            put_all(w, self.absorb.iter().copied())?;
+            put_slice(w, &self.gloss)?;
+            put_slice(w, &self.absorb)?;
         }
         // the thinner's section (version 9), last: the solvent per pixel
         if self.engine >= 3 {
             let n = self.f.w * self.f.h;
             if self.wet.solv.len() == n {
-                put_all(w, self.wet.solv.iter().copied())?;
+                put_slice(w, &self.wet.solv)?;
             } else {
                 put_all(w, std::iter::repeat_n(0.0f32, n))?;
             }
@@ -625,7 +676,7 @@ impl Canvas {
             write_sheet(w, s)?;
         }
         if pigments {
-            for pixel in &self.wet.lat {
+            for pixel in self.wet.lat.iter() {
                 put_parts(w, &pixel.parts)?;
             }
         }
@@ -633,18 +684,22 @@ impl Canvas {
             put_u64(w, u64::from(layers))?;
         }
         if layers {
-            for pixel in &self.wet.lat {
+            for pixel in self.wet.lat.iter() {
                 put_u64(w, pixel.layers.len() as u64)?;
                 for layer in &pixel.layers {
                     put_f32(w, layer.share)?;
-                    put_all(w, layer.lat.color.into_iter())?;
-                    put_all(w, layer.hide.into_iter())?;
+                    put_slice(w, &layer.lat.color)?;
+                    put_slice(w, &layer.hide)?;
                     put_parts(w, &layer.lat.parts)?;
                 }
             }
         }
         if backing {
-            put_all(w, self.backing.iter().flat_map(|b| b.reflectance.into_iter().chain(b.residual).chain(b.color)))?;
+            for pixel in self.backing_pixels() {
+                put_slice(w, &pixel.reflectance)?;
+                put_slice(w, &pixel.residual)?;
+                put_slice(w, &pixel.color)?;
+            }
         }
         if material {
             put_u64(w, SKIN_MARK)?;
@@ -749,8 +804,7 @@ impl Canvas {
         c.linen = linen;
         c.surf_gen = surf_gen;
         c.base = None;
-        let px = get_all(r, n * 3)?;
-        c.px = px.as_chunks::<3>().0.to_vec();
+        c.px = collect_records(r, n, std::convert::identity)?;
         c.height = get_all(r, n)?;
         c.film = get_all(r, n)?;
         // every per-pixel field is read below (the floor is not stored), so none is
@@ -758,35 +812,46 @@ impl Canvas {
         let mut wet = crate::wet::Wet::new(0);
         wet.floor = vec![0.0; n];
         wet.vol = get_all(r, n)?;
-        let width = if !own_mixer { HISTORICAL_LAT } else if identity == crate::mixer::identity() { crate::mixer::LEGACY_LATENT_SIZE } else { LAT };
-        if own_mixer {
-            // the stored latents go straight into the pixels' (no copy of them all as floats)
-            let mut lat = Vec::with_capacity(n);
-            let (mut color, mut k) = ([0.0; LAT], 0);
-            get_into(r, n * width, |x| {
-                color[k] = x;
-                k += 1;
-                if k == width {
-                    lat.push(crate::wet::Latent::from_color(color));
-                    (color, k) = ([0.0; LAT], 0);
-                }
-            })?;
-            wet.lat = lat;
+        use crate::wet::{Latent, Pigments};
+        wet.lat = Pigments::Blank(n);
+        if !own_mixer {
+            records::<HISTORICAL_LAT>(r, n, |_| {})?;
         } else {
-            get_into(r, n * width, |_| {})?;
-            wet.lat = vec![crate::wet::Latent::default(); n];
+            // A blank checkpoint need not allocate a dense recipe array.
+            // Negative zero is data too. Start storing at the first set bit.
+            let (mut index, mut pixels) = (0, Vec::new());
+            let mut accept = |color: [f32; LAT]| {
+                if !pixels.is_empty() || color.iter().any(|x| x.to_bits() != 0) {
+                    if pixels.is_empty() {
+                        pixels.reserve_exact(n);
+                        pixels.resize(index, Latent::default());
+                    }
+                    pixels.push(Latent::from_color(color));
+                }
+                index += 1;
+            };
+            if identity == crate::mixer::identity() {
+                records::<{ crate::mixer::LEGACY_LATENT_SIZE }>(r, n, |old| {
+                    let mut color = [0.0; LAT];
+                    color[..old.len()].copy_from_slice(&old);
+                    accept(color);
+                })?;
+            } else {
+                records(r, n, accept)?;
+            }
+            if !pixels.is_empty() { wet.lat = Pigments::Pixels(pixels); }
         }
         // (the pigment's packing is the drain section's, version 14; else
         // paint naming no tubes')
         let (p, f, q) = (crate::wet::PACKED_OIL, crate::wet::DRAINED_FLOOR, crate::wet::OIL_VOLUME);
         wet.hide = if version >= 11 {
-            get_all(r, n * 5)?.as_chunks::<5>().0.iter().map(|h| [h[0], h[1], h[2], h[3], h[4], p, f, 0.0, q, 0.0]).collect()
+            collect_records(r, n, |[a, b, c, d, e]| [a, b, c, d, e, p, f, 0.0, q, 0.0])?
         } else {
             // (before engine 4: a tube paint's oil)
-            get_all(r, n * 3)?.as_chunks::<3>().0.iter().map(|h| [h[0], h[1], h[2], 0.0, 1.0, p, f, 0.0, q, 0.0]).collect()
+            collect_records(r, n, |[a, b, c]| [a, b, c, 0.0, 1.0, p, f, 0.0, q, 0.0])?
         };
-        wet.stroke = get_all(r, n)?.into_iter().map(f32::to_bits).collect();
-        wet.touched = get_all(r, n)?.into_iter().map(f32::to_bits).collect();
+        wet.stroke = collect_records(r, n, |[x]| x.to_bits())?;
+        wet.touched = collect_records(r, n, |[x]| x.to_bits())?;
         wet.current = current;
         wet.dirty = dirty;
         let now = f64::from_bits(get_u64(r)?);
@@ -809,7 +874,7 @@ impl Canvas {
         }
         let px = match get_u64(r)? {
             0 => Vec::new(),
-            _ => get_all(r, n * 6)?.as_chunks::<6>().0.iter().map(|q| crate::drying::Px { cure: q[0], lev: q[1], seen: q[2], sub: q[3], srate: q[4], th: q[5] }).collect(),
+            _ => collect_records(r, n, |[cure, lev, seen, sub, srate, th]| crate::drying::Px { cure, lev, seen, sub, srate, th })?,
         };
         wet.clock = crate::drying::Clock { now, px, mark, tacky };
         let ground_um = get_f32(r)?;
@@ -838,21 +903,7 @@ impl Canvas {
         c.engine = if version == 7 {
             1
         } else {
-            let word = get_u64(r)?;
-            c.quarter_tiles = word & QUARTER_TILES != 0;
-            c.adaptive_sweep = word & ADAPTIVE_SWEEP != 0;
-            c.glaze_film = word & GLAZE_FILM != 0;
-            c.rag_lift = word & RAG_LIFT != 0;
-            c.knife_skim = word & KNIFE_SKIM != 0;
-            c.blend_feather = word & BLEND_FEATHER != 0;
-            c.brush_skim = word & BRUSH_SKIM != 0;
-            c.liquid_film_levels = word & LIQUID_FILM_LEVELS != 0;
-            c.sealed_drawing_guide = word & SEALED_DRAWING_GUIDE != 0;
-            c.drawing_optics = word & DRAWING_OPTICS != 0;
-            match u32::try_from(word & !(DRAWING_OPTICS | SEALED_DRAWING_GUIDE | LIQUID_FILM_LEVELS | QUARTER_TILES | ADAPTIVE_SWEEP | GLAZE_FILM | RAG_LIFT | KNIFE_SKIM | BLEND_FEATHER | BRUSH_SKIM)) {
-                Ok(v) if crate::supported_engine(v) && (!c.liquid_film_levels || v >= 4) && (!(c.quarter_tiles || c.adaptive_sweep) || v == 5) && (!(c.glaze_film || c.rag_lift || c.knife_skim || c.blend_feather || c.brush_skim) || matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER)) => v,
-                _ => return Err(bad("checkpoint engine version is invalid")),
-            }
+            c.restore_engine(get_u64(r)?).ok_or_else(|| bad("checkpoint engine version is invalid"))?
         };
         if c.drawing.as_ref().is_some_and(|d| (d.layout() == 4) != c.drawing_optics) {
             return Err(bad("checkpoint drawing optics do not match its layout"));
@@ -887,8 +938,8 @@ impl Canvas {
                     return Err(bad("checkpoint solvent is invalid"));
                 }
                 // (an engine-3 canvas's buffers, as `surf` allocates them)
-                c.wet.ensure_solvent();
                 c.wet.solv = s;
+                c.wet.ensure_solvent();
             }
             (false, false) => {}
         }
@@ -909,14 +960,13 @@ impl Canvas {
                     1 => true,
                     _ => return Err(bad("checkpoint drain section's soak flag is invalid")),
                 };
-                let pack = get_all(r, n * 5)?;
-                // (the ground's drain would carry a non-finite one on)
-                if !pack.iter().all(|v| v.is_finite()) {
-                    return Err(bad("checkpoint paint packing is invalid"));
-                }
-                for (h, k) in c.wet.hide.iter_mut().zip(pack.as_chunks::<5>().0) {
-                    h[5..].copy_from_slice(k);
-                }
+                let mut paints = c.wet.hide.iter_mut();
+                let mut valid = true;
+                records::<5>(r, n, |k| {
+                    valid &= k.iter().all(|v| v.is_finite());
+                    paints.next().unwrap()[5..].copy_from_slice(&k);
+                })?;
+                if !valid { return Err(bad("checkpoint paint packing is invalid")); }
                 c.drain = true;
                 if !raw && version == 14 && !pigments && !spectral_backing && !material && r.read(&mut [0u8; 1])? != 0 {
                     return Err(bad("checkpoint has trailing data"));
@@ -972,16 +1022,8 @@ impl Canvas {
             return Err(bad("version-7 checkpoint has trailing data"));
         }
         if pigments {
-            for pixel in &mut c.wet.lat {
-                let count = usize::try_from(get_u64(r)?).map_err(|_| bad("checkpoint pigment count is invalid"))?;
-                for _ in 0..count {
-                    let i = usize::try_from(get_u64(r)?).map_err(|_| bad("checkpoint pigment is invalid"))?;
-                    let amount = get_f32(r)?;
-                    if !amount.is_finite() || amount < 0.0 || pixel.parts.iter().any(|p| p.0 == i) {
-                        return Err(bad("checkpoint pigment list is invalid"));
-                    }
-                    pixel.parts.push((i, amount));
-                }
+            for pixel in c.wet.lat.pixels_mut() {
+                pixel.parts = get_parts(r, false)?;
             }
             if !layers && !spectral_backing && !material && r.read(&mut [0u8; 1])? != 0 {
                 return Err(bad("checkpoint has trailing data"));
@@ -996,27 +1038,23 @@ impl Canvas {
         }
         if layers {
             if c.engine < crate::PIGMENT_MIXER || !pigments { return Err(bad("checkpoint layers need engine 9 pigment storage")); }
-            for pixel in &mut c.wet.lat {
+            for pixel in c.wet.lat.pixels_mut() {
                 let count = get_u64(r)?;
                 if count > 1 << 20 { return Err(bad("checkpoint layer count is invalid")); }
+                if count == 0 { continue; }
+                let mut films = Vec::with_capacity(count.min(16) as usize);
                 for _ in 0..count {
                     let share = get_f32(r)?;
-                    let color: [f32; LAT] = get_all(r, LAT)?.try_into().unwrap();
-                    let hide: crate::wet::Prop = get_all(r, 10)?.try_into().unwrap();
+                    let color: [f32; LAT] = get_array(r)?;
+                    let hide: crate::wet::Prop = get_array(r)?;
                     if !share.is_finite() || share <= 0.0 || !color.iter().chain(&hide).all(|x| x.is_finite()) { return Err(bad("checkpoint layer is invalid")); }
                     let mut lat = crate::wet::Latent::from_color(color);
-                    let parts = get_u64(r)?;
-                    if parts > 1 << 20 { return Err(bad("checkpoint layer pigment count is invalid")); }
-                    for _ in 0..parts {
-                        let i = usize::try_from(get_u64(r)?).map_err(|_| bad("checkpoint layer pigment is invalid"))?;
-                        let amount = get_f32(r)?;
-                        if !amount.is_finite() || amount < 0.0 || lat.parts.iter().any(|p| p.0 == i) { return Err(bad("checkpoint layer pigment list is invalid")); }
-                        lat.parts.push((i, amount));
-                    }
-                    pixel.layers.push(crate::wet::Layer { share, lat, hide });
+                    lat.parts = get_parts(r, true)?;
+                    films.push(crate::wet::Layer { share, lat, hide });
                 }
+                pixel.layers = films.into_boxed_slice();
                 let sum: f32 = pixel.layers.iter().map(|l| l.share).sum();
-                if count > 0 && (sum - 1.0).abs() > 1e-4 { return Err(bad("checkpoint layer shares are invalid")); }
+                if (sum - 1.0).abs() > 1e-4 { return Err(bad("checkpoint layer shares are invalid")); }
             }
             if !spectral_backing && !material && r.read(&mut [0u8; 1])? != 0 { return Err(bad("checkpoint has trailing data")); }
         }
@@ -1024,18 +1062,21 @@ impl Canvas {
             if !c.spectral_films() {
                 return Err(bad("checkpoint spectral backing requires spectral film optics"));
             }
-            c.backing.reserve_exact(n);
-            let mut bytes = [0; (crate::spectral::N + 6) * 4];
-            for _ in 0..n {
-                r.read_exact(&mut bytes)?;
-                let mut b = crate::mixer::Backing::default();
-                for (v, bytes) in b.reflectance.iter_mut().chain(&mut b.residual).chain(&mut b.color).zip(bytes.chunks_exact(4)) {
-                    *v = f32::from_le_bytes(bytes.try_into().unwrap());
-                    if !v.is_finite() {
+            c.backing.resize(c.f.h, crate::mixer::BackingRow::new(c.f.w));
+            for row in &mut c.backing {
+                for x in 0..c.f.w {
+                    let values = get_array::<{ crate::spectral::N + 6 }>(r)?;
+                    let (spectrum, color) = values.split_at(crate::spectral::N + 3);
+                    // Minus zero is distinct in a checkpoint.
+                    if color == [-1.0; 3] && spectrum.iter().all(|v| v.to_bits() == 0) { continue; }
+                    if !values.iter().all(|v| v.is_finite()) {
                         return Err(bad("checkpoint spectral backing is invalid"));
                     }
+                    let b = row.at_mut(x);
+                    b.reflectance.copy_from_slice(&spectrum[..crate::spectral::N]);
+                    b.residual.copy_from_slice(&spectrum[crate::spectral::N..]);
+                    b.color.copy_from_slice(color);
                 }
-                c.backing.push(b);
             }
             if !material && r.read(&mut [0u8; 1])? != 0 { return Err(bad("checkpoint has trailing data")); }
         }
@@ -1054,104 +1095,117 @@ impl Canvas {
             if !ticked.is_finite() {
                 return Err(bad("checkpoint skin clock is invalid"));
             }
-            let mut columns = Vec::with_capacity(n);
-            for _ in 0..n {
+            c.skin = crate::skin::Film::from_columns(n, ticked, |column| {
                 let count = usize::try_from(get_u64(r)?).map_err(|_| bad("checkpoint skin count is invalid"))?;
                 if count > 1 << 16 {
                     return Err(bad("checkpoint skin count is invalid"));
                 }
-                let v = get_all(r, count * 10)?;
-                if !v.iter().all(|x| x.is_finite()) {
-                    return Err(bad("checkpoint skin film is invalid"));
+                for _ in 0..count {
+                    let v = get_array::<10>(r)?;
+                    if !v.iter().all(|x| x.is_finite()) {
+                        return Err(bad("checkpoint skin film is invalid"));
+                    }
+                    let [h, s, x, n, w, born, v0, stiff, binder, slope] = v;
+                    column.push(crate::skin::Packet { h, s, x, n, w, born, v0, stiff, binder, slope, below: u32::MAX });
                 }
-                columns.push(v.as_chunks::<10>().0.iter().map(|&[h, s, x, n, w, born, v0, stiff, binder, slope]| crate::skin::Packet { h, s, x, n, w, born, v0, stiff, binder, slope, below: u32::MAX }).collect());
-            }
-            c.skin = crate::skin::Film::from_columns(columns, ticked);
+                Ok(())
+            })?;
             if r.read(&mut [0u8; 1])? != 0 { return Err(bad("checkpoint has trailing data")); }
         }
         if !own_mixer {
             if c.wet.vol.iter().any(|&v| v > 0.0) {
                 return Err(bad("checkpoint contains wet paint in an obsolete pigment representation; reopen it with the original engine build and export the painting, or replay its log with this build"));
             }
-            c.wet.lat.fill(crate::wet::Latent::default());
+            c.wet.lat = Pigments::Blank(n);
         }
         Ok((c, header))
     }
 
-    /// Write the canvas state to `w` (`write_state`) and keep aside what it
-    /// leaves out: `unpack` of the two gives this canvas back bit for bit,
-    /// as a copy would, in far less memory. A copy of a painted canvas is
-    /// the pixels' latents, pigment lists and skim layers over again; the
-    /// written state is dense, mostly zero lanes, and compresses well.
+    /// Pack a temporary rollback image. This private stream is paired with
+    /// its Aside in this process. Spill the transient arrays ahead of the
+    /// normal checkpoint so they share its compression and lifetime.
     pub fn pack(&self, w: &mut impl Write) -> io::Result<Aside> {
-        self.write_state(w, "")?;
+        fn spill<T: bytemuck::Pod>(w: &mut impl Write, v: &[T]) -> io::Result<usize> {
+            w.write_all(bytemuck::cast_slice(v))?;
+            Ok(v.len())
+        }
         let wet = &self.wet;
-        Ok(Aside {
+        let aside = Aside {
+            floor: spill(w, &wet.floor)?,
+            solv: spill(w, &wet.solv)?,
+            laid: spill(w, &wet.laid)?,
+            laid_id: spill(w, &wet.laid_id)?,
+            hide: (!self.drain).then(|| spill(w, &wet.hide)).transpose()?,
+            receptive: self.receptive.as_ref().map(|v| spill(w, v)).transpose()?,
+            micro: spill(w, &self.micro)?,
             absorb_any: self.absorb_any,
             ground_um: self.ground_um,
             hand_slice: self.hand_slice,
             film_pass: self.film_pass,
-            receptive: self.receptive.clone(),
-            floor: wet.floor.clone(),
-            solv: wet.solv.clone(),
-            laid: wet.laid.clone(),
-            laid_id: wet.laid_id.clone(),
-            hide: (!self.drain).then(|| wet.hide.clone()),
             drawing: self.drawing.clone(),
             soak: self.soak.clone(),
             paper: self.paper,
-            micro: self.micro.clone(),
             sheet: self.sheet.clone(),
-        })
+        };
+        self.write_state(w, "")?;
+        Ok(aside)
     }
 
     /// The canvas `pack` wrote to `r` and kept `aside`, bit for bit. The
     /// brushes' contact level is not kept: it is rebuilt from the relief
     /// to the same bits (`engine7::contact_cache`).
     pub fn unpack(r: &mut impl Read, aside: Aside) -> io::Result<Canvas> {
+        fn load<T: bytemuck::Pod>(r: &mut impl Read, n: usize) -> io::Result<Vec<T>> {
+            let mut v = vec![T::zeroed(); n];
+            r.read_exact(bytemuck::cast_slice_mut(&mut v))?;
+            Ok(v)
+        }
+        let floor = load(r, aside.floor)?;
+        let solv = load(r, aside.solv)?;
+        let laid = load(r, aside.laid)?;
+        let laid_id = load(r, aside.laid_id)?;
+        let hide = aside.hide.map(|n| load(r, n)).transpose()?;
+        let receptive = aside.receptive.map(|n| load(r, n)).transpose()?;
+        let micro = load(r, aside.micro)?;
         let (mut c, _) = Canvas::read_state(r)?;
         c.absorb_any = aside.absorb_any;
         c.ground_um = aside.ground_um;
         c.hand_slice = aside.hand_slice;
         c.film_pass = aside.film_pass;
-        c.receptive = aside.receptive;
-        c.wet.floor = aside.floor;
-        c.wet.solv = aside.solv;
-        c.wet.laid = aside.laid;
-        c.wet.laid_id = aside.laid_id;
-        if let Some(hide) = aside.hide {
+        c.receptive = receptive;
+        c.wet.floor = floor;
+        c.wet.solv = solv;
+        c.wet.laid = laid;
+        c.wet.laid_id = laid_id;
+        if let Some(hide) = hide {
             c.wet.hide = hide;
         }
         c.drawing = aside.drawing;
         c.soak = aside.soak;
         c.paper = aside.paper;
-        c.micro = aside.micro;
+        c.micro = micro;
         c.sheet = aside.sheet;
         Ok(c)
     }
 }
 
-/// What `write_state` leaves out of a canvas, or reads back sanitized,
-/// kept beside the written state by `Canvas::pack`: the film floors and
-/// ceilings only the stroke that set them reads, the solvent buffers as
-/// allocated, the five packing lanes of the paint's properties that only
-/// the drain section writes, the values `read_state` clamps, a pass under
-/// way, and the drawing, cloth, paper and sheet, which are cheap to copy.
+/// The array lengths come from the live canvas, never from the file.
+/// Keep the exact properties that checkpoint readers sanitize.
 pub struct Aside {
     absorb_any: bool,
     ground_um: f32,
     hand_slice: Option<f32>,
     film_pass: Option<(f32, u32)>,
-    receptive: Option<Vec<f32>>,
-    floor: Vec<f32>,
-    solv: Vec<f32>,
-    laid: Vec<f32>,
-    laid_id: Vec<u32>,
-    hide: Option<Vec<crate::wet::Prop>>,
+    receptive: Option<usize>,
+    floor: usize,
+    solv: usize,
+    laid: usize,
+    laid_id: usize,
+    hide: Option<usize>,
     drawing: Option<Box<crate::graphite::Drawing>>,
     soak: Option<Box<crate::soak::Soak>>,
     paper: Option<crate::paper::Paper>,
-    micro: Vec<f32>,
+    micro: usize,
     sheet: Option<crate::sheet::Sheet>,
 }
 
@@ -1192,6 +1246,84 @@ mod tests {
             let error = load(bytes.clone()).err().unwrap();
             assert!(error.to_string().contains("obsolete pigment representation"));
         }
+    }
+
+    #[test]
+    fn checkpoint_switches_reject_unknown_bits_and_incompatible_engines() {
+        for v in crate::SUPPORTED_ENGINES {
+            let mut canvas = Canvas::new_window(1, 1.0, [0.0; 3], None).with_engine(v);
+            for bit in 32..64 {
+                let word = v as u64 | 1 << bit;
+                let allowed = match bit {
+                    33 | 34 => v == 5,
+                    35..=39 => v >= 7,
+                    40 => v >= 4,
+                    41 | 42 => true,
+                    _ => false,
+                };
+                assert_eq!(canvas.restore_engine(word), allowed.then_some(v), "engine {v}, bit {bit}");
+                if allowed { assert_eq!(canvas.engine_word(), word); }
+            }
+        }
+    }
+
+    #[test]
+    fn blank_pixels_need_no_recipes_until_first_write() {
+        use crate::wet::Pigments;
+        let mut c = Canvas::new_window(19, 1.0, [0.3; 3], None).with_engine(9);
+        let mut blank = Vec::new();
+        c.write_state(&mut blank, "").unwrap();
+        assert!(matches!(load(blank.clone()).unwrap().wet.lat, Pigments::Blank(361)));
+        c.wet.lat[360].color[LAT - 1] = -0.0;
+        let mut marked = Vec::new();
+        c.write_state(&mut marked, "").unwrap();
+        assert_ne!(blank, marked);
+        assert_eq!(load(marked).unwrap().wet.lat[360].color[LAT - 1].to_bits(), (-0.0f32).to_bits());
+        c.wet.lat[360].color[LAT - 1] = 0.0;
+        let mut clear = Vec::new();
+        c.write_state(&mut clear, "").unwrap();
+        assert!(clear == blank);
+    }
+
+    #[test]
+    fn temporary_snapshot_preserves_transient_planes() {
+        let mut c = Canvas::new_window(5, 1.0, [0.0; 3], None).with_engine(9);
+        c.wet.ensure_solvent();
+        c.wet.floor[4] = 0.3;
+        c.wet.laid[7] = 1.0;
+        c.wet.laid_id[7] = 8;
+        c.wet.solv[9] = 0.1;
+        c.wet.hide[1][9] = 0.25;
+        c.receptive = Some(vec![0.6; 25]);
+        c.micro = vec![-0.0; 25];
+        let mut packed = vec![];
+        let aside = c.pack(&mut packed).unwrap();
+        let restored = Canvas::unpack(&mut packed.as_slice(), aside).unwrap();
+        assert_eq!(restored.wet.floor, c.wet.floor);
+        assert_eq!(restored.wet.laid, c.wet.laid);
+        assert_eq!(restored.wet.laid_id, c.wet.laid_id);
+        assert_eq!(restored.wet.solv, c.wet.solv);
+        assert_eq!(restored.wet.hide, c.wet.hide);
+        assert_eq!(restored.receptive, c.receptive);
+        assert_eq!(restored.micro[2].to_bits(), (-0.0f32).to_bits());
+    }
+
+    #[test]
+    fn sparse_backing_preserves_the_dense_checkpoint_including_negative_zero() {
+        let mut c = Canvas::new_window(49, 1.0, [0.2; 3], None).with_engine(9).with_glaze_film(true);
+        c.backing.resize(c.f.h, crate::mixer::BackingRow::new(c.f.w));
+        c.backing[0].at_mut(0).reflectance[0] = -0.0;
+        c.backing[1].at_mut(23).residual[2] = 0.25;
+        c.backing[48].at_mut(48).color = [0.3; 3];
+        let mut bytes = Vec::new();
+        c.write_state(&mut bytes, "").unwrap();
+        let (restored, _) = Canvas::read_state(&mut bytes.as_slice()).unwrap();
+        assert_eq!(restored.backing[0].get(0).reflectance[0].to_bits(), (-0.0f32).to_bits());
+        assert_eq!(restored.backing[1].get(23).residual[2], 0.25);
+        assert_eq!(restored.backing[48].get(48).color, [0.3; 3]);
+        let mut again = Vec::new();
+        restored.write_state(&mut again, "").unwrap();
+        assert!(bytes == again);
     }
 
     #[test]

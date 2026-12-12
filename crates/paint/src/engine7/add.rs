@@ -53,7 +53,8 @@ impl<'a> Film<'a> {
             return;
         }
         unsafe {
-            if skim <= 0.0 {
+            // The entire film is within reach. No paint to bury and restore.
+            if skim <= 0.0 || (v > 0.0 && *self.0.vol.add(i) <= skim) {
                 return self.add(i, v, p);
             }
             if self.0.layers && *self.0.vol.add(i) > skim {
@@ -102,7 +103,11 @@ impl<'a> Film<'a> {
             let cap = &mut *self.0.absorb.add(i);
             let scatter = hd[0];
             *vol = if self.0.drain { ground_drain(cap, t, hd) } else { ground_draw(cap, v, t, hd) };
-            if self.0.volume_latent && scatter > 0.0 { l.concentrate(hd[0] / scatter); }
+            // Saturated ground or paint already at its oil floor leaves
+            // scattering unchanged. Avoid walking every pigment to scale by 1.
+            if self.0.volume_latent && scatter > 0.0 && (hd[0] != scatter || !scatter.is_finite()) {
+                l.concentrate(hd[0] / scatter);
+            }
         }
     }
 }

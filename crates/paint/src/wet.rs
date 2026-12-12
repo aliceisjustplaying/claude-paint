@@ -34,7 +34,9 @@ pub struct Latent {
     pub color: [f32; LAT],
     pub parts: Vec<(usize, f32)>,
     #[cfg_attr(feature = "replay-effects", serde(skip))]
-    pub(crate) layers: Vec<Layer>,
+    // Most layered pixels have just two films. Spare Vec capacity here
+    // costs a full pigment mixture per unused slot, per painted pixel.
+    pub(crate) layers: Box<[Layer]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +54,36 @@ impl Default for Latent {
 #[cfg(test)]
 mod latent_tests {
     use super::*;
+
+    #[test]
+    fn indexed_recipes_match_ordered_merges_for_duplicate_and_large_tube_ids() {
+        let mut ink = Latent::default();
+        ink.parts = vec![(4, 0.1), (127, 0.2), (4, 0.3), (128, 0.4), (usize::MAX, 0.5), (128, 0.6)];
+        for count in [0, 1, 20, 249, 250, 300] {
+            let mut actual = Latent::default();
+            actual.parts = (0..count).map(|i| (i % 12, i as f32)).collect();
+            let mut expected = actual.clone();
+            for &(i, f) in &ink.parts { expected.add_part(i, f * 0.7); }
+            actual.add_parts(&ink, 0.7);
+            assert_eq!(actual.parts, expected.parts);
+        }
+    }
+
+    #[test]
+    fn a_single_film_matches_mixing_into_an_empty_pixel() {
+        for tube in [2, 5, 95] {
+            let mut paint = Latent::from_color([-0.0; LAT]);
+            paint.parts = vec![(2, 0.3), (1, -0.0), (tube, 0.2), (3, -1.0)];
+            let mut expected = Latent::default();
+            let mut hide = [0.0; 10];
+            mix_into(&mut 0.0, &mut expected, &mut hide, 0.5, &paint, [-0.0; 10]);
+            let (v, lat, h) = Latent::from_layers(vec![Layer { share: 0.5, lat: paint, hide: [-0.0; 10] }]);
+            assert_eq!(v, 0.5);
+            assert_eq!(lat.color.map(f32::to_bits), expected.color.map(f32::to_bits));
+            assert_eq!(lat.parts, expected.parts);
+            assert_eq!(h.map(f32::to_bits), hide.map(f32::to_bits));
+        }
+    }
 
     #[test]
     fn legacy_debug_keeps_twenty_one_lanes() {
@@ -119,8 +151,19 @@ impl std::ops::DerefMut for Latent {
     fn deref_mut(&mut self) -> &mut Self::Target { &mut self.color }
 }
 
+// Unusual palettes and duplicate entries use the general merging path.
+#[inline]
+fn distinct(parts: &[(usize, f32)]) -> bool {
+    let mut seen = 0u64;
+    for &(i, _) in parts {
+        if i >= 64 || seen & (1 << i) != 0 { return false; }
+        seen |= 1 << i;
+    }
+    true
+}
+
 impl Latent {
-    pub fn from_color(color: [f32; LAT]) -> Self { Self { color, parts: Vec::new(), layers: Vec::new() } }
+    pub fn from_color(color: [f32; LAT]) -> Self { Self { color, parts: Vec::new(), layers: Box::default() } }
 
     pub(crate) fn layers(&mut self, volume: f32, hide: Prop) -> Vec<Layer> {
         if self.layers.is_empty() {
@@ -128,7 +171,7 @@ impl Latent {
         }
         let scatter: f32 = self.layers.iter().map(|l| l.share * l.hide[0]).sum();
         let scale = if scatter > 0.0 { hide[0] / scatter } else { 1.0 };
-        let mut layers = std::mem::take(&mut self.layers);
+        let mut layers = std::mem::take(&mut self.layers).into_vec();
         for l in &mut layers {
             l.share *= volume;
             l.hide[0] *= scale;
@@ -138,13 +181,23 @@ impl Latent {
 
     pub(crate) fn from_layers(mut layers: Vec<Layer>) -> (f32, Self, Prop) {
         layers.retain(|l| l.share > 0.0);
+        // A skim usually lifts just the surface film. It already owns the
+        // mixture we want. Mixing it into an empty pixel with weight one
+        // canonicalizes signed zero and drops nonpositive recipe entries.
+        if layers.len() == 1 && layers[0].share.is_finite() && distinct(&layers[0].lat.parts) {
+            let Layer { share, mut lat, hide } = layers.pop().unwrap();
+            lat.color = lat.color.map(|x| x + 0.0);
+            lat.layers = Box::default();
+            lat.parts.retain(|p| p.1 > 0.0);
+            return (share, lat, hide.map(|x| x + 0.0));
+        }
         let (mut volume, mut lat, mut hide) = (0.0, Self::default(), [0.0; 10]);
         for layer in &layers {
             mix_into(&mut volume, &mut lat, &mut hide, layer.share, &layer.lat, layer.hide);
         }
         if layers.len() > 1 {
             for layer in &mut layers { layer.share /= volume; }
-            lat.layers = layers;
+            lat.layers = layers.into_boxed_slice();
         }
         (volume, lat, hide)
     }
@@ -152,8 +205,8 @@ impl Latent {
     /// Consume the stored layers. The caller replaces this pixel with the remainder.
     pub(crate) fn split_top(&mut self, volume: f32, hide: Prop, take: f32, drain: bool) -> (Vec<Layer>, Vec<Layer>) {
         let mut below = self.layers(volume, hide);
-        let mut top = Vec::new();
         let mut left = take.min(volume).max(0.0);
+        let mut top = Vec::with_capacity(usize::from(left > 0.0));
         while left > 0.0 {
             let Some(mut layer) = below.pop() else { break };
             let amount = left.min(layer.share);
@@ -185,11 +238,37 @@ impl Latent {
     }
 
     pub(crate) fn add_parts(&mut self, other: &Self, weight: f32) {
-        for &(i, f) in &other.parts {
-            match self.parts.iter_mut().find(|p| p.0 == i) {
-                Some(p) => p.1 += f * weight,
-                None => self.parts.push((i, f * weight)),
+        // A working brush soon carries most of the box. Index the existing
+        // recipe once instead of finding every incoming tube by linear search.
+        // First occurrence and insertion order matter for both pickup and saves.
+        const N: usize = 128;
+        if self.parts.is_empty() && distinct(&other.parts) {
+            self.parts.extend(other.parts.iter().map(|&(i, f)| (i, f * weight)));
+        } else if other.parts.len() >= 5 && self.parts.len() + other.parts.len() <= u8::MAX as usize {
+            let mut slot = [u8::MAX; N];
+            for (j, &(i, _)) in self.parts.iter().enumerate().rev() {
+                if i < N { slot[i] = j as u8; }
             }
+            for &(i, f) in &other.parts {
+                if i >= N {
+                    self.add_part(i, f * weight);
+                } else if slot[i] == u8::MAX {
+                    slot[i] = self.parts.len() as u8;
+                    self.parts.push((i, f * weight));
+                } else {
+                    self.parts[slot[i] as usize].1 += f * weight;
+                }
+            }
+        } else {
+            for &(i, f) in &other.parts { self.add_part(i, f * weight); }
+        }
+    }
+
+    #[inline]
+    fn add_part(&mut self, i: usize, amount: f32) {
+        match self.parts.iter_mut().find(|p| p.0 == i) {
+            Some(p) => p.1 += amount,
+            None => self.parts.push((i, amount)),
         }
     }
 
@@ -198,7 +277,7 @@ impl Latent {
     }
 
     pub(crate) fn blend_parts(&mut self, other: &Self, weight: f32) {
-        if !self.layers.is_empty() { self.layers = Vec::new(); }
+        if !self.layers.is_empty() { self.layers = Box::default(); }
         if self.parts.is_empty() && other.parts.is_empty() { return; }
         self.scale_parts(1.0 - weight);
         self.add_parts(other, weight);
@@ -352,7 +431,7 @@ impl Paint {
         hiding_of(luminance(self.color), self.scatter)
     }
     pub fn latent(&self) -> Latent {
-        Latent { color: self.pigment_latent.unwrap_or_else(|| if self.volume_latent { crate::mixer::encode9(&self.color) } else { crate::mixer::encode(&self.color) }), parts: self.parts.clone(), layers: Vec::new() }
+        Latent { color: self.pigment_latent.unwrap_or_else(|| if self.volume_latent { crate::mixer::encode9(&self.color) } else { crate::mixer::encode(&self.color) }), parts: self.parts.clone(), layers: Box::default() }
     }
     /// Kubelka–Munk scattering per coat (the `scatter` field).
     pub fn scatter(&self) -> f32 {
@@ -372,10 +451,58 @@ impl Paint {
     }
 }
 
+/// A new support has no pigment yet. Keep one zero recipe until a tool
+/// needs writable pixels. At 2400² the dense array alone is over 1 GiB.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Pigments {
+    Blank(usize),
+    Pixels(Vec<Latent>),
+}
+
+impl Pigments {
+    pub fn len(&self) -> usize {
+        match self { Self::Blank(n) => *n, Self::Pixels(p) => p.len() }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Latent> {
+        (0..self.len()).map(|i| &self[i])
+    }
+
+    pub fn pixels_mut(&mut self) -> &mut [Latent] {
+        match self {
+            Self::Pixels(p) => p,
+            Self::Blank(n) => {
+                *self = Self::Pixels(vec![Latent::default(); *n]);
+                self.pixels_mut()
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn fill(&mut self, pigment: Latent) {
+        *self = Self::Pixels(vec![pigment; self.len()]);
+    }
+}
+
+impl std::ops::Index<usize> for Pigments {
+    type Output = Latent;
+    fn index(&self, i: usize) -> &Latent {
+        static ZERO: std::sync::LazyLock<Latent> = std::sync::LazyLock::new(Latent::default);
+        match self {
+            Self::Blank(n) => { assert!(i < *n); &ZERO }
+            Self::Pixels(p) => &p[i],
+        }
+    }
+}
+
+impl std::ops::IndexMut<usize> for Pigments {
+    fn index_mut(&mut self, i: usize) -> &mut Latent { &mut self.pixels_mut()[i] }
+}
+
 #[derive(Clone)]
 pub(crate) struct Wet {
     pub(crate) vol: Vec<f32>,
-    pub(crate) lat: Vec<Latent>,
+    pub(crate) lat: Pigments,
     /// [scattering, stiffness, drying rate, solvent, oil] of the wet paint.
     pub(crate) hide: Vec<Prop>,
     /// Which stroke last laid paint here (a stroke barely re-picks its own paint).
@@ -411,7 +538,7 @@ pub(crate) struct Wet {
 
 impl Wet {
     pub fn new(n: usize) -> Self {
-        Wet { vol: vec![0.0; n], lat: vec![Latent::default(); n], hide: vec![[0.0, 0.5, 1.0, 0.0, 1.0, PACKED_OIL, DRAINED_FLOOR, 0.0, OIL_VOLUME, 0.0]; n], stroke: vec![0; n], touched: vec![0; n], floor: vec![0.0; n], cover: vec![1.0; n], current: 0, dirty: None, clock: Default::default(), solv: Vec::new(), laid: Vec::new(), laid_id: Vec::new() }
+        Wet { vol: vec![0.0; n], lat: Pigments::Blank(n), hide: vec![[0.0, 0.5, 1.0, 0.0, 1.0, PACKED_OIL, DRAINED_FLOOR, 0.0, OIL_VOLUME, 0.0]; n], stroke: vec![0; n], touched: vec![0; n], floor: vec![0.0; n], cover: vec![1.0; n], current: 0, dirty: None, clock: Default::default(), solv: Vec::new(), laid: Vec::new(), laid_id: Vec::new() }
     }
 
     /// Allocate the solvent and the strokes' ceilings (a thinned paint is
@@ -554,7 +681,7 @@ impl Canvas {
         }
         let cover = bead_cover(self.wet.cover[i], v, self.px_mm() * 1000.0);
         if self.spectral_films() {
-            return self.backing.get(i).copied().unwrap_or_default().under(self.px[i])
+            return self.backing.get(i / self.f.w).map(|row| row.get(i % self.f.w)).unwrap_or_default().under(self.px[i])
                 .over_wet(&self.wet.lat[i], self.wet.hide[i][0], v, cover).color;
         }
         over_latent(&self.wet.lat[i], self.wet.hide[i][0], self.px[i], v, cover, false, self.engine >= crate::PIGMENT_MIXER)

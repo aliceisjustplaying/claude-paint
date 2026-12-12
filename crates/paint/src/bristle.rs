@@ -882,7 +882,7 @@ impl Surf {
             *self.hide.add(i) = properties;
             self.add(i, v, lat, hide, cure);
             let mut pigment = std::mem::take(&mut *self.lat.add(i));
-            pigment.layers.clear();
+            pigment.layers = Box::default();
             below.push(crate::wet::Layer { share: *self.vol.add(i), lat: pigment, hide: *self.hide.add(i) });
             let (volume, pigment, properties) = Latent::from_layers(below);
             *self.vol.add(i) = volume;
@@ -912,7 +912,7 @@ impl Surf {
         unsafe {
             self.film_give(i, v);
             let vol = &mut *self.vol.add(i);
-            if self.layers && !(*self.lat.add(i)).layers.is_empty() {
+            if self.layers && !(&*self.lat.add(i)).layers.is_empty() {
                 return self.take_layers(i, v);
             }
             let got = if self.drain { take_from(&mut *self.hide.add(i), *vol, v) } else { *self.hide.add(i) };
@@ -931,7 +931,7 @@ impl Surf {
             let vol = &mut *self.vol.add(i);
             let (below, top) = (*self.lat.add(i)).split_top(*vol, *self.hide.add(i), v, self.drain);
             let (_, mut picked, got) = Latent::from_layers(top);
-            picked.layers.clear();
+            picked.layers = Box::default();
             (*vol, *self.lat.add(i), *self.hide.add(i)) = Latent::from_layers(below);
             if self.cure_now && *vol < 1e-5 && !self.dry.is_null() {
                 (*self.dry.add(i)).cure = 0.0;
@@ -1023,7 +1023,7 @@ impl Canvas {
             fh: self.f.full_h,
             scale: self.f.scale,
             vol: self.wet.vol.as_mut_ptr(),
-            lat: self.wet.lat.as_mut_ptr(),
+            lat: self.wet.lat.pixels_mut().as_mut_ptr(),
             hide: self.wet.hide.as_mut_ptr(),
             stroke: self.wet.stroke.as_mut_ptr(),
             touched: self.wet.touched.as_mut_ptr(),
@@ -3392,7 +3392,7 @@ mod skim_pigments {
         assert_eq!(c.wet.lat[i].layers.len(), 2);
         let inventory = |c: &Canvas| {
             let mut sum = vec![0.0f64; LAT + 2];
-            for (&v, l) in c.wet.vol.iter().zip(&c.wet.lat) {
+            for (&v, l) in c.wet.vol.iter().zip(c.wet.lat.iter()) {
                 for q in 0..LAT { sum[q] += v as f64 * l[q] as f64; }
                 for &(q, f) in &l.parts { sum[LAT + q] += v as f64 * f as f64; }
             }
@@ -3427,8 +3427,7 @@ mod skim_pigments {
         }
         assert!(c.wet.lat[0].layers.len() > 1);
         unsafe { sf.add(0, 0.25, &paints[1].latent(), paints[1].prop(), 0.0) };
-        assert!(c.wet.lat[0].layers.is_empty());
-        assert_eq!(c.wet.lat[0].layers.capacity(), 0, "a mixed pixel still holds its buried layers' memory");
+        assert!(c.wet.lat[0].layers.is_empty(), "the boxed slice must release all buried layers");
     }
 
     #[test]

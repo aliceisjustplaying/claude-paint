@@ -37,9 +37,19 @@ use crate::surface::{COAT_UM, SET_TIME};
 use crate::{smoothstep, surface::vnoise};
 use rayon::prelude::*;
 
-thread_local! {
-    static FILM_SCRATCH: std::cell::RefCell<[Vec<f32>; 5]> = std::cell::RefCell::new(Default::default());
-    static BAKE_SCRATCH: std::cell::RefCell<[Vec<f32>; 8]> = std::cell::RefCell::new(Default::default());
+// Film measurement, leveling and baking run in sequence, so they can
+// reuse each other's buffers. Keep common sizes between strokes without
+// retaining a large canvas's worth of scratch after a long wait.
+fn with_scratch<T>(work: impl FnOnce(&mut [Vec<f32>; 5]) -> T) -> T {
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<[Vec<f32>; 5]> = std::cell::RefCell::new(Default::default());
+    }
+    let mut scratch = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    let result = work(&mut scratch);
+    if scratch.iter().all(|v| v.capacity() <= crate::surface::CACHED_PIXELS) {
+        SCRATCH.with(|s| *s.borrow_mut() = scratch);
+    }
+    result
 }
 
 /// Minutes to touch-dry for one lean 25 µm coat of average paint
@@ -572,37 +582,35 @@ impl Canvas {
         let (ex0, ey0, ex1, ey1) = (x0.saturating_sub(pad), y0.saturating_sub(pad), (x1 + pad).min(w), (y1 + pad).min(h));
         let (ew, eh) = (ex1 - ex0, ey1 - ey0);
         let vol = &self.wet.vol;
-        let mut scratch = FILM_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
-        let [v, m, mid, bv, bm] = &mut scratch;
-        v.resize(ew * eh, 0.0);
-        v.fill(0.0);
-        m.resize(ew * eh, 0.0);
-        m.fill(0.0);
-        for y in 0..eh {
-            for x in 0..ew {
-                let a = vol[(ey0 + y) * w + ex0 + x];
-                if a >= 1e-5 {
-                    v[y * ew + x] = a;
-                    m[y * ew + x] = 1.0;
+        with_scratch(|[v, m, mid, ..]| {
+            v.resize(ew * eh, 0.0);
+            m.resize(ew * eh, 0.0);
+            v.par_chunks_mut(ew).zip(m.par_chunks_mut(ew)).enumerate().for_each(|(y, (v, m))| {
+                let row = (ey0 + y) * w + ex0;
+                for x in 0..ew {
+                    let a = vol[row + x];
+                    (v[x], m[x]) = if a >= 1e-5 { (a, 1.0) } else { (0.0, 0.0) };
                 }
-            }
-        }
-        crate::surface::box_blur_into(v, ew, eh, r, mid);
-        crate::surface::box_blur_into(mid, ew, eh, r, bv);
-        crate::surface::box_blur_into(m, ew, eh, r, mid);
-        crate::surface::box_blur_into(mid, ew, eh, r, bm);
-        let bw = x1 - x0;
-        let mut out = vec![0.0f32; bw * (y1 - y0)];
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let k = (y - ey0) * ew + x - ex0;
-                if m[k] > 0.0 {
-                    out[(y - y0) * bw + x - x0] = bv[k] / bm[k].max(1e-6);
+            });
+            // Each second pass can overwrite its original input. The
+            // unblurred coverage test below still reads the wet painting.
+            crate::surface::box_blur_into(v, ew, eh, r, mid);
+            crate::surface::box_blur_into(mid, ew, eh, r, v);
+            crate::surface::box_blur_into(m, ew, eh, r, mid);
+            crate::surface::box_blur_into(mid, ew, eh, r, m);
+            let mut out = vec![0.0; (x1 - x0) * (y1 - y0)];
+            out.par_chunks_mut(x1 - x0).enumerate().for_each(|(j, row)| {
+                let y = y0 + j;
+                let start = (y - ey0) * ew + x0 - ex0;
+                for (x, o) in row.iter_mut().enumerate() {
+                    if vol[y * w + x0 + x] >= 1e-5 {
+                        let k = start + x;
+                        *o = v[k] / m[k].max(1e-6);
+                    }
                 }
-            }
-        }
-        FILM_SCRATCH.with(|s| *s.borrow_mut() = scratch);
-        out
+            });
+            out
+        })
     }
 
     /// Where the paint at a point (units) is in drying.
@@ -789,7 +797,7 @@ impl Canvas {
     /// Level and bake open films into the dry picture: every film (`all`,
     /// clearing the wet layer's residue too) or those past the gel point.
     fn bake(&mut self, all: bool, end: f64) {
-        BAKE_SCRATCH.with(|s| self.bake_with_scratch(all, end, &mut s.borrow_mut()));
+        with_scratch(|s| self.bake_with_scratch(all, end, s));
     }
 
     fn level_open(&mut self) {
@@ -804,88 +812,95 @@ impl Canvas {
         })) {
             return;
         }
-        let mut add = Vec::with_capacity(ew * eh);
-        let mut stiff = Vec::with_capacity(ew * eh);
-        let mut sets = Vec::with_capacity(ew * eh);
-        let mut fluid = Vec::with_capacity(ew * eh);
-        let mut old = Vec::with_capacity(ew * eh);
-        for y in ex.1..ex.3 {
-            for x in ex.0..ex.2 {
-                let i = y * w + x;
-                add.push(if self.wet.vol[i] >= 1e-5 { self.wet.vol[i] * COAT_UM } else { 0.0 });
-                stiff.push(self.wet.hide[i][1]);
-                sets.push(self.wet.clock.px[i].lev);
-                fluid.push(1.0 - self.wet.hide[i][7].clamp(0.0, 1.0));
-                old.push(self.height[i]);
+        with_scratch(|[add, stiff, sets, fluid, packed]| {
+            for plane in [&mut *add, &mut *stiff, &mut *sets, &mut *fluid, &mut *packed] {
+                plane.resize(ew * eh, 0.0);
             }
-        }
-        let mut transport = Vec::new();
-        let t = self.settle_with_transport(ex, &add, &stiff, &sets, true, self.drain.then_some(&fluid[..]), Some(&mut transport));
-        self.transport_settled(ex, &add, &t, &transport, &mut vec![0.0; ew * eh]);
-        for y in ex.1..ex.3 {
-            for x in ex.0..ex.2 {
-                let i = y * w + x;
-                let k = (y - ex.1) * ew + x - ex.0;
-                self.height[i] = old[k];
-                if add[k] > 0.0 {
-                    self.wet.vol[i] = t[k] / COAT_UM;
-                    let p = &mut self.wet.clock.px[i];
-                    p.seen = self.wet.vol[i];
-                    p.lev = 0.0;
+            for y in ex.1..ex.3 {
+                for x in ex.0..ex.2 {
+                    let i = y * w + x;
+                    let k = (y - ex.1) * ew + x - ex.0;
+                    add[k] = if self.wet.vol[i] >= 1e-5 { self.wet.vol[i] * COAT_UM } else { 0.0 };
+                    stiff[k] = self.wet.hide[i][1];
+                    sets[k] = self.wet.clock.px[i].lev;
+                    fluid[k] = 1.0 - self.wet.hide[i][7].clamp(0.0, 1.0);
+                    packed[k] = add[k] * self.wet.hide[i][7];
                 }
             }
-        }
+            let t = self.settle_with_transport(ex, add, stiff, sets, true, self.drain.then_some(&fluid[..]), true);
+            for y in ex.1..ex.3 {
+                for x in ex.0..ex.2 {
+                    let i = y * w + x;
+                    let k = (y - ex.1) * ew + x - ex.0;
+                    if !(t[k] <= 0.0) {
+                        self.wet.hide[i][7] = packed[k] / t[k];
+                    }
+                    if add[k] > 0.0 {
+                        self.wet.vol[i] = t[k] / COAT_UM;
+                        let p = &mut self.wet.clock.px[i];
+                        p.seen = self.wet.vol[i];
+                        p.lev = 0.0;
+                    }
+                }
+            }
+        });
     }
 
+    // The leveled liquid and the whole moving mixture have different
+    // volumes. Apply exchanges in order so each donor carries the pigment,
+    // oil and cure it has after all previous exchanges.
+    pub(crate) fn transfer_settled(&mut self, ex: (usize, usize, usize, usize), volumes: &mut [f32], from: usize, to: usize, amount: f32) {
+        let (w, ew) = (self.f.w, ex.2 - ex.0);
+        let i = (ex.1 + from / ew) * w + ex.0 + from % ew;
+        let j = (ex.1 + to / ew) * w + ex.0 + to % ew;
+        let prop = if self.drain { crate::bristle::take_from(&mut self.wet.hide[i], volumes[from], amount) } else { crate::bristle::fluid_of(self.wet.hide[i]) };
+        let volume = volumes[to] + amount;
+        let weight = amount / volume;
+        if self.wet.clock.px.len() == w * self.f.h {
+            let cure = self.wet.clock.px[i].cure;
+            let receiver = &mut self.wet.clock.px[j];
+            receiver.cure += (cure - receiver.cure) * weight;
+        }
+        let [source, receiver] = self.wet.lat.pixels_mut().get_disjoint_mut([i, j]).unwrap();
+        crate::wet::blend(receiver, &mut self.wet.hide[j], source, prop, weight);
+        volumes[from] -= amount;
+        volumes[to] = volume;
+    }
+
+    // Feed explicit exchanges to the same transfer operation in isolation.
+    #[cfg(test)]
     fn transport_settled(&mut self, ex: (usize, usize, usize, usize), add: &[f32], t: &[f32], transport: &[(usize, usize, f32)], oil: &mut [f32]) {
-        let (w, ew, eh) = (self.f.w, ex.2 - ex.0, ex.3 - ex.1);
+        let (w, ew) = (self.f.w, ex.2 - ex.0);
+        let pixel = |k| (ex.1 + k / ew) * w + ex.0 + k % ew;
         let mut volumes = add.to_vec();
-        let packed: Vec<_> = add.iter().enumerate().map(|(k, &a)| a * self.wet.hide[(ex.1 + k / ew) * w + ex.0 + k % ew][7]).collect();
+        let packed: Vec<_> = add.iter().enumerate().map(|(k, &a)| a * self.wet.hide[pixel(k)][7]).collect();
         for &(from, to, amount) in transport {
-            let i = (ex.1 + from / ew) * w + ex.0 + from % ew;
-            let j = (ex.1 + to / ew) * w + ex.0 + to % ew;
-            let source = self.wet.lat[i].clone();
-            let prop = if self.drain { crate::bristle::take_from(&mut self.wet.hide[i], volumes[from], amount) } else { crate::bristle::fluid_of(self.wet.hide[i]) };
-            let latent = &mut self.wet.lat[j];
-            let hide = &mut self.wet.hide[j];
-            let volume = volumes[to] + amount;
-            if self.wet.clock.px.len() == self.f.w * self.f.h {
-                let cure = self.wet.clock.px[i].cure;
-                let receiver = &mut self.wet.clock.px[j];
-                receiver.cure += (cure - receiver.cure) * (amount / volume);
-            }
-            let weight = amount / volume;
-            for k in 0..crate::wet::LAT {
-                latent[k] += (source[k] - latent[k]) * weight;
-            }
-            latent.blend_parts(&source, amount / volume);
-            for k in 0..hide.len() {
-                hide[k] += (prop[k] - hide[k]) * (amount / volume);
-            }
-            volumes[from] -= amount;
-            volumes[to] = volume;
+            self.transfer_settled(ex, &mut volumes, from, to, amount);
         }
-        for y in 0..eh {
-            for x in 0..ew {
-                let k = y * ew + x;
-                if t[k] <= 0.0 { continue; }
-                let i = (ex.1 + y) * w + ex.0 + x;
-                let hd = &mut self.wet.hide[i];
-                hd[7] = packed[k] / t[k];
-                oil[k] = if self.drain { crate::bristle::surface_oil(hd) * crate::wet::PACKED_OIL / hd[5].max(0.05) } else { hd[4] };
+        for (k, &v) in t.iter().enumerate() {
+            if !(v <= 0.0) {
+                self.wet.hide[pixel(k)][7] = packed[k] / v;
+                oil[k] = self.film_oil(pixel(k));
             }
         }
     }
 
-    fn bake_with_scratch(&mut self, all: bool, end: f64, scratch: &mut [Vec<f32>; 8]) {
+    // A draining film's gloss reads the surface oil against the pigment's
+    // packing, so paint at its packed oil is as glossy as paint naming no tubes.
+    fn film_oil(&self, i: usize) -> f32 {
+        let hd = &self.wet.hide[i];
+        if self.drain { crate::bristle::surface_oil(hd) * crate::wet::PACKED_OIL / hd[5].max(0.05) } else { hd[4] }
+    }
+
+    fn bake_with_scratch(&mut self, all: bool, end: f64, scratch: &mut [Vec<f32>; 5]) {
         let Some((x0, y0, x1, y1)) = self.wet.dirty else { return };
         let (w, h) = (self.f.w, self.f.h);
         let (x1, y1) = (x1.min(w), y1.min(h));
         let pad = ((2.0 / self.px_mm()).ceil() as usize).max(2);
         let ex = (x0.saturating_sub(pad), y0.saturating_sub(pad), (x1 + pad).min(w), (y1 + pad).min(h));
         let (ew, eh) = (ex.2 - ex.0, ex.3 - ex.1);
-        // Most minute steps set no film. Avoid allocating the five full
-        // buffers in that case; this is the same selection as below.
+        // Most minute steps set no film. Avoid allocating the buffers
+        // in that case. This is the same selection as below.
         if !all && !(ex.1..ex.3).into_par_iter().any(|y| {
             (ex.0..ex.2).any(|x| {
                 let i = y * w + x;
@@ -894,17 +909,21 @@ impl Canvas {
         }) {
             return;
         }
-        let [add, stiff, oil, sets, rates, cv, prev, fluid] = scratch;
-        for (v, fill) in [(&mut *add, 0.0), (&mut *stiff, 0.5), (&mut *oil, 1.0), (&mut *sets, SET_TIME)] {
-            v.resize(ew * eh, fill);
-            v.fill(fill);
-        }
-        // (the drain switch: the share of each film still fluid above its
-        // packed layer; without it the buffer stays empty)
+        let [add, stiff, sets, fluid, rates] = scratch;
+        add.resize(ew * eh, 0.0);
+        add.fill(0.0);
+        // Engine 9 already leveled the open paint before it set.
+        let level = self.engine < 9;
         let drain = self.drain;
-        if drain {
-            fluid.resize(ew * eh, 1.0);
-            fluid.fill(1.0);
+        if level {
+            stiff.resize(ew * eh, 0.5);
+            stiff.fill(0.5);
+            sets.resize(ew * eh, SET_TIME);
+            sets.fill(SET_TIME);
+            if drain {
+                fluid.resize(ew * eh, 1.0);
+                fluid.fill(1.0);
+            }
         }
         // cure per minute of each film that bakes (for its tack afterwards)
         rates.resize(if all { 0 } else { ew * eh }, 0.0);
@@ -919,19 +938,14 @@ impl Canvas {
                 if v >= 1e-5 && (all || cp.get(i).is_some_and(|p| p.cure >= GEL)) {
                     let k = y * ew + x;
                     add[k] = v * COAT_UM;
-                    stiff[k] = self.wet.hide[i][1];
-                    oil[k] = self.wet.hide[i][4];
-                    if drain {
-                        // its surface is as rich as the paint above the
-                        // packed layer; its gloss reads that against the
-                        // pigment's packing (a paint at its packed oil is as
-                        // glossy as paint naming no tubes at `PACKED_OIL`)
-                        let hd = &self.wet.hide[i];
-                        oil[k] = crate::bristle::surface_oil(hd) * crate::wet::PACKED_OIL / hd[5].max(0.05);
-                        fluid[k] = 1.0 - hd[7].clamp(0.0, 1.0);
-                    }
-                    if let Some(p) = cp.get(i) {
-                        sets[k] = p.lev;
+                    if level {
+                        stiff[k] = self.wet.hide[i][1];
+                        if drain {
+                            fluid[k] = 1.0 - self.wet.hide[i][7].clamp(0.0, 1.0);
+                        }
+                        if let Some(p) = cp.get(i) {
+                            sets[k] = p.lev;
+                        }
                     }
                     if !all && let Some(p) = cp.get(i) {
                         rates[k] = pace.set_rate(rate(p.th, lean_of(drain, &self.wet.hide[i]), self.wet.hide[i][2]));
@@ -956,16 +970,18 @@ impl Canvas {
             }
             return;
         }
-        let t = if self.engine >= 9 {
+        let settled;
+        let t: &[f32] = if !level {
             for y in 0..eh {
                 for x in 0..ew {
                     self.height[(ex.1 + y) * w + ex.0 + x] += add[y * ew + x];
                 }
             }
             self.surf_gen += 1;
-            add.clone()
+            add
         } else {
-            self.settle_for(ex, &add, &stiff, &sets, self.engine >= 4, drain.then_some(&fluid[..]))
+            settled = self.settle_for(ex, add, stiff, sets, self.engine >= 4, drain.then_some(&fluid[..]));
+            &settled
         };
         // engine 4: the film's surface is as glossy as it is rich in oil (a
         // thin one shows the surface under it through), and dry paint seals
@@ -978,7 +994,7 @@ impl Canvas {
                         let i = (ex.1 + y) * w + ex.0 + x;
                         // (the film as it settled here, not as it was laid)
                         let coats = t[k].max(0.0) / COAT_UM;
-                        let g = smoothstep(0.15, 1.3, oil[k]);
+                        let g = smoothstep(0.15, 1.3, self.film_oil(i));
                         self.gloss[i] += (g - self.gloss[i]) * smoothstep(0.05, 0.6, coats);
                         self.absorb[i] *= (-coats / 0.4).exp();
                     }
@@ -992,8 +1008,11 @@ impl Canvas {
         // either side) keeps its share (see `wet::over_share`)
         let cover = {
             let wet = &self.wet;
-            // (two passes: a gap two pixels wide closes too)
+            // Leveling is over, so its input buffers can hold the two
+            // coverage passes (a gap two pixels wide closes too).
+            let (cv, prev) = (stiff, sets);
             cv.clear();
+            cv.reserve_exact(ew * eh);
             cv.extend((ex.1..ex.3).flat_map(|y| (ex.0..ex.2).map(move |x| if wet.vol[y * w + x] >= 1e-5 { wet.cover[y * w + x] } else { 0.0 })));
             for _ in 0..2 {
                 prev.clone_from(cv);
@@ -1016,10 +1035,10 @@ impl Canvas {
         let spectral = self.spectral_films();
         let volume_latent = self.engine >= crate::PIGMENT_MIXER;
         if spectral && self.backing.is_empty() {
-            self.backing.resize(self.px.len(), Default::default());
+            self.backing.resize(self.f.h, crate::mixer::BackingRow::new(w));
         }
         let backing_rows = if spectral {
-            rayon::iter::Either::Left(self.backing[ex.1 * w..ex.3 * w].par_chunks_mut(w).map(Some))
+            rayon::iter::Either::Left(self.backing[ex.1..ex.3].par_iter_mut().map(Some))
         } else {
             rayon::iter::Either::Right((ex.1..ex.3).into_par_iter().map(|_| None))
         };
@@ -1051,8 +1070,9 @@ impl Canvas {
                     let i = y * w + x;
                     let cover = crate::wet::bead_cover(cover[k], ti, px_um);
                     px[x] = if let Some(backing) = backing.as_deref_mut() {
-                        backing[x] = backing[x].under(px[x]).over_wet(&lat[i], hide[i][0], ti, cover);
-                        backing[x].color
+                        let b = backing.at_mut(x);
+                        *b = b.under(px[x]).over_wet(&lat[i], hide[i][0], ti, cover);
+                        b.color
                     } else {
                         crate::wet::over_latent(&lat[i], hide[i][0], px[x], ti, cover, false, volume_latent)
                     };
@@ -1137,6 +1157,27 @@ mod tests {
     }
 
     #[test]
+    fn cropped_film_thickness_keeps_bare_pixels_and_matches_the_two_filters() {
+        let mut c = Canvas::new(24, 1.0, [1.0; 3]).with_size_mm(24.0);
+        for (i, a) in c.wet.vol.iter_mut().enumerate() {
+            *a = [0.0, 0.7, 1.2, f32::NAN, 1e-6, 1e-5, 4.0][i % 7];
+        }
+        // At one mm per pixel both filters have radius one. The expanded
+        // crop meets all four edges, so the reference uses the whole field.
+        let blur = |a: &[f32]| crate::surface::box_blur(a, 24, 24, 1);
+        let volume: Vec<_> = c.wet.vol.iter().map(|&v| if v >= 1e-5 { v } else { 0.0 }).collect();
+        let mask: Vec<_> = volume.iter().map(|&v| if v > 0.0 { 1.0 } else { 0.0 }).collect();
+        let (v, m) = (blur(&blur(&volume)), blur(&blur(&mask)));
+        let actual = c.film_thickness((2, 2, 22, 22));
+        assert_eq!(actual.len(), 20 * 20);
+        for (k, &a) in actual.iter().enumerate() {
+            let i = (k / 20 + 2) * 24 + k % 20 + 2;
+            let expected = if mask[i] > 0.0 { v[i] / m[i].max(1e-6) } else { 0.0 };
+            assert_eq!(a.to_bits(), expected.to_bits(), "pixel {i}");
+        }
+    }
+
+    #[test]
     fn solvent_wet_settling_does_not_depend_on_wait_partition() {
         let mut c = Canvas::new(32, 1.0, [1.0; 3]).with_engine(9).with_size_mm(4.0);
         let paint = Paint::new([0.4; 3], 0.9, 0.1).with_drying(0.01);
@@ -1190,7 +1231,10 @@ mod tests {
         }
         let inventory = |c: &Canvas| c.wet.vol.iter().zip(&c.wet.clock.px).map(|(&v, p)| v as f64 * p.cure as f64).sum::<f64>();
         let before = inventory(&c);
+        let (height, revision) = (c.height.clone(), c.surf_gen);
         c.level_open();
+        assert_eq!(c.height, height);
+        assert_eq!(c.surf_gen, revision + 1);
         let after = inventory(&c);
         assert!((before - after).abs() < 1e-5, "cure inventory: {before} -> {after}");
         let receiver = 8 * 16 + 8;

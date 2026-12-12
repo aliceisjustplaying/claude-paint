@@ -66,11 +66,7 @@ pub fn wavelength(i: usize) -> f32 {
 /// `Number.EPSILON`; in f32 we keep K/S finite and well conditioned).
 const R_MIN: f32 = 1e-6;
 
-/// A reflectance spectrum for a linear RGB color (spectral.js `lRGB_to_R`):
-/// the white part, then the secondary (cyan, magenta, yellow) and primary
-/// parts, each a smooth basis spectrum. `to_rgb(&from_rgb(c))` returns `c`
-/// for colors in 0..1 (to ~1e-6).
-pub fn from_rgb(c: Rgb) -> Spectrum {
+fn basis_weights(c: Rgb) -> [f32; 7] {
     let w = c[0].min(c[1]).min(c[2]);
     let l = [c[0] - w, c[1] - w, c[2] - w];
     let cy = l[1].min(l[2]);
@@ -79,25 +75,36 @@ pub fn from_rgb(c: Rgb) -> Spectrum {
     let r = (l[0] - l[2]).min(l[0] - l[1]).max(0.0);
     let g = (l[1] - l[2]).min(l[1] - l[0]).max(0.0);
     let b = (l[2] - l[1]).min(l[2] - l[0]).max(0.0);
-    let wts = [w, cy, ma, ye, r, g, b].map(|v| v as f64);
-    std::array::from_fn(|i| {
-        let mut v = 0.0f64;
-        for (k, &wk) in wts.iter().enumerate() {
-            v += wk * BASE[k][i];
+    [w, cy, ma, ye, r, g, b]
+}
+
+/// A reflectance spectrum for a linear RGB color (spectral.js `lRGB_to_R`):
+/// the white part, then the secondary (cyan, magenta, yellow) and primary
+/// parts, each a smooth basis spectrum. `to_rgb(&from_rgb(c))` returns `c`
+/// for colors in 0..1 (to ~1e-6).
+pub fn from_rgb(c: Rgb) -> Spectrum {
+    // At most one primary and one secondary contribute alongside white.
+    // Keep the original addition order for each wavelength.
+    let mut spectrum = [0.0f64; N];
+    for (basis, weight) in BASE.iter().zip(basis_weights(c)) {
+        if weight == 0.0 { continue; }
+        for i in 0..N {
+            spectrum[i] += weight as f64 * basis[i];
         }
-        (v as f32).max(R_MIN)
-    })
+    }
+    spectrum.map(|v| (v as f32).max(R_MIN))
 }
 
 /// CIE XYZ (D65, Y = 1 for the perfect reflector) of a reflectance spectrum.
 pub fn to_xyz(r: &Spectrum) -> [f32; 3] {
-    std::array::from_fn(|k| {
-        let mut v = 0.0f64;
-        for i in 0..N {
-            v += CMF[k][i] * r[i] as f64;
+    // Accumulate the three channels together, widening each sample once.
+    let mut xyz = [0.0f64; 3];
+    for (i, &sample) in r.iter().enumerate() {
+        for k in 0..3 {
+            xyz[k] += CMF[k][i] * sample as f64;
         }
-        v as f32
-    })
+    }
+    xyz.map(|v| v as f32)
 }
 
 /// Linear sRGB of a reflectance spectrum (clamped at 0: a mixture can land
@@ -271,6 +278,30 @@ impl SpectralPigment {
     /// A film `x` coats thick over a substrate of linear RGB `sub`.
     pub fn over(&self, sub: Rgb, x: f32) -> Rgb {
         to_rgb(&self.over_spectrum(&from_rgb(sub), x))
+    }
+}
+
+#[test]
+fn sparse_basis_and_shared_xyz_match_dense_projection_bit_for_bit() {
+    let levels = [0.0, 0.0725, 0.25, 0.9, 1.0];
+    for r in levels {
+        for g in levels {
+            for b in levels {
+                let weights = basis_weights([r, g, b]);
+                let dense: Spectrum = std::array::from_fn(|i| {
+                    let mut v = 0.0;
+                    for k in 0..7 { v += weights[k] as f64 * BASE[k][i]; }
+                    (v as f32).max(R_MIN)
+                });
+                assert_eq!(from_rgb([r, g, b]).map(f32::to_bits), dense.map(f32::to_bits));
+                let xyz = to_xyz(&dense);
+                for k in 0..3 {
+                    let mut v = 0.0;
+                    for i in 0..N { v += CMF[k][i] * dense[i] as f64; }
+                    assert_eq!(xyz[k].to_bits(), (v as f32).to_bits());
+                }
+            }
+        }
     }
 }
 

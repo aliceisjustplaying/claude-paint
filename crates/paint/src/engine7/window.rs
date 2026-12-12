@@ -10,8 +10,8 @@
 //! For one contact the window holds the capsule's contact list (the pixels
 //! a hair touches, in raster order, with their weights in `weights`) and
 //! the paint its plough moves, gathered per destination pixel of the
-//! interior. Nothing is cleared between contacts: a cell belongs to the
-//! contact whose `generation` it carries.
+//! interior. Only destinations actually visited take an accumulator.
+//! The slot lookup is reused without clearing it between contacts.
 
 use super::Rect;
 use crate::bristle::PaintSum;
@@ -52,13 +52,12 @@ pub struct Window {
     pub weights: Vec<f32>,
     /// The touched pixels, in raster order, parallel to `weights`.
     pub(crate) hits: Vec<Hit>,
-    /// The interior's plough cells, row-major, and the generation each was
-    /// last started in.
+    /// Dense prefix of accumulators in first-hit order and its inverse
+    /// (row-major interior index to cell). Entries in slots can be stale.
     cells: Vec<Acc>,
+    used: usize,
+    slots: Vec<usize>,
     pub(crate) pickup_parts: Vec<(usize, f32)>,
-    stamp: Vec<u64>,
-    /// Cells started this contact, in the order they were first hit.
-    used: Vec<u32>,
 }
 
 impl Window {
@@ -69,11 +68,10 @@ impl Window {
         self.generation += 1;
         self.hits.clear();
         self.weights.clear();
-        self.used.clear();
+        self.used = 0;
         let n = interior.2.saturating_sub(interior.0) * interior.3.saturating_sub(interior.1);
-        if self.cells.len() < n {
-            self.cells.resize_with(n, Acc::default);
-            self.stamp.resize(n, 0);
+        if self.slots.len() < n {
+            self.slots.resize(n, usize::MAX);
         }
     }
 
@@ -85,9 +83,19 @@ impl Window {
         let r = self.interior;
         debug_assert!(x >= r.0 && y >= r.1 && x < r.2 && y < r.3, "plough cell ({x}, {y}) outside the interior {r:?}");
         let c = (y - r.1) * (r.2 - r.0) + (x - r.0);
-        if self.stamp[c] != self.generation {
-            self.stamp[c] = self.generation;
-            let cell = &mut self.cells[c];
+        // A slot is valid only if the active prefix maps back to this
+        // pixel. Within one contact every destination has a unique j.
+        let slot = self.slots[c];
+        if slot < self.used && self.cells[slot].j == j {
+            return (slot, self.cells[slot].k);
+        }
+        let slot = self.used;
+        self.slots[c] = slot;
+        self.used += 1;
+        if slot == self.cells.len() {
+            self.cells.push(Acc::default());
+        } else {
+            let cell = &mut self.cells[slot];
             // Retain the sparse pigment allocation across contacts.
             cell.paint.lat.parts.clear();
             cell.paint.lat.color.fill(0.0);
@@ -96,22 +104,22 @@ impl Window {
             cell.paint.cure = 0.0;
             cell.paint.solvent = 0.0;
             cell.cover = 0.0;
-            cell.j = j;
-            cell.k = k();
-            self.used.push(c as u32);
         }
-        (c, self.cells[c].k)
+        let cell = &mut self.cells[slot];
+        cell.j = j;
+        cell.k = k();
+        (slot, cell.k)
     }
 
     #[inline]
-    pub(crate) fn started(&mut self, c: usize) -> &mut Acc {
-        debug_assert_eq!(self.stamp[c], self.generation);
-        &mut self.cells[c]
+    pub(crate) fn started(&mut self, slot: usize) -> &mut Acc {
+        debug_assert!(slot < self.used);
+        &mut self.cells[slot]
     }
 
     /// Visit each destination once, in first-hit order.
-    pub(crate) fn land(&mut self, mut f: impl FnMut(&mut Acc)) {
-        for &c in &self.used { f(&mut self.cells[c as usize]); }
+    pub(crate) fn land(&mut self, f: impl FnMut(&mut Acc)) {
+        self.cells[..self.used].iter_mut().for_each(f);
     }
 }
 
@@ -122,4 +130,33 @@ thread_local! {
 /// Run `f` with this thread's window.
 pub fn with<R>(f: impl FnOnce(&mut Window) -> R) -> R {
     WINDOW.with(|w| f(&mut w.borrow_mut()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_slots_cannot_alias_the_next_contacts_paint() {
+        let mut w = Window::default();
+        let full = (0, 0, 32, 32);
+        w.begin(full, full);
+        let (a, _) = w.cell(17, 4, 145, || 0.25);
+        w.started(a).paint.lat.parts.push((7, 0.5));
+        w.started(a).paint.vol = 2.0;
+        w.cell(0, 0, 0, || 1.0);
+        assert_eq!(w.cells.len(), 2);
+
+        w.begin(full, full);
+        // The old lookup for (17, 4) now points to (0, 0).
+        let (b, _) = w.cell(0, 0, 0, || 0.75);
+        assert_eq!(w.started(b).paint.vol, 0.0);
+        assert!(w.started(b).paint.lat.parts.is_empty());
+        let (a, k) = w.cell(17, 4, 145, || 0.5);
+        assert_eq!(k, 0.5);
+        assert_eq!(w.cell(17, 4, 145, || unreachable!()), (a, k));
+        let mut landed = Vec::new();
+        w.land(|cell| landed.push((cell.j, cell.k)));
+        assert_eq!(landed, [(0, 0.75), (145, 0.5)]);
+    }
 }

@@ -22,6 +22,10 @@ use crate::mask::Mask;
 use crate::palette::Palette;
 use crate::surface::Linen;
 use rayon::prelude::*;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 /// Mean thickness (µm) a brushed ground (`brush_ground`) lays for a load of
 /// the priming brush: about `BRUSHED_UM_AT_FULL * load^BRUSHED_EXP`
@@ -180,8 +184,7 @@ impl Style {
         self.ground_on(c, seed)
     }
 
-    pub fn prepare_cached(&self, width_px: usize, aspect: f32, seed: u64, directory: &std::path::Path, build: &str) -> Canvas {
-        use sha2::{Digest, Sha256};
+    pub fn prepare_cached(&self, width_px: usize, aspect: f32, seed: u64, directory: &Path, build: &str) -> Canvas {
         if !self.ground.iter().any(|g| g.um > 0.0 && matches!(g.apply, Apply::Brush)) {
             return self.prepare(width_px, aspect, seed);
         }
@@ -227,11 +230,7 @@ impl Style {
         }
         let key = format!("{:x}", key.finalize());
         let path = directory.join(build).join(format!("{key}.ckpt"));
-        if let Ok(bytes) = std::fs::read(&path)
-            && bytes.len() >= 32 && Sha256::digest(&bytes[32..]).as_slice() == &bytes[..32]
-            && let Ok((cached, header)) = Canvas::read_state(&mut &bytes[32..])
-            && header == key
-        {
+        if let Some(cached) = read_ground(&path, &key) {
             return self.configured(cached.with_drain(false));
         }
 
@@ -240,25 +239,9 @@ impl Style {
         // which only a draining canvas's checkpoint holds (version 14), so
         // a ground read back is the ground just prepared, bit for bit (the
         // caller sets the drain switch on either)
-        let mut bytes = Vec::new();
         c.drain = c.engine >= 4;
-        let written = c.write_state(&mut bytes, &key).is_ok();
-        c.drain = false;
-        if written {
-            use std::io::Write;
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-            let saved = (|| -> std::io::Result<()> {
-                std::fs::create_dir_all(path.parent().unwrap())?;
-                let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-                file.write_all(&Sha256::digest(&bytes))?;
-                file.write_all(&bytes)?;
-                drop(file);
-                std::fs::rename(&temp, &path)
-            })();
-            if saved.is_err() { let _ = std::fs::remove_file(temp); }
-        }
-        self.configured(c)
+        let _ = write_ground(&path, &key, &c);
+        self.configured(c.with_drain(false))
     }
 
     fn configured(&self, c: Canvas) -> Canvas {
@@ -324,9 +307,87 @@ impl Style {
     }
 }
 
+// A brushed ground's checkpoint can be several GiB. Verify it before
+// decoding any dimensions, then rewind the same open file for the canvas.
+fn read_ground(path: &Path, key: &str) -> Option<Canvas> {
+    let mut input = io::BufReader::with_capacity(1 << 20, File::open(path).ok()?);
+    let mut checksum = [0; 32];
+    input.read_exact(&mut checksum).ok()?;
+    let mut hash = Sha256::new();
+    io::copy(&mut input, &mut hash).ok()?;
+    if hash.finalize().as_slice() != checksum { return None; }
+    input.seek(SeekFrom::Start(32)).ok()?;
+    // The original cache held an uncompressed checkpoint. The
+    // checksum above always covers the bytes exactly as stored.
+    let plain = |mut r: &mut dyn Read| {
+        let (canvas, header) = Canvas::read_state(&mut r).ok()?;
+        (header == key && r.read(&mut [0]).ok()? == 0).then_some(canvas)
+    };
+    if io::BufRead::fill_buf(&mut input).ok()?.starts_with(b"PAINT") {
+        plain(&mut input)
+    } else {
+        let decoder = zstd::stream::read::Decoder::with_buffer(input).ok()?;
+        plain(&mut io::BufReader::with_capacity(1 << 16, decoder))
+    }
+}
+
+fn write_ground(path: &Path, key: &str, canvas: &Canvas) -> io::Result<()> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    fs::create_dir_all(path.parent().unwrap())?;
+    let mut file = File::create_new(&temp)?;
+    let saved = (|| {
+        file.seek(SeekFrom::Start(32))?;
+        let mut out = zstd::stream::write::Encoder::new(crate::checkpoint::CheckedFile::new(&mut file), 1)?;
+        canvas.write_state(&mut out, key)?;
+        let sum = out.finish()?.digest();
+        file.rewind()?;
+        file.write_all(&sum)?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if saved.is_err() { let _ = fs::remove_file(temp); }
+    saved
+}
+
 #[cfg(test)]
 mod ground_optics_tests {
     use super::*;
+
+    #[test]
+    fn streamed_ground_keeps_checkpoint_bytes_and_rejects_bad_entries() {
+        let directory = std::env::temp_dir().join(format!("paint-ground-stream-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let path = directory.join("ground.ckpt");
+        // Engine 3 ends with a whole canvas of zero solvent.
+        let canvas = Canvas::new_window(128, 1.0, [0.4; 3], None).with_engine(3);
+        let mut body = Vec::new();
+        canvas.write_state(&mut body, "key").unwrap();
+        write_ground(&path, "key", &canvas).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(&bytes[..32], Sha256::digest(&bytes[32..]).as_slice());
+        assert!(bytes.len() < body.len() / 2);
+        assert!(zstd::stream::decode_all(&bytes[32..]).unwrap() == body);
+        assert!(read_ground(&path, "key").is_some());
+        fs::write(&path, [Sha256::digest(&body).as_slice(), &body].concat()).unwrap();
+        assert!(read_ground(&path, "key").is_some());
+        assert!(read_ground(&path, "other").is_none());
+
+        let mut corrupted = bytes;
+        corrupted[0] ^= 1;
+        fs::write(&path, corrupted).unwrap();
+        assert!(read_ground(&path, "key").is_none());
+        fs::write(&path, b"short").unwrap();
+        assert!(read_ground(&path, "key").is_none());
+
+        // An unsuccessful rename leaves the existing entry alone and
+        // removes the temporary file created alongside it.
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(write_ground(&path, "key", &canvas).is_err());
+        assert!(path.is_dir());
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn rgb_primer_matches_general_exchange_in_full_and_cropped_frames() {

@@ -7,6 +7,7 @@
 //! Regenerate with `uv run --script scripts/build_pigment_tables.py`.
 
 use crate::color::{Rgb, linear_to_srgb};
+use crate::spectral::{N, SpectralPigment, Spectrum};
 
 mod proxy;
 mod researched;
@@ -103,12 +104,19 @@ pub fn film_identity() -> u64 {
 /// Raw RGB ground strokes start with an empty wet buffer and mix only these.
 pub(crate) const RGB_LANES: [usize; 8] = [0, 1, 2, 3, 4, PIGMENTS, PIGMENTS + 1, PIGMENTS + 2];
 
-pub fn encode(rgb: &Rgb) -> [f32; LATENT_SIZE] {
+// Engines share the inverse grid, but the RGB residual belongs to the
+// chosen coefficient table. Only render the reference film for that table.
+fn primaries(rgb: &Rgb) -> [f32; LATENT_SIZE] {
     let c = inverse(rgb.map(linear_to_srgb));
     let last = (1.0 - c.iter().sum::<f32>()).max(0.0);
     let mut lat = [0.0; LATENT_SIZE];
     lat[..PRIMARIES].copy_from_slice(&[c[0], c[1], c[2], c[3], last]);
-    let base = pigment_rgb(&lat);
+    lat
+}
+
+pub fn encode(rgb: &Rgb) -> [f32; LATENT_SIZE] {
+    let mut lat = primaries(rgb);
+    let base = reference_color(pigment(&lat));
     for k in 0..3 {
         lat[PIGMENTS + k] = rgb[k] - base[k];
     }
@@ -135,8 +143,7 @@ pub fn identity9() -> u64 {
 }
 
 pub fn encode9(rgb: &Rgb) -> [f32; LATENT_SIZE] {
-    let mut lat = encode(rgb);
-    lat[PIGMENTS..].fill(0.0);
+    let mut lat = primaries(rgb);
     let base = decode9(&lat);
     for k in 0..3 {
         lat[PIGMENTS + k] = rgb[k] - base[k];
@@ -169,45 +176,54 @@ fn normalized9(lat: &[f32; LATENT_SIZE]) -> [f32; LATENT_SIZE] {
 
 pub fn decode9(lat: &[f32; LATENT_SIZE]) -> Rgb {
     let lat = normalized9(lat);
-    let p = pigment9(&lat);
-    let reflectance = std::array::from_fn(|w| {
-        let rg = f32::from_le_bytes(REFERENCE[w * 4..w * 4 + 4].try_into().unwrap());
-        outside(film(p.k[w], p.s[w], rg))
-    });
-    let base = crate::spectral::to_rgb(&reflectance).map(|v| v.clamp(0.0, 1.0));
+    let base = reference_color(pigment9(&lat));
     std::array::from_fn(|k| (base[k] + lat[PIGMENTS + k]).clamp(0.0, 1.0))
 }
 
-pub fn pigment9(lat: &[f32; LATENT_SIZE]) -> crate::spectral::SpectralPigment {
-    static COEFFICIENTS: std::sync::OnceLock<[[crate::spectral::Spectrum; 2]; PIGMENTS]> = std::sync::OnceLock::new();
-    let coefficients = COEFFICIENTS.get_or_init(|| std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| {
-        let offset = ((p * 2 + ks) * crate::spectral::N + w) * 4;
-        f32::from_le_bytes(CALIBRATED[offset..offset + 4].try_into().unwrap())
-    }))));
-    let mut absorption = [0.0; crate::spectral::N];
-    let mut scattering = [0.0; crate::spectral::N];
-    for p in 0..PIGMENTS {
-        let c = lat[p].max(0.0);
-        if c == 0.0 { continue; }
-        for w in 0..crate::spectral::N {
-            absorption[w] += c * coefficients[p][0][w];
-            scattering[w] += c * coefficients[p][1][w];
-        }
+// Decode the little-endian spectra at compile time. Measured and calibrated
+// tables also carry tube strengths after the K/S samples.
+const fn spectrum(bytes: &[u8], start: usize) -> Spectrum {
+    let mut values = [0.0; N];
+    let mut i = 0;
+    while i < N {
+        let p = (start + i) * 4;
+        values[i] = f32::from_le_bytes([bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]]);
+        i += 1;
     }
-    static EXTRA: std::sync::OnceLock<[[crate::spectral::Spectrum; 2]; researched::RESEARCHED_TUBES.len()]> = std::sync::OnceLock::new();
-    let extra = EXTRA.get_or_init(|| std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| {
-        let offset = ((p * 2 + ks) * crate::spectral::N + w) * 4;
-        f32::from_le_bytes(RESEARCHED[offset..offset + 4].try_into().unwrap())
-    }))));
-    for (p, coefficients) in extra.iter().enumerate() {
-        let c = lat[LEGACY_LATENT_SIZE + p].max(0.0);
-        if c == 0.0 { continue; }
-        for w in 0..crate::spectral::N {
-            absorption[w] += c * coefficients[0][w];
-            scattering[w] += c * coefficients[1][w];
-        }
+    values
+}
+
+const fn coefficients<const COUNT: usize>(bytes: &[u8]) -> [SpectralPigment; COUNT] {
+    let mut table = [SpectralPigment { k: [0.0; N], s: [0.0; N] }; COUNT];
+    let mut i = 0;
+    while i < COUNT {
+        table[i].k = spectrum(bytes, 2 * i * N);
+        table[i].s = spectrum(bytes, (2 * i + 1) * N);
+        i += 1;
     }
-    crate::spectral::SpectralPigment { k: absorption, s: scattering }
+    table
+}
+
+#[inline]
+fn add(mix: &mut SpectralPigment, pigment: &SpectralPigment, weight: f32) {
+    if weight == 0.0 { return; }
+    for w in 0..N {
+        mix.k[w] += weight * pigment.k[w];
+        mix.s[w] += weight * pigment.s[w];
+    }
+}
+
+pub fn pigment9(lat: &[f32; LATENT_SIZE]) -> SpectralPigment {
+    static PRIMARY: [SpectralPigment; PIGMENTS] = coefficients(CALIBRATED);
+    static EXTRA: [SpectralPigment; researched::RESEARCHED_TUBES.len()] = coefficients(RESEARCHED);
+    let mut mix = SpectralPigment { k: [0.0; N], s: [0.0; N] };
+    for (p, &c) in PRIMARY.iter().zip(lat) {
+        add(&mut mix, p, c.max(0.0));
+    }
+    for (p, &c) in EXTRA.iter().zip(&lat[LEGACY_LATENT_SIZE..]) {
+        add(&mut mix, p, c.max(0.0));
+    }
+    mix
 }
 
 pub fn scattering9(lat: &[f32; LATENT_SIZE]) -> f32 {
@@ -219,7 +235,7 @@ pub fn over9(lat: &[f32; LATENT_SIZE], scatter: f32, under: Rgb, coats: f32) -> 
 }
 
 pub fn decode(lat: &[f32; LATENT_SIZE]) -> Rgb {
-    let base = pigment_rgb(lat);
+    let base = reference_color(pigment(lat));
     std::array::from_fn(|k| (base[k] + lat[PIGMENTS + k]).clamp(0.0, 1.0))
 }
 
@@ -232,35 +248,21 @@ pub fn lerp(a: &Rgb, b: &Rgb, t: f32) -> Rgb {
     decode(&std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
 }
 
-fn pigment_rgb(lat: &[f32; LATENT_SIZE]) -> Rgb {
-    let pigment = pigment(lat);
-    let reflectance = std::array::from_fn(|w| {
-        let rg = f32::from_le_bytes(REFERENCE[w * 4..w * 4 + 4].try_into().unwrap());
-        let r = film(pigment.k[w], pigment.s[w], rg);
-        outside(r)
-    });
+fn reference_color(pigment: SpectralPigment) -> Rgb {
+    static GROUND: Spectrum = spectrum(REFERENCE, 0);
+    let reflectance = std::array::from_fn(|w| outside(film(pigment.k[w], pigment.s[w], GROUND[w])));
     crate::spectral::to_rgb(&reflectance).map(|v| v.clamp(0.0, 1.0))
 }
 
 /// The latent's two-constant coefficients, per 100 µm of tube paint.
-pub fn pigment(lat: &[f32; LATENT_SIZE]) -> crate::spectral::SpectralPigment {
-    static COEFFICIENTS: std::sync::OnceLock<[[crate::spectral::Spectrum; 2]; PIGMENTS]> = std::sync::OnceLock::new();
-    let coefficients = COEFFICIENTS.get_or_init(|| std::array::from_fn(|p| std::array::from_fn(|ks| std::array::from_fn(|w| {
-        let offset = ((p * 2 + ks) * crate::spectral::N + w) * 4;
-        f32::from_le_bytes(MEASURED[offset..offset + 4].try_into().unwrap())
-    }))));
-    let mut absorption = [0.0; crate::spectral::N];
-    let mut scattering = [0.0; crate::spectral::N];
+pub fn pigment(lat: &[f32; LATENT_SIZE]) -> SpectralPigment {
+    static PRIMARY: [SpectralPigment; PIGMENTS] = coefficients(MEASURED);
+    let mut mix = SpectralPigment { k: [0.0; N], s: [0.0; N] };
     let total = lat[..PIGMENTS].iter().map(|c| c.max(0.0)).sum::<f32>().max(1e-12);
-    for p in 0..PIGMENTS {
-        let c = lat[p].max(0.0) / total;
-        if c == 0.0 { continue; }
-        for w in 0..crate::spectral::N {
-            absorption[w] += c * coefficients[p][0][w];
-            scattering[w] += c * coefficients[p][1][w];
-        }
+    for (p, &c) in PRIMARY.iter().zip(lat) {
+        add(&mut mix, p, c.max(0.0) / total);
     }
-    crate::spectral::SpectralPigment { k: absorption, s: scattering }
+    mix
 }
 
 fn outside(r: f32) -> f32 {
@@ -276,6 +278,29 @@ pub(crate) struct Backing {
     pub reflectance: crate::spectral::Spectrum,
     pub residual: Rgb,
     pub color: Rgb,
+}
+
+// A small baked passage should not allocate a full spectral image. Each
+// group fits in 4 KiB at 38 wavelengths. Rows are independent for Rayon.
+const GROUP: usize = 23;
+#[derive(Clone)]
+pub(crate) struct BackingRow(Vec<Option<Box<[Backing; GROUP]>>>);
+
+impl BackingRow {
+    pub fn new(width: usize) -> Self { Self(vec![None; width.div_ceil(GROUP)]) }
+    pub fn get(&self, x: usize) -> Backing {
+        self.0[x / GROUP].as_ref().map_or_else(Backing::default, |p| p[x % GROUP])
+    }
+    pub fn at_mut(&mut self, x: usize) -> &mut Backing {
+        let page = self.0[x / GROUP].get_or_insert_with(|| Box::new([Backing::default(); GROUP]));
+        &mut page[x % GROUP]
+    }
+}
+
+impl crate::Canvas {
+    pub(crate) fn backing_pixels(&self) -> impl Iterator<Item = Backing> {
+        self.backing.iter().flat_map(|row| (0..self.f.w).map(|x| row.get(x)))
+    }
 }
 
 impl Default for Backing {
@@ -324,10 +349,16 @@ impl Backing {
             let r = r + t * t * sub / (1.0 - r * sub).max(1e-6);
             ((1.0 - 0.04) * (1.0 - 0.49) * r / (1.0 - 0.49 * r)) as f32
         });
-        let transmitted = crate::spectral::to_rgb(&transmission);
-        let residual: Rgb = std::array::from_fn(|k| {
-            self.residual[k] + (1.0 - transmitted[k]).clamp(0.0, 1.0) * (lat[PIGMENTS + k] - self.residual[k])
-        });
+        // Pure spectral paints carry no RGB correction. Transmittance
+        // in RGB is needed only to fade a correction in one of the films.
+        let residual: Rgb = if self.residual == [0.0; 3] && lat[PIGMENTS..LEGACY_LATENT_SIZE] == [0.0; 3] {
+            [0.0; 3]
+        } else {
+            let transmitted = crate::spectral::to_rgb(&transmission);
+            std::array::from_fn(|k| {
+                self.residual[k] + (1.0 - transmitted[k]).clamp(0.0, 1.0) * (lat[PIGMENTS + k] - self.residual[k])
+            })
+        };
         let rgb = crate::spectral::to_rgb(&reflectance);
         self.color = std::array::from_fn(|k| self.color[k] + ((rgb[k] + residual[k]).clamp(0.0, 1.0) - self.color[k]) * cover);
         for w in 0..crate::spectral::N {
@@ -433,6 +464,39 @@ fn inverse(at: [f32; 3]) -> [f32; PRIMARIES - 1] {
 mod tests {
     use super::*;
     use crate::color::{hex, to_oklab};
+
+    #[test]
+    fn direct_volume_encoding_matches_replacing_the_legacy_residual() {
+        for rgb in [[0.0; 3], [1.0; 3], [0.15, 0.004, 0.9], [0.83, 0.33, 0.57]] {
+            let mut old = encode(&rgb);
+            old[PIGMENTS..].fill(0.0);
+            let base = decode9(&old);
+            for k in 0..3 { old[PIGMENTS + k] = rgb[k] - base[k]; }
+            assert_eq!(encode9(&rgb).map(f32::to_bits), old.map(f32::to_bits));
+        }
+    }
+
+    #[test]
+    fn zero_residual_matches_transmission_in_each_channel() {
+        let mut backing = Backing::default().under([0.37, 0.85, 0.05]);
+        for (name, cover) in [("lead white", 1.0), ("yellow ochre", 0.22), ("bone black", 0.9)] {
+            let mut lat = tube9(name).unwrap();
+            lat[PIGMENTS + 1] = -0.0;
+            let scatter = scattering9(&lat);
+            let fast = backing.over(&lat, scatter, 0.7, cover);
+            for k in 0..3 {
+                // Force the full transmission path with a correction in a
+                // different channel. It cannot affect this channel.
+                let mut corrected = lat;
+                corrected[PIGMENTS + (k + 1) % 3] = 0.25;
+                let full = backing.over(&corrected, scatter, 0.7, cover);
+                assert_eq!(fast.residual[k].to_bits(), full.residual[k].to_bits());
+                assert_eq!(fast.color[k].to_bits(), full.color[k].to_bits());
+                assert_eq!(fast.reflectance.map(f32::to_bits), full.reflectance.map(f32::to_bits));
+            }
+            backing = fast;
+        }
+    }
 
     #[test]
     fn splitting_measured_films_preserves_the_backing_spectrum() {

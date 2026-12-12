@@ -171,18 +171,14 @@ fn conserve_total(add: &[f32], out: &mut [f32], lo: impl Fn(usize) -> f32 + Sync
     out.par_iter_mut().zip(&pinned).enumerate().for_each(|(i, (o, &p))| *o = if p { stop(i, *o) } else { *o * k });
 }
 
-/// Separable box blur of a rect-sized buffer (w × h), radius r, clamped.
-#[derive(Default)]
-struct BlurScratch {
-    tmp: Vec<f32>,
-    columns: Vec<Vec<f32>>,
-}
-
 thread_local! {
-    static BLUR_SCRATCH: std::cell::RefCell<BlurScratch> = std::cell::RefCell::new(BlurScratch::default());
-    static SETTLE_SCRATCH: std::cell::RefCell<[Vec<f32>; 8]> = std::cell::RefCell::new(Default::default());
+    static BLUR_COLUMNS: std::cell::RefCell<Vec<Vec<f32>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SETTLE_SCRATCH: std::cell::RefCell<[Vec<f32>; 5]> = std::cell::RefCell::new(Default::default());
 }
 
+pub(crate) const CACHED_PIXELS: usize = 1 << 20;
+
+/// Separable box blur of a rect-sized buffer (w × h), radius r, clamped.
 pub(crate) fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut out = Vec::new();
     box_blur_into(src, w, h, r, &mut out);
@@ -196,9 +192,9 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
         return;
     }
     let n = (2 * r + 1) as f32;
-    let BlurScratch { mut tmp, mut columns } = BLUR_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
-    tmp.resize(w * h, 0.0);
-    tmp.par_chunks_mut(w).with_min_len((4096 / w).max(1)).enumerate().for_each(|(y, row)| {
+    // The vertical pass writes into separate column blocks. Until those
+    // are all ready the output itself holds the horizontal pass.
+    out.par_chunks_mut(w).with_min_len((4096 / w).max(1)).enumerate().for_each(|(y, row)| {
         let s = &src[y * w..(y + 1) * w];
         let mut acc = 0.0f32;
         for k in 0..=2 * r {
@@ -210,6 +206,7 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
         }
     });
     // vertical: running sums per column, processed in column blocks
+    let mut columns = BLUR_COLUMNS.with(|s| std::mem::take(&mut *s.borrow_mut()));
     columns.resize_with(w.div_ceil(64), Vec::new);
     columns.par_iter_mut().enumerate().for_each(|(bi, res)| {
         let x0 = bi * 64;
@@ -218,7 +215,7 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
         let mut sums = [0.0f32; 64];
         for k in 0..=2 * r {
             let start = k.saturating_sub(r).min(h - 1) * w + x0;
-            let row = &tmp[start..start + nc];
+            let row = &out[start..start + nc];
             for ci in 0..nc {
                 sums[ci] += row[ci];
             }
@@ -226,8 +223,8 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
         for (y, row) in res.chunks_exact_mut(nc).enumerate() {
             let top = y.saturating_sub(r) * w + x0;
             let bottom = (y + r + 1).min(h - 1) * w + x0;
-            let top = &tmp[top..top + nc];
-            let bottom = &tmp[bottom..bottom + nc];
+            let top = &out[top..top + nc];
+            let bottom = &out[bottom..bottom + nc];
             for ci in 0..nc {
                 row[ci] = sums[ci] / n;
                 sums[ci] += bottom[ci] - top[ci];
@@ -241,7 +238,9 @@ pub(crate) fn box_blur_into(src: &[f32], w: usize, h: usize, r: usize, out: &mut
             row[x0..x0 + nc].copy_from_slice(&block[y * nc..(y + 1) * nc]);
         }
     });
-    BLUR_SCRATCH.with(|s| *s.borrow_mut() = BlurScratch { tmp, columns });
+    if columns.iter().map(Vec::capacity).sum::<usize>() <= CACHED_PIXELS {
+        BLUR_COLUMNS.with(|s| *s.borrow_mut() = columns);
+    }
 }
 
 impl Canvas {
@@ -304,36 +303,32 @@ impl Canvas {
     /// packed layer follows the relief (`settle_for`).
     pub(crate) fn wet_surface(&self) -> Vec<f32> {
         let (w, h) = (self.f.w, self.f.h);
-        let wet: Vec<f32> = self.wet.vol.par_iter().enumerate().map(|(i, v)| v * COAT_UM + self.wet.solv.get(i).copied().unwrap_or(0.0)).collect();
+        let mut wet: Vec<f32> = self.wet.vol.par_iter().enumerate().map(|(i, v)| v * COAT_UM + self.wet.solv.get(i).copied().unwrap_or(0.0)).collect();
         // (the drain switch: the paint still liquid, above a packed layer)
         let liquid = |i: usize| {
             let paint = self.wet.vol[i] * COAT_UM;
             if self.drain { paint - paint * self.wet.hide[i][7].clamp(0.0, 1.0) } else { paint }
         };
-        if self.engine < 4 {
-            return self.height.par_iter().zip(&wet).map(|(a, b)| a + b).collect();
-        }
-        // (no wet paint anywhere: every pixel is its dry height, without the blurs)
-        if wet.par_iter().all(|&a| a <= 0.0) {
-            return self.height.clone();
-        }
-        let Bands { r1, .. } = Bands::at(self.px_mm());
-        if self.engine >= 9 {
-            return self.height.par_iter().zip(&wet).map(|(a, b)| a + b).collect();
-        }
-        let fine = box_blur(&box_blur(&self.height, w, h, r1), w, h, r1);
-        (0..w * h)
-            .into_par_iter()
-            .map(|i| {
-                let a = wet[i];
-                if a <= 0.0 {
-                    return self.height[i];
+        // Keep the dry shortcut (including signed zeros) before adding
+        // wet heights, as the film-leveling engines do.
+        if self.engine >= 4 && wet.par_iter().all(|&a| a <= 0.0) {
+            wet.copy_from_slice(&self.height);
+        } else if self.engine < 4 || self.engine >= 9 {
+            wet.par_iter_mut().zip(&self.height).for_each(|(a, &dry)| *a = dry + *a);
+        } else {
+            let Bands { r1, .. } = Bands::at(self.px_mm());
+            let fine = box_blur(&box_blur(&self.height, w, h, r1), w, h, r1);
+            wet.par_iter_mut().enumerate().for_each(|(i, a)| {
+                if *a <= 0.0 {
+                    *a = self.height[i];
+                    return;
                 }
                 let bridge = if self.liquid_film_levels { liquid(i) + self.wet.solv.get(i).copied().unwrap_or(0.0) } else { liquid(i) };
                 let keep = (-bridge / BRIDGE_UM).exp();
-                fine[i] + (self.height[i] - fine[i]) * keep + a
-            })
-            .collect()
+                *a = fine[i] + (self.height[i] - fine[i]) * keep + *a;
+            });
+        }
+        wet
     }
 
     /// `settle`, with each pixel's paint leveling for its own time `sets`
@@ -347,10 +342,12 @@ impl Canvas {
     /// pixel ends below its packed layer, and the film returned is the two's.
     /// Where nothing has packed (`fluid` 1) it is as without `fluid`.
     pub(crate) fn settle_for(&mut self, rect: (usize, usize, usize, usize), add: &[f32], stiff: &[f32], sets: &[f32], bridge: bool, fluid: Option<&[f32]>) -> Vec<f32> {
-        self.settle_with_transport(rect, add, stiff, sets, bridge, fluid, None)
+        self.settle_with_transport(rect, add, stiff, sets, bridge, fluid, false)
     }
 
-    pub(crate) fn settle_with_transport(&mut self, rect: (usize, usize, usize, usize), add: &[f32], stiff: &[f32], sets: &[f32], bridge: bool, fluid: Option<&[f32]>, transport: Option<&mut Vec<(usize, usize, f32)>>) -> Vec<f32> {
+    // An open film levels in place before it dries. Move its wet paint
+    // as each exchange is decided, leaving the dry surface alone.
+    pub(crate) fn settle_with_transport(&mut self, rect: (usize, usize, usize, usize), add: &[f32], stiff: &[f32], sets: &[f32], bridge: bool, fluid: Option<&[f32]>, open: bool) -> Vec<f32> {
         // far below any film is nothing at all (see ADD_EPS_UM): zero it so
         // float residue can't pose as paint in the ratios below
         let clean: Vec<f32>;
@@ -380,7 +377,7 @@ impl Canvas {
         // laid and leveled as it always was)
         let engine = if bridge { self.engine } else { self.engine.min(3) };
         let mut scratch = SETTLE_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
-        let [old, s, mid, l1, l2, laid, kept, fine] = &mut scratch;
+        let [old, s, mid, l1, l2] = &mut scratch;
         old.resize(rw * rh, 0.0);
         s.resize(rw * rh, 0.0);
         for y in 0..rh {
@@ -426,6 +423,8 @@ impl Canvas {
         // Rescale by the ratio of paint laid to paint kept, both averaged
         // over the leveling distance, so each neighborhood keeps its volume.
         // (With the drain switch only the liquid is laid, kept and moved.)
+        // The two band images have been consumed. Reuse both allocations.
+        let (laid, kept) = (l1, l2);
         box_blur_into(liq, rw, rh, r2, mid);
         box_blur_into(mid, rw, rh, r2, laid);
         box_blur_into(&out, rw, rh, r2, mid);
@@ -443,26 +442,33 @@ impl Canvas {
                 *o = liq[i];
             }
         });
-        let mut local_transport = Vec::new();
-        let transport = if self.engine >= 9 && bridge { Some(transport.unwrap_or(&mut local_transport)) } else { transport };
+        debug_assert!(!open || (self.engine >= 9 && bridge));
         if self.engine >= 9 && bridge {
             let ceiling = s.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             out.par_iter_mut().enumerate().for_each(|(i, o)| {
                 let base = old[i] + under.map_or(0.0, |p| p[i]);
                 *o = o.clamp(0.0, (ceiling - base).max(0.0));
             });
-        } else {
-            conserve_total(liq, &mut out, |_| f32::NEG_INFINITY, |_| f32::INFINITY);
-        }
-        if let Some(transport) = transport {
-            let target = out;
-            out = liq.to_vec();
+            // The three blur buffers are now free. Reuse two for the
+            // target and the total volume at each pixel during transfer.
+            std::mem::swap(mid, &mut out);
+            let target = &mid[..];
+            out.copy_from_slice(liq);
+            let volumes = laid;
+            if open { volumes.copy_from_slice(add); }
+            let mut donors = Vec::new();
+            let mut receivers = Vec::new();
             for vertical in [false, true] {
                 let (lines, len) = if vertical { (rw, rh) } else { (rh, rw) };
                 for line in 0..lines {
                     let index = |p| if vertical { p * rw + line } else { line * rw + p };
-                    let donors: Vec<_> = (0..len).filter(|&p| out[index(p)] > target[index(p)]).collect();
-                    let receivers: Vec<_> = (0..len).filter(|&p| out[index(p)] < target[index(p)]).collect();
+                    donors.clear();
+                    receivers.clear();
+                    for p in 0..len {
+                        let i = index(p);
+                        if out[i] > target[i] { donors.push(p); }
+                        if out[i] < target[i] { receivers.push(p); }
+                    }
                     let (mut d, mut r) = (0, 0);
                     while d < donors.len() && r < receivers.len() {
                         let (from, to) = (donors[d], receivers[r]);
@@ -477,18 +483,20 @@ impl Canvas {
                         if moved > 0.0 {
                             out[i] -= moved;
                             out[j] += moved;
-                            transport.push((i, j, moved));
+                            if open { self.transfer_settled(rect, volumes, i, j, moved); }
                         }
                         if give <= need { d += 1; }
                         if need <= give { r += 1; }
                     }
                 }
             }
+        } else {
+            conserve_total(liq, &mut out, |_| f32::NEG_INFINITY, |_| f32::INFINITY);
         }
         // (the drain switch: the liquid, which bridges the relief, and the
         // film, the packed layer under it plus the liquid)
-        let liquid = under.map(|p| {
-            let l = out.clone();
+        let liquid = under.and_then(|p| {
+            let l = (bridge && self.engine < 9).then(|| out.clone());
             out.par_iter_mut().zip(p).for_each(|(o, &p)| {
                 if p > 0.0 {
                     *o += p;
@@ -496,13 +504,19 @@ impl Canvas {
             });
             l
         });
-        self.raise(rect, &old, add, &out);
+        if open {
+            // Preserve the revision bump without raising and restoring the dry relief.
+            self.surf_gen += 1;
+        } else {
+            self.raise(rect, add, &out);
+        }
         // engine 4: a thick film bridges the fine relief under it (the weave,
         // the ground's brush marks): its top is shaped by the brush, not by
         // what it covers, so the fine relief fades from its surface over
         // some tens of µm of paint. Only the surface: the film's thickness
         // (and so its color) is as leveled above.
         if bridge && self.engine < 9 {
+            let fine = kept;
             box_blur_into(old, rw, rh, r1, mid);
             box_blur_into(mid, rw, rh, r1, fine);
             for y in 0..rh {
@@ -518,21 +532,22 @@ impl Canvas {
                 }
             }
         }
-        SETTLE_SCRATCH.with(|s| *s.borrow_mut() = scratch);
+        if scratch.iter().all(|v| v.capacity() <= CACHED_PIXELS) {
+            SETTLE_SCRATCH.with(|s| *s.borrow_mut() = scratch);
+        }
         out
     }
 
-    /// Raise the height of `rect` to the surface under the paint (`old`)
-    /// plus the film settled there (`out`), where paint was laid (`add`);
-    /// all three are `rect`-sized.
-    fn raise(&mut self, rect: (usize, usize, usize, usize), old: &[f32], add: &[f32], out: &[f32]) {
+    /// Raise the unchanged surface by the film settled there (`out`),
+    /// where paint was laid (`add`). Both buffers are `rect`-sized.
+    fn raise(&mut self, rect: (usize, usize, usize, usize), add: &[f32], out: &[f32]) {
         let (x0, y0, x1, y1) = rect;
         let (rw, w) = (x1 - x0, self.f.w);
         for y in 0..y1 - y0 {
             for x in 0..rw {
                 let i = y * rw + x;
                 if add[i] > 0.0 {
-                    self.height[(y0 + y) * w + x0 + x] = old[i] + out[i];
+                    self.height[(y0 + y) * w + x0 + x] += out[i];
                 }
             }
         }
@@ -566,14 +581,16 @@ impl Canvas {
         debug_assert_eq!(add.len(), n);
         let add: Vec<f32> = add.iter().map(|&a| if a.is_finite() && a >= ADD_EPS_UM { a } else { 0.0 }).collect();
         let Bands { r1, r2, lam1, lam2 } = Bands::at(self.px_mm());
-        let old = self.height.clone();
+        let old = &self.height;
         // the relief's bands (convex > 0, concave < 0), µm
-        let l1 = box_blur(&box_blur(&old, w, h, r1), w, h, r1);
-        let l2 = box_blur(&box_blur(&l1, w, h, r2), w, h, r2);
+        let mut mid = box_blur(old, w, h, r1);
+        let l1 = box_blur(&mid, w, h, r1);
+        box_blur_into(&l1, w, h, r2, &mut mid);
+        let l2 = box_blur(&mid, w, h, r2);
         let (eta, ty) = rheology_at(self.engine, stiff);
         // per pixel: the drainage rate 2 Σ (A/h₀)(T/τ₀) on convex bands and
         // the gathering weight on concave ones
-        let (rate, gather): (Vec<f32>, Vec<f32>) = (0..n)
+        let (drain, wgt): (Vec<f32>, Vec<f32>) = (0..n)
             .into_par_iter()
             .map(|i| {
                 let a = add[i];
@@ -597,50 +614,43 @@ impl Canvas {
                         gather += over * t_tau;
                     }
                 }
-                (rate, gather.min(1.0))
+                let kept = (a / (1.0 + rate).sqrt()).max(a.min(PEAK_FILM_UM));
+                (a - kept, a * gather.min(1.0))
             })
             .unzip();
-        // film left where it drains, and what it gives up
-        let kept: Vec<f32> = (0..n)
-            .map(|i| {
-                let a = add[i];
-                if a <= 0.0 {
-                    return 0.0;
-                }
-                (a / (1.0 + rate[i]).sqrt()).max(a.min(PEAK_FILM_UM))
-            })
-            .collect();
-        let drain: Vec<f32> = (0..n).map(|i| add[i] - kept[i]).collect();
-        // it moves about one bristle band downhill, into the concave spots
-        let wgt: Vec<f32> = (0..n).map(|i| add[i] * gather[i]).collect();
+        // The displaced film moves about one bristle band downhill. Reuse
+        // the two relief images for the blurred drainage and the local gain.
         let rd = 2 * r1;
-        let bd = box_blur(&box_blur(&drain, w, h, rd), w, h, rd);
-        let bw = box_blur(&box_blur(&wgt, w, h, rd), w, h, rd);
-        let gain: Vec<f32> = (0..n)
-            .map(|i| {
-                if wgt[i] <= 0.0 || bw[i] <= 0.0 {
-                    return 0.0;
-                }
-                let g = wgt[i] * bd[i] / bw[i];
+        let (mut bd, mut gain) = (l1, l2);
+        box_blur_into(&drain, w, h, rd, &mut mid);
+        box_blur_into(&mid, w, h, rd, &mut bd);
+        box_blur_into(&wgt, w, h, rd, &mut mid);
+        box_blur_into(&mid, w, h, rd, &mut gain);
+        gain.par_iter_mut().enumerate().for_each(|(i, bw)| {
+            *bw = if wgt[i] <= 0.0 || *bw <= 0.0 {
+                0.0
+            } else {
+                let g = wgt[i] * bd[i] / *bw;
                 if g.is_finite() { g.min((POOL_MAX - 1.0) * add[i]) } else { 0.0 }
-            })
-            .collect();
-        // only what found a place to gather left the peaks: scale the
-        // drainage by the gain it made nearby (the rest stays in place)
-        let bg = box_blur(&box_blur(&gain, w, h, rd), w, h, rd);
-        let mut out: Vec<f32> = (0..n)
-            .map(|i| {
-                let a = add[i];
-                if a <= 0.0 {
-                    return 0.0;
-                }
-                let used = if bd[i] > 0.0 { (bg[i] / bd[i]).clamp(0.0, 1.0) } else { 0.0 };
-                let v = a - drain[i] * used + gain[i];
-                if v.is_finite() { v.max(0.0) } else { a }
-            })
-            .collect();
+            };
+        });
+        // Only what found a place to gather left the peaks. Scale the
+        // drainage by the gain it made nearby (the rest stays in place).
+        let (mut bg, mut out) = (wgt, drain);
+        box_blur_into(&gain, w, h, rd, &mut mid);
+        box_blur_into(&mid, w, h, rd, &mut bg);
+        out.par_iter_mut().enumerate().for_each(|(i, o)| {
+            let a = add[i];
+            if a <= 0.0 {
+                *o = 0.0;
+                return;
+            }
+            let used = if bd[i] > 0.0 { (bg[i] / bd[i]).clamp(0.0, 1.0) } else { 0.0 };
+            let v = a - *o * used + gain[i];
+            *o = if v.is_finite() { v.max(0.0) } else { a };
+        });
         conserve_total(&add, &mut out, |i| add[i].min(PEAK_FILM_UM), |i| POOL_MAX * add[i]);
-        self.raise((0, 0, w, h), &old, &add, &out);
+        self.raise((0, 0, w, h), &add, &out);
         out
     }
 }

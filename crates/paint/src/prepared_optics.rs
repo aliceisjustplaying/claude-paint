@@ -1,11 +1,12 @@
 use crate::{Canvas, Frame, Rgb};
 use rayon::prelude::*;
+use std::borrow::Cow;
 
 pub struct PreparedOptics {
     frame: Frame,
     color: Vec<Rgb>,
     wet: Vec<f32>,
-    lighting: PreparedLighting,
+    lighting: PreparedLighting<'static>,
     light: Option<((f32, f32), Vec<Rgb>)>,
 }
 
@@ -15,7 +16,7 @@ impl PreparedOptics {
             canvas.window(),
             canvas.px_mm() * 1000.0,
             canvas.seen(),
-            &canvas.wet_surface(),
+            canvas.wet_surface(),
             canvas.wet.vol.clone(),
         )
     }
@@ -24,7 +25,7 @@ impl PreparedOptics {
         frame: Frame,
         um_px: f32,
         color: Vec<Rgb>,
-        surface: &[f32],
+        surface: Vec<f32>,
         wet: Vec<f32>,
     ) -> Self {
         Self {
@@ -72,7 +73,7 @@ impl PreparedOptics {
     }
 }
 
-pub(crate) struct PreparedLighting {
+pub(crate) struct PreparedLighting<'a> {
     w: usize,
     h: usize,
     um_px: f32,
@@ -80,7 +81,9 @@ pub(crate) struct PreparedLighting {
     lo: f32,
     shade_hi: f32,
     shade_surface: Vec<f32>,
-    normals: Vec<[f32; 3]>,
+    // The unblurred heights give exact normals for any crop at four
+    // bytes per pixel instead of a twelve-byte normal map.
+    surface: Cow<'a, [f32]>,
 }
 
 fn round_nonnegative(value: f32) -> isize {
@@ -88,8 +91,9 @@ fn round_nonnegative(value: f32) -> isize {
     whole.saturating_add(isize::from(value - whole as f32 >= 0.5))
 }
 
-impl PreparedLighting {
-    pub(crate) fn new(surface: &[f32], w: usize, h: usize, um_px: f32) -> Self {
+impl<'a> PreparedLighting<'a> {
+    pub(crate) fn new(surface: impl Into<Cow<'a, [f32]>>, w: usize, h: usize, um_px: f32) -> Self {
+        let surface = surface.into();
         let (hi, lo) = surface
             .par_iter()
             .fold(|| (f32::MIN, f32::MAX), |(a, b), &v| (a.max(v), b.min(v)))
@@ -97,37 +101,48 @@ impl PreparedLighting {
                 || (f32::MIN, f32::MAX),
                 |(a, b), (c, d)| (a.max(c), b.min(d)),
             );
-        let shade_surface = crate::surface::box_blur(surface, w, h, 1);
+        let shade_surface = crate::surface::box_blur(&surface, w, h, 1);
         let shade_hi = shade_surface
             .par_iter()
             .copied()
             .reduce(|| f32::MIN, f32::max);
-        let k = 0.5 / um_px;
-        let mut normals = vec![[0.0; 3]; w * h];
-        normals.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-            let center = &surface[y * w..(y + 1) * w];
-            let above = &surface[y.saturating_sub(1) * w..(y.saturating_sub(1) + 1) * w];
-            let below = &surface[(y + 1).min(h - 1) * w..((y + 1).min(h - 1) + 1) * w];
-            for (x, normal) in row.iter_mut().enumerate() {
-                let dx = (center[(x + 1).min(w - 1)] - center[x.saturating_sub(1)]) * k;
-                let dy = (below[x] - above[x]) * k;
-                let g = (dx * dx + dy * dy).sqrt();
-                let soft = 1.0 / (1.0 + g / 1.2);
-                let (dx, dy) = (dx * soft, dy * soft);
-                let m = (dx * dx + dy * dy + 1.0).sqrt();
-                *normal = [-dx / m, -dy / m, 1.0 / m];
-            }
-        });
-        Self {
-            w,
-            h,
-            um_px,
-            hi,
-            lo,
-            shade_hi,
-            shade_surface,
-            normals,
-        }
+        Self { w, h, um_px, hi, lo, shade_hi, shade_surface, surface }
+    }
+
+    #[inline]
+    fn normal(&self, x: usize, y: usize, k: f32) -> [f32; 3] {
+        let (w, h) = (self.w, self.h);
+        let z = &self.surface;
+        let dx = (z[y * w + (x + 1).min(w - 1)] - z[y * w + x.saturating_sub(1)]) * k;
+        let dy = (z[(y + 1).min(h - 1) * w + x] - z[y.saturating_sub(1) * w + x]) * k;
+        let g = (dx * dx + dy * dy).sqrt();
+        let soft = 1.0 / (1.0 + g / 1.2);
+        let (dx, dy) = (dx * soft, dy * soft);
+        let m = (dx * dx + dy * dy + 1.0).sqrt();
+        [-dx / m, -dy / m, 1.0 / m]
+    }
+
+    /// A one-shot render owns its colors. Rays read only the surface, so
+    /// each lit pixel can replace its unlit value immediately.
+    pub(crate) fn lit_owned(
+        &self,
+        mut color: Vec<Rgb>,
+        wet: &[f32],
+        azimuth: f32,
+        elevation: f32,
+        strength: f32,
+    ) -> Vec<Rgb> {
+        let shade = self.shader(wet, azimuth, elevation, strength);
+        color
+            .par_chunks_mut(self.w)
+            .with_min_len((1024 / self.w).max(1))
+            .enumerate()
+            .for_each(|(y, row)| {
+                for (x, p) in row.iter_mut().enumerate() {
+                    *p = shade(x, y, *p);
+                }
+            });
+        color
     }
 
     pub(crate) fn lit(
@@ -151,6 +166,27 @@ impl PreparedLighting {
         strength: f32,
     ) -> Vec<Rgb> {
         assert!(x0 <= x1 && x1 <= self.w && y0 <= y1 && y1 <= self.h);
+        let width = x1 - x0;
+        let shade = self.shader(wet, azimuth, elevation, strength);
+        let shade_pixel = |k: usize| {
+            let (x, y) = (x0 + k % width, y0 + k / width);
+            shade(x, y, color[y * self.w + x])
+        };
+        let pixels = 0..width * (y1 - y0);
+        if pixels.len() < 4096 {
+            pixels.map(shade_pixel).collect()
+        } else {
+            pixels.into_par_iter().with_min_len(1024).map(shade_pixel).collect()
+        }
+    }
+
+    fn shader<'b>(
+        &'b self,
+        wet: &'b [f32],
+        azimuth: f32,
+        elevation: f32,
+        strength: f32,
+    ) -> impl Fn(usize, usize, Rgb) -> Rgb + Sync + 'b {
         let ambient = crate::lerp(0.3, 0.55, crate::smoothstep(10.0, 55.0, elevation));
         let (w, h) = (self.w, self.h);
         // elevation as the easel takes it, 0 to 90 degrees: overhead (90) has
@@ -186,7 +222,7 @@ impl PreparedLighting {
                 (rise * s, sx * s, sy * s)
             })
             .collect();
-        let sat = |x: isize, y: isize| {
+        let sat = move |x: isize, y: isize| {
             self.shade_surface
                 [y.clamp(0, h as isize - 1) as usize * w + x.clamp(0, w as isize - 1) as usize]
         };
@@ -195,11 +231,10 @@ impl PreparedLighting {
             let hm = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             [v[0] / hm, v[1] / hm, v[2] / hm]
         };
-        let width = x1 - x0;
-        let shade_pixel = |k: usize| {
-            let (x, y) = (x0 + k % width, y0 + k / width);
+        let k = 0.5 / self.um_px;
+        move |x, y, p: Rgb| {
             let i = y * w + x;
-            let n = self.normals[i];
+            let n = self.normal(x, y, k);
             let ndl = (n[0] * lx + n[1] * ly + n[2] * lz).max(0.0);
             let h0 = self.shade_surface[i];
             let mut lit = 1.0f32;
@@ -234,18 +269,11 @@ impl PreparedLighting {
             let wet = (wet[i] * 4.0).min(1.0);
             let ndh = (n[0] * hv[0] + n[1] * hv[1] + n[2] * hv[2]).max(0.0);
             let spec = (0.02 + 0.10 * wet) * ndh.powi(40) * lit;
-            let p = color[i];
             [
                 (p[0] * shade + spec).max(0.0),
                 (p[1] * shade + spec).max(0.0),
                 (p[2] * shade + spec).max(0.0),
             ]
-        };
-        let pixels = 0..width * (y1 - y0);
-        if pixels.len() < 4096 {
-            pixels.map(shade_pixel).collect()
-        } else {
-            pixels.into_par_iter().with_min_len(1024).map(shade_pixel).collect()
         }
     }
 }
@@ -296,8 +324,11 @@ mod tests {
                     .collect();
                 for um_px in [0.001, 1.0, 25000.0] {
                     let prepared = PreparedLighting::new(&surface, w, h, um_px);
+                    let normals: Vec<_> = (0..w * h)
+                        .map(|i| prepared.normal(i % w, i / w, 0.5 / um_px))
+                        .collect();
                     assert_eq!(
-                        bits(&prepared.normals),
+                        bits(&normals),
                         bits(&original_normals(&surface, w, h, um_px)),
                         "{w}x{h}, pattern {pattern}, {um_px}"
                     );
@@ -396,11 +427,11 @@ mod tests {
                 let surface = canvas.wet_surface();
                 let um_px = canvas.px_mm() * 1000.0;
                 let prepared = PreparedLighting::new(&surface, f.w, f.h, um_px);
-                let original = PreparedLighting {
-                    normals: original_normals(&surface, f.w, f.h, um_px),
-                    ..PreparedLighting::new(&surface, f.w, f.h, um_px)
-                };
-                assert_eq!(bits(&prepared.normals), bits(&original.normals));
+                let normals = original_normals(&surface, f.w, f.h, um_px);
+                for (i, n) in normals.iter().enumerate() {
+                    let actual = prepared.normal(i % f.w, i / f.w, 0.5 / um_px);
+                    assert_eq!(actual.map(f32::to_bits), n.map(f32::to_bits));
+                }
                 let color = canvas.seen();
                 for (az, el, strength) in [
                     (115.0, 55.0, 1.0),
@@ -412,13 +443,18 @@ mod tests {
                     (-30.0, 90.0, 1.5),
                 ] {
                     let actual = prepared.lit(&color, &canvas.wet.vol, az, el, strength);
+                    let owned = color.clone();
+                    let original_buffer = owned.as_ptr();
+                    let in_place = prepared.lit_owned(owned, &canvas.wet.vol, az, el, strength);
+                    assert_eq!(in_place.as_ptr(), original_buffer);
+                    assert_eq!(bits(&in_place), bits(&actual));
                     // A window keeps the full frame as the shadow caster.
                     let rect = (f.w / 3, f.h / 4, f.w, f.h * 3 / 4);
                     let region = prepared.lit_region(&color, &canvas.wet.vol, rect, az, el, strength);
                     for (y, row) in (rect.1..rect.3).zip(region.chunks_exact(rect.2 - rect.0)) {
                         assert_eq!(bits(row), bits(&actual[y * f.w + rect.0..y * f.w + rect.2]));
                     }
-                    let expected = original.original_lit(&color, &canvas.wet.vol, az, el, strength);
+                    let expected = prepared.original_lit(&normals, &color, &canvas.wet.vol, az, el, strength);
                     assert_fields_close(
                         actual.iter().flatten().copied(),
                         expected.iter().flatten().copied(),
@@ -437,9 +473,10 @@ mod tests {
         }
     }
 
-    impl PreparedLighting {
+    impl PreparedLighting<'_> {
         fn original_lit(
             &self,
+            normals: &[[f32; 3]],
             color: &[Rgb],
             wet: &[f32],
             azimuth: f32,
@@ -488,7 +525,7 @@ mod tests {
                 .into_par_iter()
                 .map(|i| {
                     let (x, y) = ((i % w) as isize, (i / w) as isize);
-                    let n = self.normals[i];
+                    let n = normals[i];
                     let ndl = (n[0] * lx + n[1] * ly + n[2] * lz).max(0.0);
                     let h0 = self.shade_surface[i];
                     let mut lit = 1.0f32;

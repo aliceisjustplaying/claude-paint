@@ -533,8 +533,8 @@ def copy_reference(profile, src, dest):
     else:
         (dest / "README.md").write_text(listed_readme(profile, pictures))
     total = sum((f.stat().st_size + 2) // 3 * 4 for f in dest.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES)
-    said.append(f"{len(pictures)} picture(s) in reference/ ({total / 1e6:.1f} MB of base64; a request keeps at most 12 MB "
-                f"of images, context-images.ts), README.md {'from ' + str(src) if readme else 'listing them'}")
+    said.append(f"{len(pictures)} picture(s) in reference/ ({total / 1e6:.1f} MB of base64), "
+                f"README.md {'from ' + str(src) if readme else 'listing them'}")
     left = sorted(f.name for f in src.iterdir() if not f.name.startswith(".") and f not in pictures and f != readme)
     if left:
         said.append(f"left out of reference/ (not jpg, jpeg, png or webp): {', '.join(left)}")

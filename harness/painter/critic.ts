@@ -4,13 +4,12 @@
  *
  * Its tools are the painter's `look` (easel-tools.ts) and a `read` limited to the painter's journal,
  * the painter's note to it and the easel's looks (visit.ts's criticReadable). It has no paint tools and
- * reads nothing else in the studio. Its system prompt is only critic_system_prompt.md and old images
- * leave each request, as painter.ts does for the painter.
+ * reads nothing else in the studio. Its system prompt is only critic_system_prompt.md and it shares the painter’s image budget.
  */
 import { existsSync } from "node:fs";
 import { createReadToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerLook } from "./easel-tools.ts";
-import { limitsFromEnv, pruneImages } from "./context-images.ts";
+import { imageHistory } from "./image-history.ts";
 import { onlyOurSystemPrompt } from "./painter.ts";
 import vision from "./vision.ts";
 import { JOURNAL } from "./journal.ts";
@@ -19,9 +18,10 @@ import { criticReadable, TO_CRITIC } from "./visit.ts";
 export default function critic(pi: ExtensionAPI) {
 	onlyOurSystemPrompt(pi);
 	const studio = process.cwd();
-	const limits = limitsFromEnv();
-	pi.on("context", (event) => {
-		const { messages, dropped } = pruneImages(event.messages, limits);
+	const history = imageHistory(pi, "critic");
+	const limits = history.batch;
+	pi.on("context", (event, ctx) => {
+		const { messages, dropped } = history.prepare(event.messages, ctx.model);
 		return dropped > 0 ? { messages } : undefined;
 	});
 	const readable = (path: string): string => {

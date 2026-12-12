@@ -38,11 +38,13 @@ switch (process.argv[2]) {
 
 type Requests = { role: string; text: string; images: number }[][];
 
-function run(env: Record<string, string>, prompt: string, at = studio(), more: string[] = []): { requests: Requests; reply: string; at: ReturnType<typeof studio> } {
+function run(env: Record<string, string>, prompt: string, at = studio(), more: string[] = [], role = "painter"): { requests: Requests; reply: string; at: ReturnType<typeof studio> } {
 	const { dir, studio: s } = at;
 	const out = join(dir, "requests.jsonl");
 	writeFileSync(out, "");
-	const reply = execFileSync("pi", ["--print", ...more, "--no-extensions", "-e", join(HERE, "painter.ts"), "-e", join(HERE, "compaction.ts"),
+	const extensions = role === "critic" ? ["-e", join(HERE, "critic.ts")] :
+		["-e", join(HERE, "painter.ts"), "-e", join(HERE, "compaction.ts")];
+	const reply = execFileSync("pi", ["--print", ...more, "--no-extensions", ...extensions,
 		"-e", join(HERE, "test/fixtures/faux-record.ts"), "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-approve",
 		"--session-dir", join(dir, "sessions"), "--provider", "faux", "--model", "m", prompt],
 		{ cwd: s, env: { ...process.env, FAUX_OUT: out, ...env }, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
@@ -89,6 +91,7 @@ function compacted(extra: Record<string, string> = {}): { after: Requests[number
 
 test("after a compaction the painter sees the canvas as it was when the summary was written", () => {
 	const { after, i } = compacted();
+	assert.match(after[i].text, /Opening of this sitting\n\n> paint/);
 	assert.doesNotMatch(after[i].text, /What follows is what carries over/);
 	assert.match(after[i].text, /The whole canvas as it was when this was written: out\/easel\/painting\/[0-9a-f-]{36}\.png/);
 	assert.match(after[i + 1].text, /^The canvas as it was when this was written \(out\/easel\/painting\/[0-9a-f-]{36}\.png\):/);
@@ -108,4 +111,36 @@ test("a resumed solo painter sees the latest open work before the brief by defau
 	assert.match(user.text, /^Resume\.\n\n## Passages you left open[\s\S]*> - the roots\n\n## BRIEF/);
 	assert.doesNotMatch(user.text, /critic/);
 	assert.equal(user.images, 1);
+});
+
+test("image pressure makes an explicit handoff and keeps the last tool result and task", () => {
+	const at = studio();
+	writeFileSync(join(at.studio, "notes/critic.md"), "Keep the twilight.\n");
+	const { requests } = run({ PAINTER_HISTORY_MB: "0.001", FAUX_SCRIPT: "views" }, "Paint the snowy path.", at);
+	assert.equal(requests.length, 16);
+	const index = requests.findIndex(r => r.some(m => m.text.includes(HEADER)));
+	assert.ok(index > 1 && index < requests.length);
+	const history = requests[index];
+	const summary = history.find(m => m.text.includes(HEADER))!.text;
+	assert.match(summary, /Paint the snowy path/);
+	assert.match(summary, /Keep the twilight/);
+	assert.match(summary, /day 1, 09:00: began/);
+	assert.equal(history.at(-1)?.images, 1);
+	assert.equal(history.at(-1)?.role, "toolResult");
+	for (const r of requests) for (const m of r) assert.doesNotMatch(m.text, /removed from this request/);
+	assert.deepEqual(requests[index+1].slice(0, history.length), history);
+});
+
+test("the critic resumes the same review without a painter summary or the other verdict", () => {
+	const at = studio();
+	writeFileSync(join(at.studio, "notes/critic.md"), "The other verdict.");
+	const { requests } = run({ PAINTER_HISTORY_MB: "0.001", FAUX_SCRIPT: "views" }, "Review the snow.", at, [], "critic");
+	const review = requests.find(r => r.some(m => m.text.includes("same review")))!;
+	assert.ok(review);
+	const summary = review.find(m => m.text.includes("same review"))!.text;
+	assert.match(summary, /Review the snow/);
+	assert.match(summary, /Recent look receipts/);
+	assert.doesNotMatch(summary, /Paint a picture|day 1|globals|The other verdict/);
+	assert.equal(review.at(-1)?.role, "toolResult");
+	assert.equal(review.at(-1)?.images, 1);
 });

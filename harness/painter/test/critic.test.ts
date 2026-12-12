@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { criticArgs, criticFromEnv, criticReadable, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
+import { askCritic, criticArgs, criticFromEnv, criticReadable, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
 
 const HERE = join(import.meta.dirname, "..");
 
@@ -87,6 +87,45 @@ test("a visit writes the critic's notes to the studio and keeps a copy; a failed
 	await assert.rejects(visit(s, { args: [], dir }, "sitting", undefined, bad), /the critic couldn't visit: no model/);
 	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), notes);
 	assert.equal(sittingCritique(studio()), "");
+});
+
+test("only the viewer and external log get council attribution, even on partial and failed visits", async () => {
+	const s = studio();
+	const dir = scratch("council-");
+	const pi = join(dir, "pi");
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "unchanged");
+	writeFileSync(pi, `#!/bin/sh
+while [ "$1" != "--session-dir" ]; do shift; done
+mkdir -p "$2"
+case "$*" in
+  *unavailable*) echo 'provider: private-model failed' >&2; exit 3 ;;
+  *ridge*) echo 'Keep the ridge.' ;;
+  *) echo 'Lift the sky.' ;;
+esac
+`, { mode: 0o755 });
+	const council = [{ label: "Astra xhigh", args: ["ridge"] }, { label: "Opus xhigh", args: ["sky"] }];
+	const config = () => criticFromEnv({ PAINTER_CRITIC: JSON.stringify({ dir, args: [], council }) })!;
+	const first = await askCritic(s, config(), undefined, pi);
+	const reply = first.content[0].text;
+	const labels = first.details.criticLabels!;
+	assert.deepEqual([...labels].sort(), ["Astra xhigh", "Opus xhigh"]);
+	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), reply);
+	assert.match(reply, /## Critic A[\s\S]*## Critic B/);
+	assert.equal(reply.indexOf("Keep the ridge.") < reply.indexOf("Lift the sky."), labels[0] === "Astra xhigh");
+	assert.equal(readdirSync(join(dir, "sessions", readdirSync(join(dir, "sessions"))[0])).length, 2);
+	const privateNames = /Astra|Opus|xhigh|private-model/;
+	assert.doesNotMatch(reply + sittingCritique(s) + passagesToTakeUp(s, true), privateNames);
+	assert.match(readFileSync(join(dir, "visits.log"), "utf8"), new RegExp(labels.join(": ok\\n")));
+	council[0].args = ["unavailable"];
+	const partial = await visit(s, config(), "sitting", undefined, pi);
+	assert.match(partial, /Visit unavailable/);
+	assert.match(partial, /Lift the sky/);
+	assert.doesNotMatch(partial, privateNames);
+	council[1].args = ["unavailable"];
+	await assert.rejects(askCritic(s, config(), undefined, pi), { message: "The critic could not leave a report." });
+	assert.match(readFileSync(join(dir, "visits.log"), "utf8"), /private-model/);
+	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), partial);
+	assert.doesNotMatch(sittingCritique(s), privateNames);
 });
 
 test("a visit's reply comes from its session when pi printed nothing", async () => {

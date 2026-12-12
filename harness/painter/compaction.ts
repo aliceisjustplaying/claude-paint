@@ -27,13 +27,13 @@
  * were these.
  */
 import { type ExtensionAPI, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { buildSummary, CARRIES_OVER, fallbackSummary, HEADER } from "./summary.ts";
+import { CARRIES_OVER, HEADER } from "./summary.ts";
+import { handoff } from "./image-history.ts";
 
 export const DETAILS_TYPE = "claude-paint-painter-compaction";
 
 /**
- * Compact when the context passes the window minus reserveTokens (about 900K of both lanes'
- * 1M windows), keeping the last keepRecentTokens verbatim (pi's default). Round 16's point
+ * Compact when the context passes the window minus reserveTokens, keeping the last keepRecentTokens verbatim (pi's default). Round 16's point
  * for Opus; see README "Compaction".
  */
 export const COMPACTION = { enabled: true, reserveTokens: reserveFromEnv(), keepRecentTokens: 20_000 } as const;
@@ -88,16 +88,8 @@ export default function painterCompaction(pi: ExtensionAPI) {
 		console.error("painter compaction: pi's SettingsManager has no compaction getters to override; pi's own settings apply");
 	}
 	pi.on("session_before_compact", async (event, ctx) => {
-		const { preparation, branchEntries, reason, signal } = event;
-		let summary: string;
-		let facts: Record<string, unknown> = {};
-		try {
-			({ summary, facts } = await buildSummary(ctx.cwd, branchEntries, signal, SUMMARY_HEADER));
-		} catch (error) {
-			// Never fall through to pi's default (LLM, "Next Steps") summarizer.
-			summary = fallbackSummary(ctx.cwd);
-			facts = { error: error instanceof Error ? error.message : String(error) };
-		}
+		const { preparation, reason, signal } = event;
+		const { summary, facts } = await handoff(ctx, "painter", signal, SUMMARY_HEADER);
 		return {
 			compaction: {
 				summary,

@@ -7,8 +7,8 @@ from the machine's global pi setup (packages, `~/.pi/agent/extensions`,
 
 | file | what it is |
 |---|---|
-| `painter.ts` | extension: drops pi's `APPEND_SYSTEM.md` addendum, context files, skills and guidelines from the system prompt, strips the leading `<!-- -->` comment of `system_prompt.md`, makes `bash`/`read` run one at a time, and keeps old images out of each request (`context-images.ts`) |
-| `context-images.ts` | the image pruning `painter.ts` runs before each request (see "Images in the request"); `test/context-images.test.ts` tests it (`node --test harness/painter/test/context-images.test.ts`) |
+| `painter.ts` | extension: drops pi's `APPEND_SYSTEM.md` addendum, context files, skills and guidelines from the system prompt, strips the leading `<!-- -->` comment of `system_prompt.md`, makes `bash`/`read` run one at a time, and manages image history with `image-history.ts` |
+| `context-images.ts` | survey limits and legacy provider pruning (see "Images in the request"); `test/context-images.test.ts` tests it (`node --test harness/painter/test/context-images.test.ts`) |
 | `pace.ts` | input tokens per minute: with `PAINTER_INPUT_TPM`, `painter.ts` holds each request until the last minute's input tokens plus its own fit that budget; and it makes a per-minute quota 429 (Google's `...PerMinute` quota ids) retryable for pi's retry, which skips errors that mention "quota exceeded" or "billing". `PAINTER_MAX_IMAGES` / `PAINTER_MAX_IMAGE_MB` set `context-images.ts`'s limits for a lane (round 18g's Gemini lane: 8 images, 1.5M tokens a minute under Google's 2M). `test/pace.test.ts` tests it |
 | `compaction.ts` | extension: `session_before_compact` with a deterministic summary, no model call; also sets the compaction thresholds (see "Settings") |
 | `summary.ts` | the summary `compaction.ts` returns; `test/summary.test.ts` tests it |
@@ -30,6 +30,16 @@ before the brief when a sitting resumes or the conversation is condensed, even
 if the journal is long enough to be clipped. For sitting recovery,
 `PAINTER_OPEN_PASSAGES=1` groups it with the critique and `0` omits the extra
 list. The critic gets the journal through `read` after a first look at the canvas.
+
+## Independent critiques
+
+For two readings, add a `council` array to `PAINTER_CRITIC` with two entries,
+each containing a distinct `label` and its pi `args`. Each critic sees the same
+canvas and reads the journal independently. The painter receives both replies
+as Critic A and Critic B, shuffled for each visit. The studio viewer takes
+the names from `ask_critic` tool metadata. The two lines after each successful
+visit in the runner's `visits.log` identify A and B in that order, including
+visits at the end of a sitting. Keep the log outside the studio.
 
 ## Direct messages
 
@@ -157,36 +167,32 @@ round 16 did.
 
 ## Images in the request
 
-Every look the painter reads is a PNG tool result of 50 to 750 KB of base64, and
-pi sends all of them again with each request. A round 17 painter got
-`413 request_too_large` after 74 looks (33.7 MB of base64) with its token count
-far below the compaction point; pi recovered only by overflow compaction.
+A round 17 painter hit HTTP 413 after 74 looks at 33.7 MB of base64.
+The original workaround removed earlier images in batches of five. Changing
+a tool result that the provider has already seen can invalidate reasoning
+that followed it. A signed block on disk is no guarantee of reuse.
 
-`painter.ts` has a `context` handler, which pi runs before each provider request
-on a copy of the messages (`structuredClone` in pi's `emitContext`), so the
-session file keeps every image for the studio viewer. It replaces the image of
-older tool results with a line saying the painter saw it earlier and it was
-removed from this request to save space. The line names the file when known,
-says `read` can reopen it within the studio and `look` shows the current canvas.
-It keeps the newest images: at most 20 and at most 12 MB of base64.
-Old images go 5 at a time, so the request prefix
-(and the prompt cache) changes once every 5 looks, not with every look. The
-newest image stays unless it alone is over the size limit; then it goes too,
-and its line says it was left out and why (its size and the limit).
+On Anthropic, OpenAI and OpenAI Codex, `image-history.ts` keeps earlier
+images in place for painters and critics. The default budget is 480 images
+and 96 MB of base64. This is a local guardrail, independent of the token
+window. Set `PAINTER_HISTORY_MB` for a smaller transport or to opt another
+provider in. Existing explicit `PAINTER_MAX_IMAGES` and `PAINTER_MAX_IMAGE_MB`
+apply to surveys and override history defaults. Other lanes keep their
+existing rolling limits, including Gemini's input-rate controls.
 
-A survey returns as many full-detail tiles as fit the lane's count and byte
-limits. If more remain, its reply says the survey is partial and lists the
-remaining files to read in separate turns before assessing the whole canvas.
-The newest tool result's images stay together when they fit both limits,
-so dropping old images in steps cannot cut into that batch. A tile that alone
-exceeds the byte limit produces an explicit incomplete-survey error.
+A survey still delivers up to 20 images and 12 MB by default. Partial
+surveys list the remaining files to read. If the complete history goes
+over budget, Pi records a `paint-image-budget` compaction at the completed
+tool turn. It keeps up to six recent whole exchanges within a quarter
+of the budget, always keeping the latest exchange. A single enormous
+exchange or an oversized resume may still exceed the cap. In that case
+only images that fail to fit in chronological order are explicitly marked
+unseen. Appending a new image cannot displace a previously shown one.
 
-Checked 2026-09-27 on a fake session holding the 74 looks of that session,
-resumed with Haiku 4.5 and a probe extension logging `before_provider_request`:
-without the handler the request was 33,797,791 characters with 74 images (413,
-then overflow compaction); with it, one request of 9,158,275 characters with 19
-images and 55 placeholders (look-0001 to look-0055), and the model named
-exactly those ranges. The stored session entries were byte-identical afterward.
+The session log keeps the originals. Inspect `painter-request-images` or
+`critic-request-images` for counts. A real compaction or a fresh sitting
+changes the prefix and can lose earlier reasoning. A fresh sitting starts a
+new session with recovery material. Resuming the same session reuses its log.
 
 ## Compaction
 
@@ -210,7 +216,12 @@ entries:
    a successful `paint` call printed (`wait()` returns it; other tools'
    results and failed chunks don't count), the last valid journal stamp
 
-It has no next steps, remaining tasks or progress checklist. It keeps
+6. a saved canvas view, the opening task, the latest available critique and
+   recent delivered studio messages. The painter attaches the view to requests.
+   Critics get only their review prompt and recent look receipts alongside
+   retained messages, with no access to the painter's private handoff.
+
+For token-based compaction the painter keeps
 `firstKeptEntryId` and `tokensBefore` from pi's preparation, so the recent
 `keepRecentTokens` of conversation stay verbatim after the summary. It never
 returns nothing, even when a file can't be read, so pi's built-in LLM
@@ -226,13 +237,11 @@ settings, chunk count, clock and number of globals.
 export const COMPACTION = { enabled: true, reserveTokens: 100_000, keepRecentTokens: 20_000 } as const;
 ```
 
-Compaction triggers when context exceeds window minus `reserveTokens`: about
-900K tokens for both lanes (both have a 1M window). Round 16 had the same
-point for Opus (Alice's global override) and about 1,021K for Gemini (global
-`reserveTokens` 27200). `keepRecentTokens` 20000 is pi's default, which round
-16 also used. `PAINTER_COMPACT_RESERVE` (tokens) sets `reserveTokens` for one
-run: for a smaller window, or a test that makes compaction happen early (no
-round 19 sitting came near 900K; the largest was Gemini's 328K).
+Pi triggers token compaction when context exceeds the configured window
+minus `reserveTokens`. A 272K window gives a 172K threshold and a 1M window
+gives 900K. Set `PAINTER_COMPACT_RESERVE` in tokens for a different reserve.
+Pi also handles HTTP 413 through its overflow compaction path.
+
 `PAINTER_COMPACTION_NOTES=1` adds a paragraph after the summary's header line
 (`CARRIES_OVER` in `summary.ts`) saying what carries over and that the
 journal does, for a painter whose session is condensed often.

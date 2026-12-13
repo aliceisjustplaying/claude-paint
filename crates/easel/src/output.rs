@@ -30,7 +30,7 @@ pub fn rgb8_region(pixels: &[Rgb], width: usize, rect: [usize; 4]) -> Vec<u8> {
 fn convert(pixels: &[Rgb], width: usize, [x0, y0, x1, y1]: [usize; 4], channel: impl Fn(f32) -> u8 + Sync) -> Vec<u8> {
     let row_bytes = (x1 - x0) * 3;
     let mut bytes = vec![0; row_bytes * (y1 - y0)];
-    bytes.par_chunks_mut(row_bytes).enumerate().for_each(|(y, row)| {
+    bytes.par_chunks_mut(row_bytes).with_min_len((4096 / (x1 - x0)).max(1)).enumerate().for_each(|(y, row)| {
         let source = &pixels[(y + y0) * width + x0..(y + y0) * width + x1];
         for (dest, pixel) in row.chunks_exact_mut(3).zip(source) {
             for q in 0..3 {
@@ -44,7 +44,7 @@ fn convert(pixels: &[Rgb], width: usize, [x0, y0, x1, y1]: [usize; 4], channel: 
 pub fn average_linear(pixels: &[Rgb], width: usize, [x0, y0, x1, y1]: [usize; 4], ow: usize, oh: usize) -> Vec<Rgb> {
     let (cw, ch) = (x1 - x0, y1 - y0);
     let mut image = vec![[0.0; 3]; ow * oh];
-    image.par_chunks_mut(ow).enumerate().for_each(|(oy, row)| {
+    image.par_chunks_mut(ow).with_min_len((4096 / cw.max(1)).max(1)).enumerate().for_each(|(oy, row)| {
         let (sy0, sy1) = (y0 + oy * ch / oh, (y0 + (oy + 1) * ch / oh).max(y0 + oy * ch / oh + 1));
         for (ox, pixel) in row.iter_mut().enumerate() {
             let (sx0, sx1) = (x0 + ox * cw / ow, (x0 + (ox + 1) * cw / ow).max(x0 + ox * cw / ow + 1));

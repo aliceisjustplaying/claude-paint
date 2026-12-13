@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from painting_chunks import count_painting_effects
@@ -141,7 +142,7 @@ def return_message(sittings):
         message += "\n\nYour previous sitting's reply:\n" + final
     return message
 # Completion is a reviewed no-paint sitting, with no sitting-count cap.
-MAX_CRASHES = 6                                   # crashed sittings (in all) before a painter is stopped
+MAX_CRASHES = 6  # failed sittings without new marks; twice this many failures in total
 # only after a usage limit that held for a day (painter.ts waits out shorter ones with nothing added)
 CONTINUE_MESSAGE = "Carry on where you left off."
 CRASH_WAITS = [90, 180, 300, 600, 900, 1200]      # s before the sitting after the 1st, 2nd, ... crash
@@ -532,8 +533,8 @@ def copy_reference(profile, src, dest):
     else:
         (dest / "README.md").write_text(listed_readme(profile, pictures))
     total = sum((f.stat().st_size + 2) // 3 * 4 for f in dest.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES)
-    said.append(f"{len(pictures)} picture(s) in reference/ ({total / 1e6:.1f} MB of base64; a request keeps at most 12 MB "
-                f"of images, context-images.ts), README.md {'from ' + str(src) if readme else 'listing them'}")
+    said.append(f"{len(pictures)} picture(s) in reference/ ({total / 1e6:.1f} MB of base64), "
+                f"README.md {'from ' + str(src) if readme else 'listing them'}")
     left = sorted(f.name for f in src.iterdir() if not f.name.startswith(".") and f not in pictures and f != readme)
     if left:
         said.append(f"left out of reference/ (not jpg, jpeg, png or webp): {', '.join(left)}")
@@ -593,6 +594,28 @@ def added_painting(s):
     return s.get(after) is not None and s.get(before) is not None and s[after] > s[before]
 
 
+def crash_counts(sittings):
+    """Only confirmed new marks reset the stall count. Keep every failure in the total."""
+    stalled = total = 0
+    for s in sittings:
+        before, after = s.get("effects_before"), s.get("effects_after")
+        failed = s.get("status") == "crashed"
+        total += int(failed)
+        if type(before) is int and type(after) is int and 0 <= before < after:
+            stalled = 0
+        elif failed:
+            stalled += 1
+    return stalled, total
+
+
+def final_review(sittings):
+    """A later interruption or mark leaves any earlier review out of date."""
+    last = sittings[-1] if sittings else {}
+    if last.get("status") == "completed" and last.get("reviewed") and not added_painting(last):
+        return last
+    return None
+
+
 def next_step(sittings, max_crashes=MAX_CRASHES):
     """What the painter does next: ("new", k) a fresh sitting numbered k, ("continue", k) the
     session of sitting k, cut off by a usage limit, carries on, or (None, why) the painter is done.
@@ -605,16 +628,16 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     Sittings cut off by a usage limit ('limited') or the runner stopping ('interrupted') count for
     nothing; if the painter had worked in one (a reply that wasn't an error: 'worked'), its session
     carries on (a limited one once the limit lifts); otherwise a fresh sitting follows. After
-    max_crashes crashes the painter stops (not finished).
+    max_crashes failures without new marks or twice that many overall the painter stops unfinished.
     Older records keep their original painting or chunk counts.
     """
     if not sittings:
         return ("new", 1)
-    done = [s for s in sittings if s.get("status") == "completed"]
-    if done and not added_painting(done[-1]) and done[-1].get("reviewed"):
-        return (None, f"the painter is done: sitting {done[-1]['sitting']} reviewed whole and detail views and added no painting")
-    if sum(1 for s in sittings if s.get("status") == "crashed") >= max_crashes:
-        return (None, f"NOT FINISHED: {max_crashes} crashes (MAX_CRASHES)")
+    if review := final_review(sittings):
+        return (None, f"the painter is done: sitting {review['sitting']} reviewed whole and detail views and added no painting")
+    stalled, total = crash_counts(sittings)
+    if stalled >= max_crashes or total >= 2 * max_crashes:
+        return (None, f"NOT FINISHED: {stalled} crashes without new marks, {total} in total (MAX_CRASHES)")
     last = sittings[-1]
     if last.get("status") in ("limited", "interrupted") and last.get("worked") and last.get("sessions"):
         return ("continue", last["sitting"])
@@ -682,38 +705,8 @@ def session_reviewed(files, painted=True):
     return whole and detail
 
 
-def session_reply(files):
-    """The painter's reply: the last assistant message in the last of these session files that is
-    text with no pending tool call (a completed turn). pi --print emits the same text on stdout, but
-    not always (the Anthropic/pi-black path left stdout empty once, while the session kept the text);
-    the session file is the authoritative record, so prefer it and fall back to stdout."""
-    for f in reversed(files):
-        try:
-            with open(f, "rb") as fh:
-                fh.seek(0, 2)
-                fh.seek(max(0, fh.tell() - 4_000_000))
-                lines = fh.read().decode(errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in reversed(lines):
-            try:
-                m = json.loads(line).get("message") or {}
-            except ValueError:
-                continue
-            if m.get("role") != "assistant" or m.get("stopReason") in ("error", "aborted"):
-                continue
-            content = m.get("content")
-            if not isinstance(content, list) or any(p.get("type") == "toolCall" for p in content):
-                continue
-            text = "\n".join(p.get("text", "") for p in content if p.get("type") == "text").strip()
-            if text:
-                return text
-    return None
-
-
-def session_error(files):
-    """The provider error the last of these pi session files ended on (its last assistant message
-    has stopReason 'error'), or None."""
+def recent_assistant_messages(files):
+    """Newest first. A bounded tail avoids reading a sitting's entire image history."""
     for f in reversed(files):
         try:
             with open(f, "rb") as fh:
@@ -728,7 +721,31 @@ def session_error(files):
             except ValueError:
                 continue
             if m.get("role") == "assistant":
-                return (m.get("errorMessage") or "unknown provider error") if m.get("stopReason") == "error" else None
+                yield m
+
+
+def session_reply(files):
+    """The painter's reply: the last assistant message in the last of these session files that is
+    text with no pending tool call (a completed turn). pi --print emits the same text on stdout, but
+    not always (the Anthropic/pi-black path left stdout empty once, while the session kept the text);
+    the session file is the authoritative record, so prefer it and fall back to stdout."""
+    for m in recent_assistant_messages(files):
+        if m.get("stopReason") in ("error", "aborted"):
+            continue
+        content = m.get("content")
+        if not isinstance(content, list) or any(p.get("type") == "toolCall" for p in content):
+            continue
+        text = "\n".join(p.get("text", "") for p in content if p.get("type") == "text").strip()
+        if text:
+            return text
+    return None
+
+
+def session_error(files):
+    """Only a provider error at the end of the latest turn counts."""
+    last = next(recent_assistant_messages(files), {})
+    if last.get("stopReason") == "error":
+        return last.get("errorMessage") or "unknown provider error"
     return None
 
 
@@ -881,31 +898,33 @@ def load_sittings(rd, n):
     return json.loads(f.read_text()) if f.exists() else []
 
 
-def save_sittings(rd, n, sittings):
-    f = rd / f"p{n}_sittings.json"
-    tmp = f.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(sittings, indent=1))
-    tmp.replace(f)
-
-
-def write_outcome(rd, n, outcome):
-    pending = None
+@contextmanager
+def staged_record(path):
+    """Sync a complete record, then publish it in one rename and sync the directory."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp", delete=False) as f:
+        pending = Path(f.name)
     try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=rd, prefix=f".p{n}_outcome.", suffix=".tmp", delete=False) as f:
-            pending = Path(f.name)
-            json.dump(outcome, f, indent=2)
-            f.write("\n")
-            f.flush()
+        yield pending
+        with pending.open("rb") as f:
             os.fsync(f.fileno())
-        os.replace(pending, rd / f"p{n}_outcome.json")
-        directory = os.open(rd, os.O_RDONLY)
+        os.replace(pending, path)
+        directory = os.open(path.parent, os.O_RDONLY)
         try:
             os.fsync(directory)
         finally:
             os.close(directory)
     finally:
-        if pending is not None:
-            pending.unlink(missing_ok=True)
+        pending.unlink(missing_ok=True)
+
+
+def save_sittings(rd, n, sittings):
+    with staged_record(rd / f"p{n}_sittings.json") as pending:
+        pending.write_text(json.dumps(sittings, indent=1))
+
+
+def write_outcome(rd, n, outcome):
+    with staged_record(rd / f"p{n}_outcome.json") as pending:
+        pending.write_text(json.dumps(outcome, indent=2) + "\n")
 
 
 def close_easel(d):
@@ -948,22 +967,8 @@ def paint(name, n, d, rd):
         reply = Path(sittings[-1]["final_file"]).read_bytes()
         final_path = rd / f"p{n}_final.txt"
         if not final_path.exists() or final_path.read_bytes() != reply:
-            pending = None
-            try:
-                with tempfile.NamedTemporaryFile(dir=rd, prefix=f".p{n}_final.", suffix=".tmp", delete=False) as final:
-                    pending = Path(final.name)
-                    final.write(reply)
-                    final.flush()
-                    os.fsync(final.fileno())
-                os.replace(pending, final_path)
-                directory = os.open(rd, os.O_RDONLY)
-                try:
-                    os.fsync(directory)
-                finally:
-                    os.close(directory)
-            finally:
-                if pending is not None:
-                    pending.unlink(missing_ok=True)
+            with staged_record(final_path) as pending:
+                pending.write_bytes(reply)
         if not (rd / f"p{n}.painted").exists():
             finished_at = previous.get("finished_at") or outcome_path.stat().st_mtime
             (rd / f"p{n}.painted").write_text(f"{finished_at} {len(sittings)} record(s): {previous['reason']}\n")
@@ -996,6 +1001,11 @@ def paint(name, n, d, rd):
             why_done = k
             log(f"{tag}: {why_done}")
             break
+        if sittings and sittings[-1].get("status") == "crashed":
+            delay = sittings[-1].get("retry_at", 0) - time.time()
+            if delay > 0:
+                log(f"{tag}: resuming in {delay:.0f} s")
+                time.sleep(delay)
         if sittings and sittings[-1].get("status") == "limited":
             last = sittings[-1]
             ended = time.mktime(time.strptime(last["end"], "%Y-%m-%d %H:%M:%S")) if last.get("end") else time.time()
@@ -1018,6 +1028,17 @@ def paint(name, n, d, rd):
             part, session = 1, None
             msg = PAINTER_MSG if before == 0 else return_message(sittings)
             first = dict(chunks_before=before, effects_before=effects_before)
+        if sittings and sittings[-1]["status"] in ("crashed", "interrupted"):
+            saved = sittings[-1].get("chunks_after")
+            if saved is not None and before < saved:
+                log(f"{tag}: expected at least {saved} saved chunks, found {before}; stopping for recovery")
+                return None
+            if before:
+                msg += (f"\n\nThe previous sitting was interrupted. The easel now holds {before} saved chunks. "
+                        "Check the end of `log` and the current canvas before repeating any action. "
+                        "Trust what is on the easel if your journal is behind. Pick up the most important open passage. "
+                        "If the painting already holds, review the whole canvas and a detail in normal color, "
+                        "record your judgment and finish without adding marks.")
         stem = f"p{n}_s{k}" + (f"_part{part}" if part > 1 else "")
         known = set(session_dir(d).glob("*.jsonl"))
         rec = dict(sitting=k, part=part, status="running", start=time.strftime("%F %T"), end=None,
@@ -1046,6 +1067,10 @@ def paint(name, n, d, rd):
                    sessions=[str(f) for f in new], error=why[-4000:] if crashed else None,
                    worked=session_worked(new), final=final_reply)
         rec["reviewed"] = session_reviewed(new, painted=added_painting(rec))
+        if rec["status"] == "crashed":
+            stalled, total = crash_counts(sittings)
+            if next_step(sittings)[0] is not None:
+                rec["retry_at"] = time.time() + crash_wait(max(1, stalled), why + "\n" + err_text)
         rec["critic_verdict"] = critic_verdict(d, t0) if rec["status"] == "completed" else None
         save_sittings(rd, n, sittings)
         log(f"{tag}: sitting {k} ended (exit {rc}{', USAGE LIMIT' if limited else ', CRASHED' if crashed else ''}) after {(time.time() - t0) / 60:.0f} min: "
@@ -1056,15 +1081,9 @@ def paint(name, n, d, rd):
         if limited:
             log(f"{tag}: sitting {k} ended on a usage limit ({gist(why)}): not a crash; the painter waits it out")
         elif crashed:
-            crashes = sum(1 for s in sittings if s.get("status") == "crashed")
-            if crashes >= MAX_CRASHES:
-                log(f"{tag}: last error: {gist(why)}")
-            wait = crash_wait(crashes, why + "\n" + err_text)
-            if crashes < MAX_CRASHES:
-                log(f"{tag}: sitting {k} crashed ({gist(why)}); crash {crashes} of at most {MAX_CRASHES}, "
-                    f"not a judgment: another sitting in {wait:.0f} s")
-                time.sleep(wait)
-    painter_finished = not why_done.startswith("NOT FINISHED")
+            log(f"{tag}: sitting {k} crashed ({gist(why)}); {stalled} failures without new marks "
+                f"(limit {MAX_CRASHES}), {total} total (limit {2 * MAX_CRASHES})")
+    painter_finished = final_review(sittings) is not None
     finished_at = (previous.get("finished_at") or time.time()) if painter_finished else None
     outcome = dict(status="finalization_failed" if painter_finished else "crash_limit_reached",
                    reason=why_done, error="final save pending", finished_at=finished_at)
@@ -1079,9 +1098,8 @@ def paint(name, n, d, rd):
         write_outcome(rd, n, outcome)
     if error:
         log(f"{tag}: FINALIZATION FAILED: {error}; the easel was not stopped")
-    shutil.copy(sittings[-1]["final_file"], rd / f"p{n}_final.txt")
-    with (rd / f"p{n}_final.txt").open("rb") as final:
-        os.fsync(final.fileno())
+    with staged_record(rd / f"p{n}_final.txt") as pending:
+        shutil.copy(sittings[-1]["final_file"], pending)
     if outcome["status"] != "finished":
         return None
     write_outcome(rd, n, outcome)

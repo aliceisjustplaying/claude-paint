@@ -78,6 +78,9 @@ const server = http.createServer((req, res) => {
       assert.equal(await page.locator('#who').getAttribute('aria-expanded'), 'false');
       assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY', 'closing does not steal focus');
       await page.keyboard.press('Tab');
+      // After a programmatic blur, Chromium can tab into browser chrome first.
+      // In that case send the Tab that actually returns to the document.
+      if (exit === 'blur' && !await page.evaluate(() => document.hasFocus())) await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement.id), 'who');
       assert.equal(await page.locator('#picker').isVisible(), false, 'returning to the header keeps the picker closed');
     }

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Studio · stillwet</title>
+<style>
+* { box-sizing:border-box }
+:root { color-scheme:dark; --paper:#f5ecda; --ink:#a9a49c; --accent:#ffa273; --line:#ffffff22;
+  --gap:min(1.6vw,3vh); font:clamp(9px,1.1vw,30px) -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+body { margin:0; background:#141411; color:var(--paper); overflow:hidden }
+main { background:#141411; height:100dvh; padding:0 2.25vw 2.6vh; display:grid; grid-template-rows:9vh 1fr; gap:2.4vh }
+header,nav,figcaption,.status { display:flex; align-items:center }
+header { border-bottom:1px solid var(--line); gap:1.4em }
+.logo { font:italic bold 2.25em/1 Georgia,serif; letter-spacing:-.065em; margin-bottom:.12em }
+.logo svg { width:1.26em; vertical-align:-.12em; margin-right:.25em; fill:var(--accent) }
+.status { margin-left:auto; gap:.72em }
+.status::before { content:""; width:.62em; aspect-ratio:1; border-radius:50%; background:var(--accent); box-shadow:0 0 1.1em #ff845655 }
+.offline .status::before { background:var(--ink) }
+.eyebrow, .status, .index, .stage { font-size:.73em; font-weight:600; text-transform:uppercase; letter-spacing:.16em }
+.eyebrow, time, .stage { color:var(--ink) }
+time { border-left:1px solid var(--line); padding-left:1.6em; font: .86em ui-monospace,monospace; letter-spacing:.05em }
+section { min-height:0; display:grid; gap:var(--gap); grid-template-columns:var(--feature,55%) 1fr 1fr; grid-template-rows:repeat(2,minmax(0,1fr)) }
+figure { min-width:0; min-height:0; position:relative; margin:0; display:grid; grid-template-rows:1fr auto; cursor:pointer; gap:1.3vh }
+figure:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:4px }
+.art { display:grid; position:relative; min-height:0; background:#0d0d0b; overflow:hidden; box-shadow:0 0 0 1px #ffffff0d inset }
+img { position:absolute; width:100%; height:100%; object-fit:contain; inset:0 }
+#studies { margin-left:1.2em; letter-spacing:.06em; font-weight:400 }
+figcaption { min-width:0; gap:.8em; padding:.2em 0 .36em }
+.index { color:var(--accent); font-family:ui-monospace,monospace; letter-spacing:.05em }
+.name { min-width:0; font:1.24em/1.1 Georgia,serif; letter-spacing:-.025em; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.artist { margin-left:auto; color:#c1bbae; font-size:.8em }
+.stage { display:none }
+.feature { grid-area:1/1/3/2; gap:2vh }
+.feature .index { font-size:1em }
+.feature .name { font-size:2.1em }
+.feature .artist { font-size:1em }
+.feature .stage { display:block; border-left:1px solid var(--line); padding-left:1.3em; margin-left:.25em }
+.track { display:none; position:absolute; bottom:0; height:2px; background:var(--line); width:100% }
+.track i { display:block; height:100%; transform-origin:0; background:var(--accent) }
+.feature .track { display:block }
+.feature figcaption { padding-bottom:1.2vh; gap:1.15em }
+section[data-count="1"] { grid-template-columns:1fr }
+section[data-count="2"] { grid-template-columns:1fr 1fr; grid-template-rows:1fr }
+section[data-count="2"] .feature { grid-row:1 }
+section[data-count="3"] { grid-template-columns:var(--feature,60%) 1fr }
+section:not(.grid)[data-count="4"] figure.wide { grid-column:2/4 }
+section[data-count="6"] { grid-template-rows:repeat(3,minmax(0,1fr)) }
+section[data-count="6"] .feature { grid-row:1/4 }
+section:not(.grid)[data-count="6"] figure.wide { grid-column:2/4 }
+section.grid { grid-template-columns:repeat(6,1fr); grid-template-rows:repeat(2,minmax(0,1fr)) }
+section.grid figure { grid-column:span 2 }
+section.grid[data-count="5"] figure:nth-child(-n+2),section.grid[data-count="4"] figure,section.grid[data-count="2"] figure { grid-column:span 3 }
+section.grid:is([data-count="1"],[data-count="2"],[data-count="3"]) { grid-template-rows:1fr }
+section.grid[data-count="1"] figure { grid-column:span 6 }
+section.grid[data-count="3"] { grid-template-columns:repeat(3,1fr) }
+section.grid[data-count="3"] figure { grid-column:span 1 }
+nav { position:fixed; bottom:3vh; left:50%; transform:translateX(-50%); gap:.3em; background:#242421f7; border:1px solid #ffffff2e; border-radius:3em; padding:.4em; box-shadow:0 6px 30px #0008; transition:opacity .18s }
+nav[hidden],.clean nav { display:none }
+button { background:none; border:0; border-radius:2em; padding:.7em 1.15em; color:var(--paper); cursor:pointer; font:inherit; white-space:nowrap }
+button:hover { background:#ffffff14 }
+button[aria-pressed=true] { background:var(--paper); color:#191814 }
+body:not(.controls) nav:not(:focus-within) { opacity:0; pointer-events:none }
+body:not(.controls) { cursor:none }
+body:not(.controls) figure { cursor:none }
+@media(max-aspect-ratio: 1/1) {
+  :root { font-size:2vw }
+  main { grid-template-rows:6vh 1fr; gap:2vh }
+  section:not(.grid) { grid-template-columns:repeat(2,1fr); grid-template-rows:2fr 1fr 1fr }
+  section:not(.grid) .feature { grid-area:1/1/2/3 }
+  section:not(.grid)[data-count="1"] .feature { grid-row:1/-1 }
+  section:not(.grid)[data-count="2"] figure:not(.feature) { grid-area:2/1/4/3 }
+  section:not(.grid)[data-count="3"] { grid-template-rows:2fr 1fr }
+  section:not(.grid)[data-count="6"] { grid-template-rows:2fr 1fr 1fr 1fr }
+  section:not(.grid)[data-count] figure.wide { grid-column:1/-1 }
+  section.grid { grid-template-columns:repeat(2,1fr); grid-template-rows:repeat(3,minmax(0,1fr)) }
+  section.grid[data-count] figure:nth-child(n) { grid-column:span 1 }
+  section.grid[data-count="3"] { grid-template-columns:1fr; grid-template-rows:repeat(3,minmax(0,1fr)) }
+  section.grid[data-count="4"] { grid-template-rows:repeat(2,minmax(0,1fr)) }
+  section.grid[data-count="1"] { grid-template-columns:1fr }
+  section.grid[data-count="5"] figure:first-child { grid-column:1/-1 }
+  .eyebrow,.status { font-size:1em }
+}
+</style>
+<main>
+<header>
+  <div class="logo"><svg viewBox="0 0 64 44" aria-hidden="true"><path d="M4 24Q9 13 49 2L45 6 60 3 16 23Q45 11 63 11L59 15 47 19 57 17Q32 29 22 35L42 31Q32 38 8 43L5 38 22 25 1 32Z"/></svg>stillwet</div>
+  <div class="eyebrow">Open studio<span id="studies"></span></div>
+  <div class="status">Live</div>
+  <time></time>
+</header>
+<section aria-label="Paintings"></section>
+</main>
+<template>
+<figure tabindex="0" role="button">
+  <div class="art"></div>
+  <figcaption><span class="index"></span><span class="name"></span><span class="artist"></span><span class="stage"></span></figcaption>
+  <div class="track"><i></i></div>
+</figure>
+</template>
+<nav aria-label="View controls">
+  <button id="auto" title="Space">Rotate</button>
+  <button id="hold" title="Space">Pin</button>
+  <button id="grid" title="G">Grid</button>
+  <button id="next" title="Right arrow">Next →</button>
+  <button id="full" title="F">Full screen</button>
+</nav>
+<script>
+const $ = s => document.querySelector(s)
+const query = new URLSearchParams(location.search)
+const wall = $('section'), cards = []
+const period = Math.min(3600,Math.max(5,Number(query.get('seconds')) || 30))*1000
+let mode = ['hold','grid'].includes(query.get('mode')) ? query.get('mode') : 'auto'
+let focusIndex = Math.max(0, Math.trunc(Number(query.get('focus')) || 1)-1), deadline = 0
+const clean = query.has('clean')
+document.body.classList.toggle('clean',clean)
+function newCard(id) {
+  const card = $('template').content.firstElementChild.cloneNode(true)
+  card.dataset.id = id
+  card.onclick = () => change('hold', cards.indexOf(card))
+  card.onkeydown = e => { if(e.key === 'Enter') card.click() }
+  return card
+}
+function layout() {
+  const grid = mode === 'grid'
+  wall.classList.toggle('grid',grid)
+  wall.dataset.count = cards.length
+  const chosen = cards[focusIndex]
+  const wide = cards.filter(c=>c!==chosen).at(-1)
+  for (const card of cards) {
+    const featured = !grid && card === chosen
+    card.classList.toggle('feature',featured)
+    card.classList.toggle('wide',!grid && cards.length%2 === 0 && wide === card)
+    card.setAttribute('aria-pressed',featured)
+  }
+  const img = chosen?.querySelector('img')
+  const ratio = img ? img.naturalWidth / img.naturalHeight : 1.25
+  const width = ratio * wall.clientHeight * .89 / wall.clientWidth
+  wall.style.setProperty('--feature',Math.min(.65, Math.max(.39,width))*100+'%')
+  for (const id of ['auto','hold','grid']) $('#'+id).setAttribute('aria-pressed',mode===id)
+}
+function change(nextMode, index = focusIndex) {
+  if (!cards.length) return
+  mode = nextMode
+  focusIndex = (index+cards.length)%cards.length
+  deadline = Date.now()+period
+  layout()
+  if (!matchMedia('(prefers-reduced-motion:reduce)').matches)
+    wall.animate([{opacity:.68},{opacity:1}],{duration:480,easing:'ease-out'})
+}
+function step(direction) {
+  let i = focusIndex
+  for (let n=0;n<cards.length;n++) {
+    i = (i+direction+cards.length)%cards.length
+    if (mode !== 'auto' || cards[i].ready) break
+  }
+  if(i===focusIndex && mode==='auto') deadline = Date.now()+period
+  else change(mode==='grid'?'hold':mode,i)
+}
+async function refresh(data, id) {
+  if (!data.painted || !data.version) return
+  const old = cards.find(c=>c.dataset.id===String(id))
+  const card = old || newCard(id)
+  if (card.version !== data.version) {
+    const img = new Image()
+    img.alt = data.name
+    img.src = '/frame/'+id+'?v='+data.version
+    try { await img.decode() }
+    catch { return old }
+    card.querySelector('.art').replaceChildren(img)
+    card.version = data.version
+  }
+  card.querySelector('.name').textContent = data.name
+  card.querySelector('.artist').textContent = data.artist
+  card.querySelector('.stage').textContent = !data.connected ? 'Last frame' :
+    Math.floor(data.seconds/3600)+'h '+Math.floor(data.seconds%3600/60)+'m hand time'
+  card.ready = data.connected
+  return card
+}
+async function poll() {
+  try {
+    const res = await fetch('/canvases',{signal:AbortSignal.timeout(5000)})
+    if (!res.ok) throw Error('offline')
+    const list = await res.json()
+    const visible = (await Promise.all(list.map(refresh))).filter(Boolean)
+    const selected = cards[focusIndex]
+    if (visible.length !== cards.length || visible.some((card,i)=>card!==cards[i])) {
+      if (!cards.length) deadline=Date.now()+period
+      cards.splice(0,cards.length,...visible)
+      cards.forEach((card,i)=>card.querySelector('.index').textContent=String(i+1).padStart(2,'0'))
+      wall.replaceChildren(...cards)
+      if (selected) focusIndex=Math.max(0,cards.indexOf(selected))
+      if (focusIndex>=cards.length) focusIndex=0
+    }
+    const studies = list.filter(d=>d.connected && !d.painted).length
+    $('#studies').textContent = studies ? '·  '+studies+' in study' : ''
+    layout()
+    const offline = !list.some(d=>d.connected)
+    document.body.classList.toggle('offline',offline)
+    $('.status').textContent = offline?'Connecting':'Live'
+  } catch {
+    document.body.classList.add('offline')
+    $('.status').textContent='Reconnecting'
+  } finally { setTimeout(poll,2000) }
+}
+function tick() {
+  const now=Date.now()
+  $('time').textContent = new Date(now).toISOString().slice(11,19)+' UTC'
+  if (!cards.length) return
+  if(mode==='auto' && now>=deadline) step(1)
+  const progress=mode==='auto'?1-(deadline-now)/period:1
+  cards[focusIndex].querySelector('i').style.transform='scaleX('+progress+')'
+}
+let timer
+function controls() {
+  if (clean) return
+  document.body.classList.add('controls')
+  clearTimeout(timer)
+  timer=setTimeout(()=>document.body.classList.remove('controls'),3000)
+}
+for (const id of ['auto','hold','grid']) $('#'+id).onclick=()=>change(id)
+$('#next').onclick=()=>step(1)
+$('#full').onclick=()=>document.fullscreenElement ? document.exitFullscreen() : $('html').requestFullscreen()
+$('nav').addEventListener('click',e=>{ if(e.detail) e.target.blur() })
+addEventListener('pointermove',controls)
+addEventListener('pointerdown',controls)
+addEventListener('keydown',e=>{
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('button')) return
+  if (e.key===' ') { e.preventDefault(); change(mode==='auto'?'hold':'auto') }
+  if (e.key==='ArrowRight') step(1)
+  if (e.key==='ArrowLeft') step(-1)
+  if (e.key.toLowerCase()==='g') change(mode==='grid'?'auto':'grid')
+  if (e.key.toLowerCase()==='f') $('#full').click()
+  if (/^[1-6]$/.test(e.key) && Number(e.key)<=cards.length) change('hold',Number(e.key)-1)
+})
+addEventListener('resize',layout)
+tick()
+setInterval(tick,250)
+poll()
+</script>
+</html>

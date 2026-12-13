@@ -1,31 +1,11 @@
 /**
- * Old images out of the request, not out of the session.
- *
- * Every `look` the painter reads is a PNG of 50–750 KB of base64 in a tool result, and pi sends
- * every one of them again with each request. A round 17 painter hit Anthropic's
- * `413 request_too_large` after 74 looks (33.7 MB of base64) while its token count was far
- * below the compaction point. `pruneImages` is run from painter.ts's `context` handler, which
- * pi calls before each provider request on a copy of the messages (the session file, which
- * the studio viewer reads the images from, is not touched). It replaces the image blocks of
- * older messages with a line naming the file, and keeps the newest ones:
- *
- *   - at most MAX_IMAGES images, and
- *   - at most MAX_IMAGE_CHARS characters of base64 among them.
- *
- * The newest tool result's images stay together when that group fits both limits.
- * The newest image is kept unless it alone is over MAX_IMAGE_CHARS; then it is dropped too,
- * and its line says it was left out and why.
- *
- * Images are dropped STEP at a time, oldest first, so the request's prefix (and the
- * provider's prompt cache) changes once every STEP new images rather than with every look.
- * The number dropped depends only on the images in the messages, so the same messages
- * always give the same request.
- *
- * A launcher can lower (or raise) the limits for a lane with PAINTER_MAX_IMAGES and
- * PAINTER_MAX_IMAGE_MB (see limitsFromEnv): round 18g's Gemini lane keeps 8, since every
- * request counts against Google's input tokens per minute.
+ * Per-survey limits and the rolling request policy for legacy lanes.
+ * image-history.ts handles OpenAI and Anthropic separately. Never run the
+ * rolling policy on their history: changing earlier tool replies can cause
+ * the provider to discard reasoning that follows them.
+ * The legacy policy removes older images in groups to reduce cache churn.
+ * The newest batch stays whole when it fits. Stored files are untouched.
  */
-
 export const MAX_IMAGES = 20;
 export const MAX_IMAGE_CHARS = 12_000_000;
 export const STEP = 5;

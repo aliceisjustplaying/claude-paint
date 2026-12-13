@@ -19,6 +19,7 @@ async function until(check: () => boolean) {
 function alive(pid: number) {
 	try {
 		process.kill(pid, 0);
+		if (process.platform !== "linux") return true; // macOS has no /proc
 		return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
 	} catch { return false; }
 }

@@ -4,7 +4,7 @@
  * the next prompt in the session comes after a compaction); otherwise it answers "done". Load with `pi -e painter.ts -e faux-record.ts --provider faux --model m`.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { appendFileSync } from "node:fs";
 
 export default function (pi: ExtensionAPI) {
@@ -16,7 +16,12 @@ export default function (pi: ExtensionAPI) {
 		});
 		appendFileSync(process.env.FAUX_OUT!, JSON.stringify(msgs) + "\n");
 	};
-	const steps = process.env.FAUX_SCRIPT === "long"
+	const steps = process.env.FAUX_SCRIPT === "views"
+		? [...Array.from({ length: 15 }, () => (c: never) => {
+			record(c);
+			return fauxAssistantMessage(fauxToolCall("look", {}), { stopReason: "toolUse" });
+		}), (c: never) => (record(c), fauxAssistantMessage("done"))]
+		: process.env.FAUX_SCRIPT === "long"
 		? [(c: never) => (record(c), fauxAssistantMessage("x ".repeat(60_000)))]
 		: [(c: never) => (record(c), fauxAssistantMessage("done"))];
 	faux.setResponses(steps);

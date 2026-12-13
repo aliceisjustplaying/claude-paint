@@ -148,8 +148,89 @@ impl CanvasSnapshot {
     }
 }
 
+/// Only mutable access pays for a rollback file. There is deliberately
+/// no DerefMut. Every edit, including a palette trip, goes through try_mut.
+#[derive(Default)]
+pub(crate) struct LiveCanvas {
+    current: Option<Canvas>,
+    rollback: Rollback,
+    // A display job may keep a reference to its own immutable revision.
+    optics: std::cell::OnceCell<std::sync::Arc<paint::PreparedOptics>>,
+}
+
+#[derive(Default)]
+enum Rollback {
+    #[default]
+    Idle,
+    Armed(Rc<Cell<Option<Instant>>>),
+    Saved(Box<CanvasSnapshot>),
+    Failed(String),
+}
+
+impl std::ops::Deref for LiveCanvas {
+    type Target = Option<Canvas>;
+    fn deref(&self) -> &Self::Target { &self.current }
+}
+
+impl LiveCanvas {
+    pub(crate) fn install(&mut self, value: Option<Canvas>) {
+        assert!(matches!(self.rollback, Rollback::Idle), "replacing a live canvas during a transaction");
+        self.optics.take();
+        self.current = value;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached(&self) -> Option<&paint::PreparedOptics> {
+        self.optics.get().map(|o| o.as_ref())
+    }
+
+    /// Cache at most one 2400² frame, retaining 24 B/px plus optional gallery light.
+    /// Keep the gallery light (12 B/px) only when it fits that same budget.
+    pub(crate) fn optics(&self, gallery: bool) -> std::sync::Arc<paint::PreparedOptics> {
+        const BYTES: usize = crate::LIVE_WIDTH * crate::LIVE_WIDTH * 24;
+        let c = self.current.as_ref().expect("optics require a live canvas");
+        let n = c.pixels().len();
+        if n > BYTES / 24 { return std::sync::Arc::new(c.prepare_optics()); }
+        self.optics.get_or_init(|| {
+            let o = c.prepare_optics();
+            std::sync::Arc::new(if gallery && n <= BYTES / 36 { o.with_light(crate::GALLERY_LIGHT) } else { o })
+        }).clone()
+    }
+
+    pub(crate) fn try_mut(&mut self) -> mlua::Result<Option<&mut Canvas>> {
+        self.optics.take();
+        if let Rollback::Armed(deadline) = &self.rollback {
+            let start = Instant::now();
+            let saved = CanvasSnapshot::take(self.current.as_ref().unwrap());
+            // Snapshot I/O was outside the painter's time budget before.
+            deadline.set(deadline.get().map(|end| end + start.elapsed()));
+            self.rollback = match saved {
+                Ok(snapshot) => Rollback::Saved(Box::new(snapshot)),
+                Err(e) => Rollback::Failed(format!("the canvas couldn't be put aside before the chunk: {e}")),
+            };
+        }
+        if let Rollback::Failed(e) = &self.rollback {
+            return Err(mlua::Error::runtime(e.clone()));
+        }
+        Ok(self.current.as_mut())
+    }
+
+    // The pass callback needs the rest of the studio while it works on the canvas.
+    pub(crate) fn take_for_pass(&mut self) -> mlua::Result<Canvas> {
+        self.edit()?;
+        Ok(self.current.take().unwrap())
+    }
+    pub(crate) fn put_after_pass(&mut self, c: Canvas) {
+        debug_assert!(self.current.is_none());
+        self.current = Some(c);
+    }
+    pub(crate) fn edit(&mut self) -> mlua::Result<&mut Canvas> {
+        self.try_mut()?.ok_or_else(api::no_canvas)
+    }
+}
+
 struct Snap {
-    recording_ground: u64, canvas: Option<CanvasSnapshot>, style: Option<Rc<Style>>,
+    recording_ground: u64, had_canvas: bool, style: Option<Rc<Style>>,
     setup: Option<String>, canvas_src: Option<String>, seed: u64, clock: f64, clock0: f64,
     hand: crate::time::Hand, board: crate::board::Board, view: Option<crate::world::ViewU>,
     heap: Table,
@@ -288,19 +369,22 @@ impl Session {
         let brushes = s.live_brushes().into_iter().map(|b| { let h = b.borrow().clone(); (b, h) }).collect();
         let knives = s.live_knives().into_iter().map(|k| { let h = k.borrow().clone(); (k, h) }).collect();
         let rags = s.live_rags().into_iter().map(|r| { let v = r.borrow().clone(); (r, v) }).collect();
-        let canvas = s.canvas.as_ref().map(CanvasSnapshot::take).transpose().map_err(|e| mlua::Error::runtime(format!("the canvas couldn't be put aside before the chunk: {e}")))?;
-        Ok(Snap { recording_ground: s.recording_ground, canvas, style: s.style.clone(), setup: s.setup.clone(), canvas_src: s.canvas_src.clone(), seed: s.seed, clock: s.clock, clock0: s.clock0, hand: s.hand.clone(), board: s.board.clone(), view: s.view.clone(), heap, brushes, knives, rags })
+        Ok(Snap { recording_ground: s.recording_ground, had_canvas: s.canvas.is_some(), style: s.style.clone(), setup: s.setup.clone(), canvas_src: s.canvas_src.clone(), seed: s.seed, clock: s.clock, clock0: s.clock0, hand: s.hand.clone(), board: s.board.clone(), view: s.view.clone(), heap, brushes, knives, rags })
     }
 
-    fn restore(&mut self, snap: Snap) -> mlua::Result<usize> {
+    fn restore(&mut self, snap: Snap, backup: Rollback) -> mlua::Result<usize> {
         let (_, restore_f) = self.heap.as_ref().unwrap();
         let mismatches = self._serials.with_mode(AllocMode::Restoring, || restore_f.call::<usize>(snap.heap.clone()))?;
         for (b, h) in &snap.brushes { *b.borrow_mut() = h.clone(); }
         for (k, h) in &snap.knives { *k.borrow_mut() = h.clone(); }
         for (r, v) in &snap.rags { *r.borrow_mut() = v.clone(); }
         let mut s = self.st.borrow_mut();
-        s.canvas = None;
-        s.canvas = snap.canvas.map(CanvasSnapshot::restore).transpose().map_err(|e| mlua::Error::runtime(format!("the canvas couldn't be put back from where it was put aside: {e}")))?;
+        if !snap.had_canvas {
+            s.canvas.install(None);
+        } else if let Rollback::Saved(saved) = backup {
+            s.canvas.install(None);
+            s.canvas.install(Some(saved.restore().map_err(|e| mlua::Error::runtime(format!("the canvas couldn't be restored: {e}")))?));
+        }
         (s.style, s.setup, s.canvas_src, s.recording_ground, s.seed, s.clock, s.clock0, s.hand, s.board, s.view) =
             (snap.style, snap.setup, snap.canvas_src, snap.recording_ground, snap.seed, snap.clock, snap.clock0, snap.hand, snap.board, snap.view);
         Ok(mismatches)
@@ -331,7 +415,7 @@ impl Session {
         if self.stale { self.rebuild()?; }
         self.wake().map_err(|e| format!("the canvas couldn't be brought back: {e}"))?;
         let trace = (!self.replay).then(crate::replay_checkpoint::mark);
-        crate::replay_checkpoint::hold_tools(&self.st);
+        api::begin_chunk(&self.lua);
         let mut snap = (!self.replay).then(|| self.snap().map_err(|e| e.to_string())).transpose()?;
         let n = (self.chunks_before + self.log.len()) as u64 + 1;
         self.prelude.as_ref().unwrap().0.call::<()>(()).map_err(|e| e.to_string())?;
@@ -348,6 +432,9 @@ impl Session {
         let deadline = (!self.replay).then(|| t0 + self.chunk_limit);
         let limit_min = self.chunk_limit.as_secs() / 60;
         let dl_guard = DeadlineGuard::set(&self.deadline, deadline, limit_min);
+        if !self.replay && had_canvas {
+            self.st.borrow_mut().canvas.rollback = Rollback::Armed(self.deadline.clone());
+        }
         self._serials.capped.set(false);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             guard.call::<()>(chunk.into_function()?)?;
@@ -359,6 +446,7 @@ impl Session {
             crate::replay_checkpoint::check()?;
             self.next_globals(n as usize)
         }));
+        let backup = std::mem::take(&mut self.st.borrow_mut().canvas.rollback);
         drop(dl_guard);
         let secs = t0.elapsed().as_secs_f64();
         let feedback = crate::replay_checkpoint::effect(&self.st, "drying feedback", || {
@@ -371,13 +459,14 @@ impl Session {
             Ok(Err(e)) => (Some(clean_error(&e.to_string())), None),
             Err(p) => (Some(format!("engine panic: {}", panic_text(&p))), None),
         };
+        if let Rollback::Failed(e) = &backup { fail.get_or_insert_with(|| e.clone()); }
         if let Err(e) = feedback { fail.get_or_insert_with(|| clean_error(&e.to_string())); }
         let globals = if self._serials.capped.get() { None } else { globals };
         if fail.is_none() && self._serials.capped.get() {
             fail = Some(format!("the chunk asked for more memory than a painting may hold ({} GiB), so nothing it did was kept", LUA_MAX_BYTES >> 30));
         }
         if let Some(e) = fail.as_mut() && let Some(snap) = snap.take() {
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.restore(snap))) {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.restore(snap, backup))) {
                 Ok(Ok(mismatches)) => self.stale = mismatches > 0,
                 r => {
                     (self.stale, self.unrestored) = (true, true);
@@ -388,7 +477,6 @@ impl Session {
         }
         if let Some(g) = globals { self.globals = g; }
         drop(snap);
-        crate::replay_checkpoint::chunk_end();
         let _gc_dl = DeadlineGuard::set(&self.deadline, deadline, limit_min);
         let _ = self.lua.gc_collect();
         drop(_gc_dl);
@@ -410,14 +498,17 @@ impl Session {
         let mut st = self.st.borrow_mut();
         let Some(c) = st.canvas.as_ref() else { return Ok(()) };
         self.resting = Some(CanvasSnapshot::take(c)?);
-        st.canvas = None;
+        st.canvas.install(None);
+        // Release freed canvas pages before allocating the other workspace.
+        // SAFETY: mi_collect only purges free blocks on the calling heap.
+        unsafe { libmimalloc_sys::mi_collect(true) };
         Ok(())
     }
 
     pub fn wake(&mut self) -> std::io::Result<()> {
         let Some(snap) = self.resting.take() else { return Ok(()) };
         match snap.restore() {
-            Ok(c) => { self.st.borrow_mut().canvas = Some(c); Ok(()) }
+            Ok(c) => { self.st.borrow_mut().canvas.install(Some(c)); Ok(()) }
             Err(e) => { self.stale = true; Err(e) }
         }
     }
@@ -461,7 +552,7 @@ impl Session {
 
     pub fn mask(&self, name: &str) -> Result<std::sync::Arc<paint::Mask>, String> {
         if let Some((Value::UserData(u), c)) = self.globals.get(name) && *c > 0 && let Ok(m) = u.borrow::<api::M>() {
-            return Ok(std::sync::Arc::new((*m.0).clone()));
+            return Ok(std::sync::Arc::new(m.copy()));
         }
         Err(format!("look --mask {name}: no global mask with that name"))
     }
@@ -927,6 +1018,27 @@ mod tests {
         let mut s = Session::replay_with(w, box_for(Some(log)).unwrap()).unwrap().with_paper(logged_paper(log)).unwrap();
         for c in parse_program(log) { s.run(&c).unwrap(); }
         s
+    }
+
+    #[test]
+    fn rollback_is_deferred_until_the_first_edit() {
+        let mut live = LiveCanvas::default();
+        live.install(Some(Canvas::new_window(8, 1.0, [0.5; 3], None)));
+        let old = live.optics(true);
+        assert!(old.prepared_light(crate::GALLERY_LIGHT).is_some());
+        assert!(std::sync::Arc::ptr_eq(&old, &live.optics(false)));
+        live.rollback = Rollback::Armed(Rc::new(Cell::new(None)));
+        assert_eq!(live.as_ref().unwrap().frame().w, 8);
+        assert!(matches!(live.rollback, Rollback::Armed(_)));
+        live.edit().unwrap();
+        assert!(live.cached().is_none());
+        let Rollback::Saved(first) = &live.rollback else { panic!("missing backup") };
+        let ptr = std::ptr::from_ref(first.as_ref());
+        live.edit().unwrap();
+        assert!(matches!(&live.rollback, Rollback::Saved(saved) if std::ptr::eq(ptr, saved.as_ref())));
+        live.rollback = Rollback::Failed("write error".into());
+        assert!(live.try_mut().is_err());
+        assert!(live.edit().is_err());
     }
 
     #[test]

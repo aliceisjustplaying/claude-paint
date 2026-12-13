@@ -4,6 +4,23 @@ use crate::canvas::{Canvas, EngineFlags, Frame};
 use crate::surface::Linen;
 use crate::wet::LAT;
 use std::io::{self, BufWriter, Read, Write};
+use sha2::{Digest, Sha256};
+
+pub struct CheckedFile<'a>(&'a mut std::fs::File, Sha256);
+
+impl<'a> CheckedFile<'a> {
+    pub fn new(file: &'a mut std::fs::File) -> Self { Self(file, Sha256::new()) }
+    pub fn digest(self) -> [u8; 32] { self.1.finalize().into() }
+}
+
+impl Write for CheckedFile<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.0.write(buf)?;
+        self.1.update(&buf[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> { self.0.flush() }
+}
 
 const MAGIC19: &[u8; 8] = b"PAINTC19";
 const MAGIC20: &[u8; 8] = b"PAINTC20";
@@ -44,14 +61,14 @@ fn get_box(r: &mut impl Read, msg: &str) -> io::Result<Option<(usize, usize, usi
 /// Bulk write an `f32` slice (zero-copy on little-endian hosts).
 fn put_f32_slice(w: &mut impl Write, s: &[f32]) -> io::Result<()> {
     #[cfg(target_endian = "little")]
-    { w.write_all(unsafe { std::slice::from_raw_parts(s.as_ptr().cast::<u8>(), std::mem::size_of_val(s)) }) }
+    { w.write_all(bytemuck::cast_slice(s)) }
     #[cfg(not(target_endian = "little"))]
     { for &x in s { put_f32(w, x)?; } Ok(()) }
 }
 
 fn read_f32_slice(r: &mut impl Read, dst: &mut [f32]) -> io::Result<()> {
     #[cfg(target_endian = "little")]
-    { r.read_exact(unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<u8>(), std::mem::size_of_val(dst)) }) }
+    { r.read_exact(bytemuck::cast_slice_mut(dst)) }
     #[cfg(not(target_endian = "little"))]
     { for x in dst { *x = get_f32(r)?; } Ok(()) }
 }
@@ -304,7 +321,7 @@ impl Canvas {
         put_f32_slice(w, &self.film)?;
         put_f32_slice(w, &wt.vol)?;
         let width = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
-        for l in &wt.lat { put_f32_slice(w, &l.color[..width])?; }
+        for l in wt.lat.iter() { put_f32_slice(w, &l.color[..width])?; }
         let hide_n = if version >= 11 { 5 } else { 3 };
         for h in &wt.hide { put_f32_slice(w, &h[..hide_n])?; }
         put_all(w, wt.stroke.iter().map(|&v| f32::from_bits(v)))?;
@@ -333,10 +350,10 @@ impl Canvas {
         if let Some(s) = &self.soak { write_soak(w, s)?; }
         if let Some(p) = &self.paper { write_paper(w, p, &self.micro)?; }
         if let Some(s) = &self.sheet { write_sheet(w, s)?; }
-        if pigments { for pixel in &wt.lat { put_parts(w, &pixel.parts)?; } }
+        if pigments { for pixel in wt.lat.iter() { put_parts(w, &pixel.parts)?; } }
         if backing { put_u64(w, u64::from(layers))?; }
         if layers {
-            for pixel in &wt.lat {
+            for pixel in wt.lat.iter() {
                 put_u64(w, pixel.layers.len() as u64)?;
                 for layer in &pixel.layers {
                     put_f32(w, layer.share)?;
@@ -347,7 +364,7 @@ impl Canvas {
             }
         }
         if backing {
-            for b in &self.backing {
+            for b in self.backing_pixels() {
                 put_f32_slice(w, &b.reflectance)?;
                 put_f32_slice(w, &b.residual)?;
                 put_f32_slice(w, &b.color)?;
@@ -410,10 +427,10 @@ impl Canvas {
                 color[k] = x; k += 1;
                 if k == width { lat.push(crate::wet::Latent::from_color(color)); (color, k) = ([0.0; LAT], 0); }
             })?;
-            wet.lat = lat;
+            wet.lat = crate::wet::Pigments::Pixels(lat);
         } else {
             get_into(r, n * width, |_| {})?;
-            wet.lat = vec![crate::wet::Latent::default(); n];
+            wet.lat = crate::wet::Pigments::Blank(n);
         }
         let (p, f, q) = (crate::wet::PACKED_OIL, crate::wet::DRAINED_FLOOR, crate::wet::OIL_VOLUME);
         wet.hide = if version >= 11 {
@@ -520,7 +537,7 @@ impl Canvas {
             c.sheet = Some(read_sheet_body(r, n)?);
         }
         if fmt.pigments {
-            for pixel in &mut c.wet.lat {
+            for pixel in c.wet.lat.pixels_mut() {
                 let count = get_usize(r, "checkpoint pigment count is invalid")?;
                 pixel.parts = get_parts(r, count, "checkpoint pigment")?;
             }
@@ -528,7 +545,7 @@ impl Canvas {
         if fmt.spectral_backing { fmt.layers = get_flag(r, "checkpoint spectral backing layer flag is invalid")?; }
         if fmt.layers {
             if c.engine < crate::PIGMENT_MIXER || !fmt.pigments { return Err(bad("checkpoint layers need engine 9 pigment storage")); }
-            for pixel in &mut c.wet.lat {
+            for pixel in c.wet.lat.pixels_mut() {
                 let count = get_u64(r)?;
                 if count > 1 << 20 { return Err(bad("checkpoint layer count is invalid")); }
                 for _ in 0..count {
@@ -549,15 +566,15 @@ impl Canvas {
         }
         if fmt.spectral_backing {
             if !c.spectral_films() { return Err(bad("checkpoint spectral backing requires spectral film optics")); }
-            c.backing.reserve_exact(n);
-            for _ in 0..n {
+            c.backing.resize(c.f.h, crate::mixer::BackingRow::new(c.f.w));
+            for i in 0..n {
                 let raw = get_f32_arr::<{ crate::spectral::N + 6 }>(r)?;
                 if !raw.iter().all(|x| x.is_finite()) { return Err(bad("checkpoint spectral backing is invalid")); }
                 let mut b = crate::mixer::Backing::default();
                 b.reflectance.copy_from_slice(&raw[..crate::spectral::N]);
                 b.residual.copy_from_slice(&raw[crate::spectral::N..crate::spectral::N + 3]);
                 b.color.copy_from_slice(&raw[crate::spectral::N + 3..]);
-                c.backing.push(b);
+                if b.color != [-1.0; 3] || raw[..crate::spectral::N + 3].iter().any(|v| v.to_bits() != 0) { *c.backing[i / c.f.w].at_mut(i % c.f.w) = b; }
             }
         }
         if fmt.material {
@@ -592,7 +609,7 @@ impl Canvas {
             if c.wet.vol.iter().any(|&v| v > 0.0) {
                 return Err(bad("checkpoint contains wet paint in an obsolete pigment representation; reopen it with the original engine build and export the painting, or replay its log with this build"));
             }
-            c.wet.lat.fill(crate::wet::Latent::default());
+            c.wet.lat = crate::wet::Pigments::Blank(n);
         }
         Ok((c, header))
     }
@@ -631,6 +648,24 @@ pub struct Aside {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn sparse_backing_preserves_the_dense_checkpoint_including_negative_zero() {
+        let mut c = Canvas::new_window(49, 1.0, [0.2; 3], None).with_engine(9).with_glaze_film(true);
+        c.backing.resize(c.f.h, crate::mixer::BackingRow::new(c.f.w));
+        c.backing[0].at_mut(0).reflectance[0] = -0.0;
+        c.backing[1].at_mut(23).residual[2] = 0.25;
+        c.backing[48].at_mut(48).color = [0.3; 3];
+        let mut bytes = Vec::new();
+        c.write_state(&mut bytes, "").unwrap();
+        let (restored, _) = Canvas::read_state(&mut bytes.as_slice()).unwrap();
+        assert_eq!(restored.backing[0].get(0).reflectance[0].to_bits(), (-0.0f32).to_bits());
+        assert_eq!(restored.backing[1].get(23).residual[2], 0.25);
+        assert_eq!(restored.backing[48].get(48).color, [0.3; 3]);
+        let mut again = Vec::new();
+        restored.write_state(&mut again, "").unwrap();
+        assert!(bytes == again);
+    }
 
     #[test]
     fn checkpoint_roundtrip_and_identity_validation() {

@@ -229,7 +229,7 @@ impl Canvas {
         n.map(|k| k as f64 / t)
     }
 
-    pub(crate) fn stage_at_index(&self, i: usize) -> Stage {
+    pub fn stage_at_index(&self, i: usize) -> Stage {
         let p = self.wet.clock.px.get(i).copied().unwrap_or(Px::FRESH);
         if self.wet.vol[i] >= 1e-3 { if p.cure < 0.5 * GEL { Stage::Open } else { Stage::Setting } }
         else if p.sub < 1.0 { Stage::Tacky } else { Stage::Dry }
@@ -454,10 +454,10 @@ impl Canvas {
             &*cv
         };
         let (px_um, spectral, volume_latent) = (self.px_mm() * 1000.0, self.spectral_films(), self.engine >= crate::PIGMENT_MIXER);
-        if spectral && self.backing.is_empty() { self.backing.resize(self.px.len(), Default::default()); }
+        if spectral && self.backing.is_empty() { self.backing.resize(self.f.h, crate::mixer::BackingRow::new(w)); }
         let wet = &mut self.wet;
         let (lat, hide) = (&wet.lat, &wet.hide);
-        let bake_row = |j: usize, px: &mut [crate::Rgb], vv: &mut [f32], ff: &mut [f32], cvr: &mut [f32], mut backing: Option<&mut [crate::mixer::Backing]>| {
+        let bake_row = |j: usize, px: &mut [crate::Rgb], vv: &mut [f32], ff: &mut [f32], cvr: &mut [f32], mut backing: Option<&mut crate::mixer::BackingRow>| {
             let y = ex.1 + j;
             for x in ex.0..ex.2 {
                 let k = j * ew + x - ex.0;
@@ -466,8 +466,9 @@ impl Canvas {
                 let (ti, i) = (t[k] / COAT_UM, y * w + x);
                 let cov = crate::wet::bead_cover(cover[k], ti, px_um);
                 px[x] = if let Some(bk) = backing.as_deref_mut() {
-                    bk[x] = bk[x].under(px[x]).over_wet(&lat[i], hide[i][0], ti, cov);
-                    bk[x].color
+                    let layer = bk.at_mut(x);
+                    *layer = layer.under(px[x]).over_wet(&lat[i], hide[i][0], ti, cov);
+                    layer.color
                 } else {
                     crate::wet::over_latent(&lat[i], hide[i][0], px[x], ti, cov, false, volume_latent)
                 };
@@ -475,13 +476,13 @@ impl Canvas {
             }
         };
         if par {
-            let bk_rows = if spectral { rayon::iter::Either::Left(self.backing[ex.1 * w..ex.3 * w].par_chunks_mut(w).map(Some)) } else { rayon::iter::Either::Right((ex.1..ex.3).into_par_iter().map(|_| None)) };
+            let bk_rows = if spectral { rayon::iter::Either::Left(self.backing[ex.1..ex.3].par_iter_mut().map(Some)) } else { rayon::iter::Either::Right((ex.1..ex.3).into_par_iter().map(|_| None)) };
             self.px[ex.1 * w..ex.3 * w].par_chunks_mut(w).zip(wet.vol[ex.1 * w..ex.3 * w].par_chunks_mut(w)).zip(self.film[ex.1 * w..ex.3 * w].par_chunks_mut(w)).zip(wet.cover[ex.1 * w..ex.3 * w].par_chunks_mut(w)).zip(bk_rows).enumerate()
                 .for_each(|(j, ((((px, vv), ff), cvr), bk))| bake_row(j, px, vv, ff, cvr, bk));
         } else {
             for j in 0..eh {
                 let s = (ex.1 + j) * w;
-                let bk = spectral.then(|| &mut self.backing[s..s + w]);
+                let bk = spectral.then(|| &mut self.backing[ex.1 + j]);
                 bake_row(j, &mut self.px[s..s + w], &mut wet.vol[s..s + w], &mut self.film[s..s + w], &mut wet.cover[s..s + w], bk);
             }
         }

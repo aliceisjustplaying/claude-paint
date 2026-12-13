@@ -43,3 +43,35 @@ test('non-mask image fallbacks and references are preserved', () => {
   assert.deepEqual(pictures([{ kind:'image', img:0, ref:true }]), [-1, 0]);
   assert.deepEqual(pictures([{ kind:'look', text:'' }, { kind:'image', img:0, look:'' }, { kind:'image', img:2 }]), [1, 2]);
 });
+
+function atRest(events, displayLight = 'gallery') {
+  return vm.runInNewContext(classifiers + '\nbestWhole(events.length - 1)', {events, displayLight});
+}
+const canvas = (size, extra = {}) => ({ kind:'image', look:'size ' + size, color_size:size, gallery:true, gallery_size:size, ...extra });
+
+test('use the actual resolution of the selected lighting at rest, retaining the newest view during replay', () => {
+  const events = [canvas(1400, {gallery_size:1120}), canvas(1248), canvas(382)];
+  assert.equal(atRest(events), 1);
+  assert.equal(atRest(events, 'color'), 0);
+  assert.deepEqual(pictures(events), [2, -1]);
+  assert.equal(atRest([...events, canvas(1248)]), 3);
+});
+
+test('only clean, current views compete, across sittings and scratch work', () => {
+  const events = [canvas(1600), {kind:'paint', out:'ok'}, canvas(990), {kind:'sitting'},
+    {kind:'paint', scratch:true}, {kind:'paint', err:true}, canvas(1200, {ref:true}),
+    ...['crop 0,0,100,100','survey True','mask sky','scratch True','mode mirror','grid True',
+      'compare path','palette True'].map(look => canvas(1500, {look})),
+    canvas(1450, {display_pending:true}), canvas(1350, {gallery:false}), canvas(382)];
+  assert.equal(atRest(events), 2);
+  assert.equal(atRest([...events, {kind:'paint', out:'ok'}]), -1);
+  assert.equal(atRest([...events, {kind:'paint', err:true, out:'but the chunk ran: it is in the log.'}, canvas(200)]), events.length + 1);
+});
+
+test('a direct whole gallery look competes in gallery light only, older exports use requested sizes', () => {
+  const events = [{kind:'image', look:'size 850'}, {kind:'image', look:'size 382'},
+    {kind:'image', look:'mode gallery, size 1300'}];
+  assert.equal(atRest(events), 2);
+  assert.equal(atRest(events, 'color'), 0);
+  assert.equal(atRest(events.slice(0,2)), 0);
+});

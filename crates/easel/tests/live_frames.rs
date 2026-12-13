@@ -37,6 +37,7 @@ impl Studio {
 impl Drop for Studio {
     fn drop(&mut self) {
         support::stop_servers(&self.0);
+        if !std::thread::panicking() { let _ = std::fs::remove_dir_all(&self.0); }
     }
 }
 

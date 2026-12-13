@@ -20,7 +20,7 @@ pub(crate) fn outline_corners(v: &AnyUserData) -> Option<Vec<(f32, f32)>> {
     Some(l.corners.iter().filter_map(|&i| l.pts.get(i).copied()).collect())
 }
 
-fn pts_table(lua: &Lua, pts: &[(f32, f32)]) -> Result<Table> {
+pub(crate) fn pts_table(lua: &Lua, pts: &[(f32, f32)]) -> Result<Table> {
     let t = lua.create_table_with_capacity(pts.len(), 0)?;
     for (i, p) in pts.iter().enumerate() { t.raw_set(i + 1, lua.create_sequence_from([p.0, p.1])?)?; }
     Ok(t)

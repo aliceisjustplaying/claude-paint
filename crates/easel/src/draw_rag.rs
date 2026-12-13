@@ -85,8 +85,8 @@ impl UserData for RagU {
                         None => None,
                     };
                     let pass = RagPass { pressure: pr[0], angle, passes: passes as u32, refold, seed: seed(&u.st, lua, o.as_ref())?, graded: u.st.borrow().tubes.calls_agree };
-                    time::verb(&u.st, Verb::Pass, |s| {
-                        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                    time::tool_verb(&u.st, Verb::Pass, time::Target::Rag(&u.rag), |s| {
+                        let c = s.canvas.edit()?;
                         let (n, full) = c.rag_region(&mut u.rag.borrow_mut(), &m, &pass);
                         if c.rag_lift() && full > 0 { s.out.push_str(&full_note(&u.rag.borrow(), Some((full, n)), "wipe")); }
                         Ok(())
@@ -103,8 +103,8 @@ impl UserData for RagU {
                         return err("wipe: want points {{x, y}, ...} along the path");
                     }
                     let sd = seed(&u.st, lua, o.as_ref())?;
-                    time::verb(&u.st, Verb::Marks, |s| {
-                        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+                    time::tool_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
+                        let c = s.canvas.edit()?;
                         let full = u.rag.borrow().load >= FULL;
                         c.rag_wipe(&mut u.rag.borrow_mut(), &pts, &pr, sd);
                         if c.rag_lift() && full { s.out.push_str(&full_note(&u.rag.borrow(), None, "wipe")); }
@@ -120,8 +120,8 @@ impl UserData for RagU {
             let pr = pressures(o.as_ref())?;
             if pr.len() != 1 { return err("blot: pressure is one number"); }
             let sd = seed(&u.st, lua, o.as_ref())?;
-            time::verb(&u.st, Verb::Marks, |s| {
-                let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+            time::tool_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
+                let c = s.canvas.edit()?;
                 let full = u.rag.borrow().load >= FULL;
                 c.rag_blot(&mut u.rag.borrow_mut(), x, y, pr[0], sd);
                 if c.rag_lift() && full { s.out.push_str(&full_note(&u.rag.borrow(), None, "blot")); }
@@ -131,16 +131,16 @@ impl UserData for RagU {
         m.add_method("dip", |_, u, amount: Option<f32>| {
             let a = amount.unwrap_or(0.5);
             if !a.is_finite() { return err("dip: amount is 0..1"); }
-            time::unmarked_verb(&u.st, Verb::Marks, |s| {
-                let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+            time::unmarked_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
+                let c = s.canvas.edit()?;
                 let now = c.now_min();
                 u.rag.borrow_mut().dip(a, now, c.tally_mut());
                 Ok(())
             })
         });
         m.add_method("refold", |_, u, ()| {
-            time::unmarked_verb(&u.st, Verb::Marks, |s| {
-                u.rag.borrow_mut().refold(s.canvas.as_mut().ok_or_else(no_canvas)?.tally_mut());
+            time::unmarked_verb(&u.st, Verb::Marks, time::Target::Rag(&u.rag), |s| {
+                u.rag.borrow_mut().refold(s.canvas.edit()?.tally_mut());
                 Ok(())
             })
         });
@@ -160,8 +160,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         };
         let rag = Rc::new(RefCell::new(Rag::new(width, seed(&st, lua, o.as_ref())?)));
         st.borrow_mut().rags.push(Rc::downgrade(&rag));
-        crate::replay_checkpoint::hold_tools(&st);
-        time::unmarked_verb(&st, Verb::Marks, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.tally_mut().secs += pace::FRESH; Ok(()) })?;
+        time::unmarked_verb(&st, Verb::Marks, time::Target::None, |s| { s.canvas.edit()?.tally_mut().secs += pace::FRESH; Ok(()) })?;
         Ok(RagU { rag, st: st.clone() })
     })?)
 }

@@ -114,3 +114,30 @@ command and verify interrupted publication, unchanged-file skipping and
 confinement. They do not contact the VPS or use a production key. Actual SSH
 authentication, VPS ownership, Caddy activation and OBS playback require the
 separately approved go-live checks.
+
+## Rotating OBS view
+
+Run the broadcast server on the OBS computer. Give it one to six pairs of
+display labels followed by their studio directories. A remote directory takes
+an SSH host prefix and needs noninteractive SSH access and Python 3.
+
+```sh
+python3 studio/broadcast.py \
+  --canvas 'Winter light' 'Friedrich' /path/to/paint-studio-abcdef \
+  --canvas 'Night game' 'Hopper' 'render-host:/path/to/paint-studio-123456'
+```
+
+Preview at <http://127.0.0.1:8766/>. For a 1920 × 1080 OBS Browser Source
+use <http://127.0.0.1:8766/?clean=1>. This hides the controls. Use
+`&seconds=45` to change the 30-second rotation, `&mode=grid` for a wall of
+paintings, or `&mode=hold&focus=2` to pin the second visible painting.
+Each browser controls its own layout. In the preview, click to pin, press
+Space to resume or pause, G to toggle the grid, or F for full screen.
+
+The server reads only completed main-canvas JPEGs and their index in
+`out/easel/painting/frames`. It checks every two seconds. Hand time is the
+simulated time spent making marks. Studies count in the header until the
+first painted frame arrives. The last image stays visible through an SSH
+interruption. No session logs, scratch canvases, desktop audio or streaming
+credentials enter this page. Starting this server leaves OBS and publication
+under the operator's control.

@@ -98,6 +98,10 @@ impl Canvas {
 
     /// Solvent-wet paint diffusion for `dt` minutes.
     pub(crate) fn spread(&mut self, dt: f32, solvent: &mut Vec<usize>) {
+        self.spread_banded(dt, solvent, 65536);
+    }
+
+    fn spread_banded(&mut self, dt: f32, solvent: &mut Vec<usize>, band: usize) {
         if solvent.is_empty() || dt <= 0.0 { return; }
         let (w, h) = (self.f.w, self.f.h);
         let drain = self.drain;
@@ -178,7 +182,6 @@ impl Canvas {
             let index = |k2: usize| if sparse { indices[k2] } else { (y0 + k2 / rw) * w + x0 + k2 % rw };
             let wet = &self.wet;
             let height = &self.height;
-            let absorb = &self.absorb;
 
             let outflow = |k2: usize| -> [f32; 4] {
                 let i = index(k2);
@@ -212,148 +215,160 @@ impl Canvas {
             used += 1;
             left -= sub;
 
-            let cure_of = |i: usize| if timed { wet.clock.px[i].cure } else { 0.0 };
-            let th_of = |i: usize| if timed { wet.clock.px[i].th } else { 0.0 };
-            let (slot, stamp, epoch) = (&scratch.slot, &scratch.stamp, scratch.epoch);
-            let at = |x: usize, y: usize| -> Option<usize> {
-                if !sparse { Some((y - y0) * rw + x - x0) }
-                else if use_slot { let c = (y - y0) * rw + x - x0; (stamp[c] == epoch).then(|| slot[c] as usize) }
-                else { indices.binary_search(&(y * w + x)).ok() }
-            };
-            let out = &scratch.out;
-            let gather = |k2: usize, cell: &mut FlowNext| {
-                let i = index(k2);
-                let (x, y) = (i % w, i / w);
-                let (v, s) = (wet.vol[i], wet.solv[i] / COAT_UM);
-                let l = v + s;
-                let gone: f32 = out[k2].iter().sum();
-                let from = [
-                    (x > 0 && x > x0).then(|| (x - 1, y, 1usize)),
-                    (x + 1 < x1).then(|| (x + 1, y, 0usize)),
-                    (y > 0 && y > y0).then(|| (x, y - 1, 3usize)),
-                    (y + 1 < y1).then(|| (x, y + 1, 2usize)),
-                ];
-                let mut any_in = false;
-                for &(fx, fy, d) in from.iter().flatten() {
-                    if let Some(ki) = at(fx, fy) && out[ki][d] > 0.0 { any_in = true; break; }
-                }
-                cell.lat_dirty = false;
-                if gone <= 0.0 && !any_in {
-                    let cure = cure_of(i);
-                    let hide = wet.hide[i];
-                    let flowing = if drain { v * (1.0 - hide[7].clamp(0.0, 1.0)) } else { v };
-                    cell.changed = false;
-                    cell.mob = mob_of(flowing, s, cure);
-                    return;
-                }
-                let keep = if l > 0.0 { ((l - gone) / l).max(0.0) } else { 0.0 };
-                let (mut pv, mut ps, mut hide, mut cure) = (v * keep, s * keep, wet.hide[i], cure_of(i));
-                let pk = packed(wet, i);
-                if pk > 0.0 && gone > 0.0 {
-                    let lm = l - v * pk;
-                    let (pl, sl) = (gone * v * (1.0 - pk) / lm, gone * s / lm);
-                    (pv, ps) = ((v - pl).max(0.0), (s - sl).max(0.0));
-                    if pv > 1e-9 {
-                        let top = crate::bristle::surface_oil(&hide);
-                        hide[4] = ((hide[4] * v - top * pl) / pv).max(0.0);
-                        hide[7] = (pk * v / pv).min(1.0);
-                    }
-                }
-                let init_lat = |cell: &mut FlowNext| {
-                    if !cell.lat_dirty {
-                        cell.lat.copy_prefix_from(&wet.lat[i], lat_len);
-                        cell.lat.parts.clone_from(&wet.lat[i].parts);
-                        if !cell.lat.layers.is_empty() { cell.lat.layers.clear(); }
-                        cell.lat_dirty = true;
-                    }
-                };
-                let (mut qin, mut thin) = (0.0f32, 0.0f32);
-                if any_in {
-                    for &(fx, fy, d) in from.iter().flatten() {
-                        let Some(ki) = at(fx, fy) else { continue };
-                        let q = out[ki][d];
-                        if q <= 0.0 { continue; }
-                        let j = fy * w + fx;
-                        let vj = wet.vol[j] * (1.0 - packed(wet, j));
-                        let lj = vj + wet.solv[j] / COAT_UM;
-                        if lj <= 0.0 { continue; }
-                        let (qp, qs) = (q * vj / lj, q * (wet.solv[j] / COAT_UM) / lj);
-                        if qp > 0.0 {
-                            init_lat(cell);
-                            qin += qp;
-                            thin += qp * th_of(j);
-                            cure = if pv + qp > 0.0 { cure + (cure_of(j) - cure) * qp / (pv + qp) } else { cure };
-                            let hj = wet.hide[j];
-                            let hj = if drain { let mut h = crate::bristle::fluid_of(hj); h[4] = crate::bristle::surface_oil(&hj); h } else { hj };
-                            mix_into_n(&mut pv, &mut cell.lat, &mut hide, qp, &wet.lat[j], hj, lat_len);
-                        }
-                        ps += qs;
-                    }
-                }
-                let mut cap = if soaks { absorb[i] } else { 0.0 };
-                if soaks && qin > 0.0 {
-                    let scatter = hide[0];
-                    pv = crate::bristle::ground_drain(&mut cap, pv, &mut hide);
-                    if e9 && scatter > 0.0 {
-                        init_lat(cell);
-                        cell.lat.concentrate(hide[0] / scatter);
-                    }
-                }
-                let cure = if pv <= 0.0 { 0.0 } else { cure };
-                let own = th_of(i);
-                let th_in = if qin <= 0.0 { own } else if own > 0.0 && v * keep > 0.0 { (own * v * keep + thin) / (v * keep + qin) } else { thin / qin };
-                let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
-                (cell.pv, cell.ps, cell.hide, cell.cure, cell.changed, cell.mob, cell.th_in, cell.cap) =
-                    (pv, ps, hide, cure, true, mob_of(flowing, ps, cure), th_in, cap);
-            };
-            if scratch.next.len() < len { scratch.next.resize_with(len, FlowNext::default); }
-            if parallel {
-                scratch.next[..len].par_iter_mut().enumerate().for_each(|(k2, cell)| gather(k2, cell));
-            } else {
-                for (k2, cell) in scratch.next[..len].iter_mut().enumerate() { gather(k2, cell); }
-            }
-
+            // Sorted cells only read neighbours up to one row away. Hold that
+            // row back until the next band has finished gathering from it.
             m_max = 0.0;
             scratch.active.clear();
-            for (k2, cell) in scratch.next[..len].iter_mut().enumerate() {
-                let i = if sparse { scratch.indices[k2] } else { (y0 + k2 / rw) * w + x0 + k2 % rw };
-                if cell.mob > 0.0 {
-                    m_max = m_max.max(cell.mob);
-                    scratch.active.push(i);
+            let mut pending = 0;
+            for start in (0..len).step_by(band.max(w)) {
+                let end = len.min(start.saturating_add(band.max(w)));
+                let count = pending + end - start;
+                if scratch.next.len() < count { scratch.next.resize_with(count, FlowNext::default); }
+                let wet = &self.wet;
+                let absorb = &self.absorb;
+                let cure_of = |i: usize| if timed { wet.clock.px[i].cure } else { 0.0 };
+                let th_of = |i: usize| if timed { wet.clock.px[i].th } else { 0.0 };
+                let (slot, stamp, epoch) = (&scratch.slot, &scratch.stamp, scratch.epoch);
+                let at = |x: usize, y: usize| -> Option<usize> {
+                    if !sparse { Some((y - y0) * rw + x - x0) }
+                    else if use_slot { let c = (y - y0) * rw + x - x0; (stamp[c] == epoch).then(|| slot[c] as usize) }
+                    else { indices.binary_search(&(y * w + x)).ok() }
+                };
+                let out = &scratch.out;
+                let gather = |k2: usize, cell: &mut FlowNext| {
+                    let i = index(k2);
+                    let (x, y) = (i % w, i / w);
+                    let (v, s) = (wet.vol[i], wet.solv[i] / COAT_UM);
+                    let l = v + s;
+                    let gone: f32 = out[k2].iter().sum();
+                    let from = [
+                        (x > 0 && x > x0).then(|| (x - 1, y, 1usize)),
+                        (x + 1 < x1).then(|| (x + 1, y, 0usize)),
+                        (y > 0 && y > y0).then(|| (x, y - 1, 3usize)),
+                        (y + 1 < y1).then(|| (x, y + 1, 2usize)),
+                    ];
+                    let mut any_in = false;
+                    for &(fx, fy, d) in from.iter().flatten() {
+                        if let Some(ki) = at(fx, fy) && out[ki][d] > 0.0 { any_in = true; break; }
+                    }
+                    cell.lat_dirty = false;
+                    if gone <= 0.0 && !any_in {
+                        let cure = cure_of(i);
+                        let hide = wet.hide[i];
+                        let flowing = if drain { v * (1.0 - hide[7].clamp(0.0, 1.0)) } else { v };
+                        cell.changed = false;
+                        cell.mob = mob_of(flowing, s, cure);
+                        return;
+                    }
+                    let keep = if l > 0.0 { ((l - gone) / l).max(0.0) } else { 0.0 };
+                    let (mut pv, mut ps, mut hide, mut cure) = (v * keep, s * keep, wet.hide[i], cure_of(i));
+                    let pk = packed(wet, i);
+                    if pk > 0.0 && gone > 0.0 {
+                        let lm = l - v * pk;
+                        let (pl, sl) = (gone * v * (1.0 - pk) / lm, gone * s / lm);
+                        (pv, ps) = ((v - pl).max(0.0), (s - sl).max(0.0));
+                        if pv > 1e-9 {
+                            let top = crate::bristle::surface_oil(&hide);
+                            hide[4] = ((hide[4] * v - top * pl) / pv).max(0.0);
+                            hide[7] = (pk * v / pv).min(1.0);
+                        }
+                    }
+                    let init_lat = |cell: &mut FlowNext| {
+                        if !cell.lat_dirty {
+                            cell.lat.copy_prefix_from(&wet.lat[i], lat_len);
+                            cell.lat.parts.clone_from(&wet.lat[i].parts);
+                            if !cell.lat.layers.is_empty() { cell.lat.layers.clear(); }
+                            cell.lat_dirty = true;
+                        }
+                    };
+                    let (mut qin, mut thin) = (0.0f32, 0.0f32);
+                    if any_in {
+                        for &(fx, fy, d) in from.iter().flatten() {
+                            let Some(ki) = at(fx, fy) else { continue };
+                            let q = out[ki][d];
+                            if q <= 0.0 { continue; }
+                            let j = fy * w + fx;
+                            let vj = wet.vol[j] * (1.0 - packed(wet, j));
+                            let lj = vj + wet.solv[j] / COAT_UM;
+                            if lj <= 0.0 { continue; }
+                            let (qp, qs) = (q * vj / lj, q * (wet.solv[j] / COAT_UM) / lj);
+                            if qp > 0.0 {
+                                init_lat(cell);
+                                qin += qp;
+                                thin += qp * th_of(j);
+                                cure = if pv + qp > 0.0 { cure + (cure_of(j) - cure) * qp / (pv + qp) } else { cure };
+                                let hj = wet.hide[j];
+                                let hj = if drain { let mut h = crate::bristle::fluid_of(hj); h[4] = crate::bristle::surface_oil(&hj); h } else { hj };
+                                mix_into_n(&mut pv, &mut cell.lat, &mut hide, qp, &wet.lat[j], hj, lat_len);
+                            }
+                            ps += qs;
+                        }
+                    }
+                    let mut cap = if soaks { absorb[i] } else { 0.0 };
+                    if soaks && qin > 0.0 {
+                        let scatter = hide[0];
+                        pv = crate::bristle::ground_drain(&mut cap, pv, &mut hide);
+                        if e9 && scatter > 0.0 {
+                            init_lat(cell);
+                            cell.lat.concentrate(hide[0] / scatter);
+                        }
+                    }
+                    let cure = if pv <= 0.0 { 0.0 } else { cure };
+                    let own = th_of(i);
+                    let th_in = if qin <= 0.0 { own } else if own > 0.0 && v * keep > 0.0 { (own * v * keep + thin) / (v * keep + qin) } else { thin / qin };
+                    let flowing = if drain { pv * (1.0 - hide[7].clamp(0.0, 1.0)) } else { pv };
+                    (cell.pv, cell.ps, cell.hide, cell.cure, cell.changed, cell.mob, cell.th_in, cell.cap) =
+                        (pv, ps, hide, cure, true, mob_of(flowing, ps, cure), th_in, cap);
+                };
+                let cells = &mut scratch.next[pending..count];
+                if parallel {
+                    cells.par_iter_mut().enumerate().for_each(|(k, cell)| gather(start + k, cell));
+                } else {
+                    for (k, cell) in cells.iter_mut().enumerate() { gather(start + k, cell); }
                 }
-                if !cell.changed { continue; }
-                let (x, y) = (i % w, i / w);
-                moved = Some(match moved {
-                    None => (x, y, x + 1, y + 1),
-                    Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x + 1), d.max(y + 1)),
-                });
-                let was_bare = self.wet.vol[i] < 1e-5;
-                self.wet.vol[i] = cell.pv;
-                if cell.ps > 0.0 && self.wet.solv[i] <= 0.0 { solvent.push(i); }
-                self.wet.solv[i] = cell.ps * COAT_UM;
-                if cell.lat_dirty {
-                    let dst = &mut self.wet.lat[i];
-                    dst.copy_prefix_from(&cell.lat, lat_len);
-                    dst.parts.clone_from(&cell.lat.parts);
-                }
-                if !self.wet.lat[i].layers.is_empty() {
-                    self.wet.lat[i].layers = Vec::new();
-                }
-                self.wet.hide[i] = cell.hide;
-                if soaks { self.absorb[i] = cell.cap; }
-                if was_bare && cell.pv >= 1e-5 { self.wet.cover[i] = 1.0; }
-                if timed {
-                    let p = &mut self.wet.clock.px[i];
-                    p.cure = cell.cure;
-                    if !was_bare {
-                        p.seen = cell.pv;
-                    } else if cell.th_in > 0.0 {
-                        p.th = cell.th_in;
-                        if cell.pv >= 1e-5 {
-                            (p.seen, p.lev) = (cell.pv, if e9 { 0.0 } else { crate::surface::SET_TIME * crate::drying::fluid(cell.cure) });
+                let keep = if end == len { 0 } else { w };
+                for (k, cell) in scratch.next[..count - keep].iter_mut().enumerate() {
+                    let i = index(start - pending + k);
+                    if cell.mob > 0.0 {
+                        m_max = m_max.max(cell.mob);
+                        scratch.active.push(i);
+                    }
+                    if !cell.changed { continue; }
+                    let (x, y) = (i % w, i / w);
+                    moved = Some(match moved {
+                        None => (x, y, x + 1, y + 1),
+                        Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x + 1), d.max(y + 1)),
+                    });
+                    let was_bare = self.wet.vol[i] < 1e-5;
+                    self.wet.vol[i] = cell.pv;
+                    if cell.ps > 0.0 && self.wet.solv[i] <= 0.0 { solvent.push(i); }
+                    self.wet.solv[i] = cell.ps * COAT_UM;
+                    if cell.lat_dirty {
+                        let dst = &mut self.wet.lat[i];
+                        dst.copy_prefix_from(&cell.lat, lat_len);
+                        dst.parts.clone_from(&cell.lat.parts);
+                    }
+                    if !self.wet.lat[i].layers.is_empty() {
+                        self.wet.lat[i].layers = Vec::new();
+                    }
+                    self.wet.hide[i] = cell.hide;
+                    if soaks { self.absorb[i] = cell.cap; }
+                    if was_bare && cell.pv >= 1e-5 { self.wet.cover[i] = 1.0; }
+                    if timed {
+                        let p = &mut self.wet.clock.px[i];
+                        p.cure = cell.cure;
+                        if !was_bare {
+                            p.seen = cell.pv;
+                        } else if cell.th_in > 0.0 {
+                            p.th = cell.th_in;
+                            if cell.pv >= 1e-5 {
+                                (p.seen, p.lev) = (cell.pv, if e9 { 0.0 } else { crate::surface::SET_TIME * crate::drying::fluid(cell.cure) });
+                            }
                         }
                     }
                 }
+                if keep != 0 { scratch.next[..count].rotate_right(keep); }
+                pending = keep;
             }
         }
         if solvent.len() != original_len {
@@ -377,6 +392,38 @@ mod tests {
     use crate::canvas::Canvas;
     use crate::color::hex;
     use crate::wet::Paint;
+
+    #[test]
+    fn banded_flow_matches_one_pass_across_dense_and_sparse_boundaries() {
+        for stride in [1, 17] {
+            let mut original = Canvas::new(120, 1.0, hex("#d8cdb8")).with_engine(9).with_drain(true);
+            original.prime(hex("#b9a98c"), 0.9, 40.0, 0.6, 0.0, 7);
+            original.wet.ensure_solvent();
+            let indices: Vec<_> = (0..original.wet.vol.len()).step_by(stride).collect();
+            let paint = Paint::new(hex("#9a5a2a"), 0.85, 0.8).with_thinner(0.5);
+            for &i in &indices {
+                original.wet.vol[i] = 0.5 + (i % 7) as f32 * 0.1;
+                original.wet.solv[i] = super::COAT_UM * 0.3;
+                original.wet.lat[i] = paint.latent();
+                original.wet.hide[i] = paint.prop();
+            }
+            let run = |band| {
+                let mut c = original.clone();
+                let mut solvent = indices.clone();
+                c.spread_banded(0.1, &mut solvent, band);
+                assert!(c.wet.vol != original.wet.vol);
+                let mut bytes = Vec::new();
+                c.write_state(&mut bytes, "").unwrap();
+                (solvent, bytes)
+            };
+            let expected = run(usize::MAX);
+            for band in [120, 127, 1027] {
+                let (solvent, bytes) = run(band);
+                assert_eq!(solvent, expected.0);
+                assert!(bytes == expected.1, "stride {stride}, band {band}");
+            }
+        }
+    }
 
     #[test]
     fn drained_flow_conserves_integrated_scattering_and_keeps_packed_paint() {

@@ -7,14 +7,17 @@ use std::thread::JoinHandle;
 
 type Work = Box<dyn FnOnce(&AtomicBool) -> Result<(), String> + Send>;
 
-pub fn enabled() -> bool { std::env::var("EASEL_ASYNC_DISPLAY").is_ok_and(|v| v == "1") }
+pub fn enabled() -> bool {
+    std::env::var("EASEL_ASYNC_DISPLAY").is_ok_and(|v| v == "1")
+}
 
 pub fn new_look(dir: &Path, png: &[u8]) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     loop {
         let mut random = [0u8; 16];
         std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut random)).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("{}.png", crate::save::hex_bytes(&random)));
+        let name = random.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let path = dir.join(format!("{name}.png"));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
                 if let Err(e) = f.write_all(png).and_then(|_| f.sync_all()) {
@@ -30,7 +33,17 @@ pub fn new_look(dir: &Path, png: &[u8]) -> Result<PathBuf, String> {
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    crate::save::atomic_write(path, |f| f.write_all(bytes).map_err(|e| e.to_string()))
+    let pending = path.with_extension("display-part");
+    let result = (|| {
+        let mut f = std::fs::File::create(&pending)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&pending, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&pending);
+    }
+    result.map_err(|e| format!("{}: {e}", path.display()))
 }
 
 pub struct Publication {
@@ -40,16 +53,16 @@ pub struct Publication {
 
 impl Publication {
     pub fn new(views: Vec<(View, PathBuf)>) -> Result<Self, String> {
-        let mut pub_ = Self { views, pending: Vec::new() };
-        for (_, path) in &pub_.views {
+        let mut publication = Self { views, pending: Vec::new() };
+        for (_, path) in &publication.views {
             let dir = path.parent().ok_or("display path needs a directory")?.join(".display");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let marker = dir.join(path.file_name().ok_or("display path needs a filename")?);
             let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&marker).map_err(|e| e.to_string())?;
-            pub_.pending.push(marker);
+            publication.pending.push(marker);
             file.write_all(b"pending\n").map_err(|e| e.to_string())?;
         }
-        Ok(pub_)
+        Ok(publication)
     }
 
     fn write(&self, preset: &DisplayPreset, path: &Path, png: &[u8]) -> Result<(), String> {
@@ -58,30 +71,41 @@ impl Publication {
         atomic_write(&dir.join(path.file_name().ok_or("display path needs a filename")?), png)
     }
 
-    pub fn render(mut self, optics: paint::PreparedOptics, cancel: &AtomicBool) -> Result<(), String> {
-        for preset in crate::look::DISPLAY_PRESETS {
-            if cancel.load(Ordering::Acquire) { return Ok(()); }
-            let seen = optics.seen_lit(preset.light.0, preset.light.1, 1.0);
-            for (view, path) in &self.views {
-                if cancel.load(Ordering::Acquire) { return Ok(()); }
-                let mut lit = view.clone();
-                lit.light = Some(preset.light);
-                let (_, _, png) = crate::look::render_pixels(optics.frame(), &lit, &seen)?;
-                self.write(&preset, path, &png)?;
-            }
-        }
-        if cancel.load(Ordering::Acquire) { return Ok(()); }
+    fn complete(mut self) -> Result<(), String> {
         while let Some(path) = self.pending.last() {
             atomic_write(path, b"ready\n")?;
             self.pending.pop();
         }
         Ok(())
     }
+
+    pub fn render(self, optics: &paint::PreparedOptics, cancel: &AtomicBool) -> Result<(), String> {
+        for preset in crate::look::DISPLAY_PRESETS {
+            if cancel.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            for (view, path) in &self.views {
+                if cancel.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                let mut lit = view.clone();
+                lit.light = Some(preset.light);
+                let (_, _, png) = crate::look::render_prepared(optics, &lit)?;
+                self.write(&preset, path, &png)?;
+            }
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.complete()
+    }
 }
 
 impl Drop for Publication {
     fn drop(&mut self) {
-        for path in &self.pending { let _ = atomic_write(path, b"failed\n"); }
+        for path in &self.pending {
+            let _ = atomic_write(path, b"failed\n");
+        }
     }
 }
 
@@ -97,7 +121,7 @@ impl Pool {
     pub fn configured() -> Result<Self, String> {
         let limit = rayon::current_num_threads();
         let threads = match std::env::var("EASEL_DISPLAY_THREADS") {
-            Ok(v) => v.parse::<usize>().ok().filter(|n| *n > 0 && *n <= limit).ok_or_else(|| format!("EASEL_DISPLAY_THREADS must be from 1 to {limit}"))?,
+            Ok(value) => value.parse::<usize>().ok().filter(|n| *n > 0 && *n <= limit).ok_or_else(|| format!("EASEL_DISPLAY_THREADS must be from 1 to {limit}"))?,
             Err(std::env::VarError::NotPresent) => limit.min(4),
             Err(e) => return Err(e.to_string()),
         };
@@ -111,10 +135,12 @@ impl Pool {
         release.send(()).unwrap();
         release.send(()).unwrap();
         let cancel = Arc::new(AtomicBool::new(false));
-        let (stopped, available) = (cancel.clone(), release.clone());
+        let stopped = cancel.clone();
+        let available = release.clone();
         let worker = std::thread::Builder::new().name("display".into()).spawn(move || {
             for job in incoming {
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render.install(|| job(&stopped)))) {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render.install(|| job(&stopped))));
+                match result {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => eprintln!("warning: display companions: {e}"),
                     Err(_) => eprintln!("warning: display companion worker panicked"),
@@ -128,8 +154,11 @@ impl Pool {
     pub fn submit(&self, capture: impl FnOnce() -> Result<Work, String>) -> Result<(), String> {
         self.slots.recv().map_err(|e| e.to_string())?;
         let work = match capture() {
-            Ok(w) => w,
-            Err(e) => { let _ = self.release.send(()); return Err(e); }
+            Ok(work) => work,
+            Err(e) => {
+                let _ = self.release.send(());
+                return Err(e);
+            }
         };
         self.jobs.as_ref().ok_or("display pool is closed")?.send(work).map_err(|e| e.to_string())
     }
@@ -139,12 +168,18 @@ impl Pool {
         self.submit(|| Ok(Box::new(move |_| sent.send(()).map_err(|e| e.to_string()))))?;
         done.recv().map_err(|e| e.to_string())
     }
+
+    fn join(&mut self) {
+        self.jobs.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
 }
 
 impl Drop for Pool {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
-        self.jobs.take();
-        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+        self.join();
     }
 }

@@ -24,14 +24,14 @@ const PART_KEYS: &[&str] = &["side", "share", "streak"];
 const EDGE_KEYS: &[&str] = &["found", "soft", "lost", "period", "seed", "quality", "waver", "reach"];
 const GESTURE_REACH: f32 = 20_000.0;
 const MAX_WAIT_MIN: f64 = 10.0 * 365.25 * 24.0 * 60.0;
-const GC_EVERY_BYTES: usize = 128 << 20;
+const GC_EVERY_BYTES: usize = mask_cache::HOT_BYTES;
 
 const CANVAS_HELP: &str = "canvas{size=<mm>, aspect=<width / height>, linen=<threads per cm>, ground={{pile={{\"<tube>\", <parts>}, ...}, um=<µm>, apply=\"<knife|roller|brush>\"}, ...}, seed=<n>}\n  size: width in mm; aspect: width / height; linen: threads per cm (or {warp, weft});\n  ground: layers bottom first, each a pile of tubes, a thickness in µm and how it is put on (\"knife\", \"roller\" or \"brush\"; a knife takes texture=0..1)\n  or paper={grammage=, tone={{\"<tube>\", <parts>}, ...}, felt={cell=, depth=}|false, laid={per_cm=, chain=, deficit=}, ...} instead of linen: a sheet of paper (a ground is then optional)\n  or raw=\"cotton duck\" (or \"linen\") and no ground: the bare cloth (engine 3)";
 
 pub struct Studio {
     pub(crate) drying_feedback: crate::pass_feedback::DryingFeedback,
     pub width: usize, pub paper: bool, pub live: bool,
-    pub canvas: Option<Canvas>, pub recording_ground: u64,
+    pub canvas: crate::session::LiveCanvas, pub recording_ground: u64,
     pub style: Option<Rc<Style>>, pub setup: Option<String>, pub canvas_src: Option<String>,
     pub seed: u64, pub chunk: u64, pub calls: u64, pub mark_effects: u64,
     pub clock: f64, pub clock0: f64, pub field_secs: f64, pub rng: Rng,
@@ -48,7 +48,7 @@ fn live_tools<T>(v: &mut Vec<Weak<RefCell<T>>>) -> Vec<Rc<RefCell<T>>> {
 impl Studio {
     pub fn new(width: usize, tubes: Palette) -> Self {
         let board = crate::board::Board { refuses_full: tubes.full_palette_refuses, ..Default::default() };
-        Studio { drying_feedback: Default::default(), width, paper: false, live: false, canvas: None, recording_ground: 0, style: None, setup: None, canvas_src: None, seed: 1, chunk: 0, calls: 0, mark_effects: 0, clock: 0.0, clock0: 0.0, field_secs: 0.0, rng: Rng::new(1), brushes: Vec::new(), knives: Vec::new(), rags: Vec::new(), out: String::new(), view: None, hand: Default::default(), board, tubes: Rc::new(tubes) }
+        Studio { drying_feedback: Default::default(), width, paper: false, live: false, canvas: Default::default(), recording_ground: 0, style: None, setup: None, canvas_src: None, seed: 1, chunk: 0, calls: 0, mark_effects: 0, clock: 0.0, clock0: 0.0, field_secs: 0.0, rng: Rng::new(1), brushes: Vec::new(), knives: Vec::new(), rags: Vec::new(), out: String::new(), view: None, hand: Default::default(), board, tubes: Rc::new(tubes) }
     }
     pub fn begin(&mut self, n: u64) {
         (self.chunk, self.calls, self.mark_effects, self.field_secs) = (n, 0, 0, 0.0);
@@ -74,8 +74,8 @@ pub(crate) fn no_canvas() -> mlua::Error { mlua::Error::runtime("no canvas yet: 
 pub(crate) fn style(st: &S) -> Result<Rc<Style>> { st.borrow().style.clone().ok_or_else(no_canvas) }
 pub(crate) fn frame(st: &S) -> Result<Frame> { Ok(st.borrow().canvas.as_ref().ok_or_else(no_canvas)?.frame()) }
 pub(crate) fn current_frame(lua: &Lua) -> Result<Frame> { let st = lua.app_data_ref::<S>().ok_or_else(|| mlua::Error::runtime("no studio"))?; frame(&st) }
-fn tally_wipe(st: &S) { if let Some(c) = st.borrow_mut().canvas.as_mut() { c.tally_mut().wipe(); } }
-fn mark<R: time::EffectValue>(st: &S, f: impl FnOnce(&mut Canvas) -> R) -> Result<R> { time::verb(st, Verb::Marks, |s| Ok(f(s.canvas.as_mut().ok_or_else(no_canvas)?))) }
+fn tally_wipe(st: &S) -> Result<()> { if let Some(c) = st.borrow_mut().canvas.try_mut()? { c.tally_mut().wipe(); } Ok(()) }
+fn mark<R: time::EffectValue>(st: &S, target: time::Target<'_>, f: impl FnOnce(&mut Canvas) -> R) -> Result<R> { time::tool_verb(st, Verb::Marks, target, |s| Ok(f(s.canvas.edit()?))) }
 fn add_part(parts: &mut Vec<(usize, f32)>, i: usize, w: f32) {
     match parts.iter_mut().find(|p| p.0 == i) { Some(p) => p.1 += w, None => parts.push((i, w)) }
 }
@@ -295,10 +295,10 @@ impl UserData for KnifeU {
             let (carry, carried) = { let kb = k.k.borrow(); (0.5 * kb.fullness().min(1.0), kb.carried_parts().to_vec()) };
             let (paint, color) = brushload(&k.st, &p, &Value::Nil, "load", carry, &carried)?;
             k.k.borrow_mut().load(paint, amount);
-            time::trip(&k.st, color);
+            time::trip(&k.st, color)?;
             Ok(())
         });
-        m.add_method("wipe", |_, k, ()| { k.k.borrow_mut().wipe(); tally_wipe(&k.st); Ok(()) });
+        m.add_method("wipe", |_, k, ()| { k.k.borrow_mut().wipe(); tally_wipe(&k.st) });
         m.add_method("fullness", |_, k, ()| Ok(k.k.borrow().fullness()));
         for (name, lay) in [("lay", true), ("scrape", false)] {
             m.add_method(name, move |_, k, (pts, o): (Value, Option<Table>)| {
@@ -314,7 +314,7 @@ impl UserData for KnifeU {
                 }
                 if !pressure.0.is_finite() || !pressure.1.is_finite() || angle.is_some_and(|a| !a.is_finite()) { return err(format!("k:{name}: pressure and angle must be finite")); }
                 if let Err(e) = paint::Knife::check_path(&pts, k.st.borrow().width as f32 / 1000.0) { return err(format!("k:{name}: {e}")); }
-                mark(&k.st, |c| {
+                mark(&k.st, time::Target::Knife(&k.k), |c| {
                     c.knife(&mut k.k.borrow_mut(), &pts, pressure, angle, lay, lift);
                     if !lay && paper { c.scrape_pastel(k.k.borrow().width, edge, &pts, pressure, angle); }
                 })
@@ -333,12 +333,12 @@ fn brush_load(b: &Brush, p: &Value, amount: Option<f32>, extra: &Value, reload: 
         let (paint, color) = brushload(&b.st, p, &Value::Nil, what, carry, &carried)?;
         part.seed = b.st.borrow_mut().rng.next_u64();
         b.held.borrow_mut().load_part(paint, amount, &part);
-        time::trip(&b.st, color);
+        time::trip(&b.st, color)?;
         return Ok(());
     }
     let (paint, color) = brushload(&b.st, p, extra, what, carry, &carried)?;
     if reload { b.held.borrow_mut().reload(paint, amount); } else { b.held.borrow_mut().load(paint, amount); }
-    time::trip(&b.st, color);
+    time::trip(&b.st, color)?;
     Ok(())
 }
 
@@ -414,7 +414,7 @@ fn brush_gesture(b: &Brush, pts: Value, o: Option<Table>) -> Result<()> {
     let mut g = Gesture::new(path.iter().map(|p| (p.0, p.1)).collect()).pressure(1.0, 1.0).swell(knots).ramps(ra, rz);
     if let Some(or) = g_orient { g = g.orient(or); }
     if let Some(s) = shake { g = g.shake(s); }
-    mark(&b.st, |c| c.drag(&mut b.held.borrow_mut(), &g, clip.as_deref()))
+    mark(&b.st, time::Target::Brush(&b.held), |c| c.drag(&mut b.held.borrow_mut(), &g, clip.as_deref()))
 }
 
 impl UserData for Brush {
@@ -425,7 +425,7 @@ impl UserData for Brush {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_method("load", |_, b, (p, a, e): (Value, Option<f32>, Value)| brush_load(b, &p, a, &e, false));
         m.add_method("reload", |_, b, (p, a, e): (Value, Option<f32>, Value)| brush_load(b, &p, a, &e, true));
-        m.add_method("wipe", |_, b, frac: Option<f32>| { b.held.borrow_mut().wipe(frac.unwrap_or(0.85)); tally_wipe(&b.st); Ok(()) });
+        m.add_method("wipe", |_, b, frac: Option<f32>| { b.held.borrow_mut().wipe(frac.unwrap_or(0.85)); tally_wipe(&b.st) });
         m.add_method("fullness", |_, b, ()| Ok(b.held.borrow().fullness()));
         m.add_method("mark_width", |_, b, p: f32| Ok(b.held.borrow().tool.mark_width(p)));
         m.add_method("pressure_for", |_, b, w: f32| Ok(b.held.borrow().tool.pressure_for(w)));
@@ -442,7 +442,7 @@ impl UserData for Brush {
                 if let Some(s) = o.get::<Option<Vec<f32>>>("swell")? { g = g.swell(s); }
                 clip = mask_opt(&b.st, o.get("clip")?)?;
             }
-            mark(&b.st, |c| c.drag(&mut b.held.borrow_mut(), &g, clip.as_deref()))
+            mark(&b.st, time::Target::Brush(&b.held), |c| c.drag(&mut b.held.borrow_mut(), &g, clip.as_deref()))
         });
         m.add_method("gesture", |_, b, (pts, o): (Value, Option<Table>)| brush_gesture(b, pts, o));
         m.add_method("touch", |_, b, (x, y, o): (f32, f32, Option<Table>)| {
@@ -455,7 +455,7 @@ impl UserData for Brush {
                 if let Some(a) = num(o, "angle")? { t = t.angle(a); }
                 clip = mask_opt(&b.st, o.get("clip")?)?;
             }
-            mark(&b.st, |c| c.touch(&mut b.held.borrow_mut(), &t, clip.as_deref()))
+            mark(&b.st, time::Target::Brush(&b.held), |c| c.touch(&mut b.held.borrow_mut(), &t, clip.as_deref()))
         });
         m.add_method("spatter", |_, b, o: Table| {
             check_keys(&o, &["at", "toward", "spread", "force", "clip"], "spatter")?;
@@ -467,7 +467,7 @@ impl UserData for Brush {
             let spread = num_in(&o, "spread", 0.45, 0.0, 1.5, "spatter: spread is half the cone's angle in radians, 0 to 1.5")?;
             let force = num_in(&o, "force", 0.6, 0.0, 1.0, "spatter: force is how hard the flick is, 0 to 1")?;
             let (clip, sp) = (mask_opt(&b.st, o.get("clip")?)?, paint::Spatter { at, toward, spread, force, seed: b.st.borrow_mut().rng.next_u64() });
-            mark(&b.st, |c| c.spatter(&mut b.held.borrow_mut(), &sp, clip.as_deref()))
+            mark(&b.st, time::Target::Brush(&b.held), |c| c.spatter(&mut b.held.borrow_mut(), &sp, clip.as_deref()))
         });
         m.add_meta_method(MetaMethod::ToString, |_, b, ()| {
             let h = b.held.borrow();
@@ -488,8 +488,8 @@ fn add_dust<M: UserDataMethods<Brush>>(m: &mut M) {
         }
         let (width, full_w, full) = { let h = b.held.borrow(); (h.tool.mark_width(p), h.tool.width, h.fullness()) };
         if full > 0.02 { return err("b:dust: the brush has paint on it; a dry brush brushes pastel off (b:wipe(1) first)"); }
-        time::verb_dry(&b.st, Verb::Pass, |s| {
-            let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        time::dry_tool_verb(&b.st, Verb::Pass, time::Target::Brush(&b.held), |s| {
+            let c = s.canvas.edit()?;
             if let Err(e) = paint::Knife::check_path(&pts, c.frame().scale) { return err(format!("b:dust: {e}")); }
             let (w_mm, mut held) = (full_w * c.mm_per_unit(), b.held.borrow().pastel_mg);
             let (v, secs) = c.dust_pastel(width, tip, &pts, &mut held, paint::sheet::BRUSH_HOLDS_MG_MM3 * w_mm * 2.0 * 0.3 * w_mm);
@@ -520,7 +520,7 @@ impl UserData for PileU {
             check_set_out(&st, &add, "p:add")?;
             { let s = &mut *st.borrow_mut(); s.board.add(p.heap, &add, medium, &s.tubes).map_err(mlua::Error::runtime)?; }
             let now = resolve(&st, p.clone());
-            time::knife(&st, now.mix.color);
+            time::knife(&st, now.mix.color)?;
             Ok(now)
         });
         m.add_method("parts", |lua, p, ()| {
@@ -663,12 +663,16 @@ fn brushload(st: &S, p: &Value, extra: &Value, what: &str, carry: f32, parts: &[
 
 // ---------------------------------------------------------------- masks & noise
 
-#[derive(Clone)]
-pub struct M(pub Rc<Mask>);
+#[path = "mask_cache.rs"]
+mod mask_cache;
+pub use mask_cache::M;
+pub(crate) fn begin_chunk(lua: &Lua) {
+    GC.with(|g| *g.borrow_mut() = (Some(lua.weak()), 0));
+}
 
 pub(crate) fn mask_of(v: &Value) -> Result<Rc<Mask>> {
     match v {
-        Value::UserData(u) if u.is::<M>() => Ok(u.borrow::<M>()?.0.clone()),
+        Value::UserData(u) if u.is::<M>() => Ok(u.borrow::<M>()?.read()),
         o => err(format!("want a mask, got {}; use rect(100,100,200,200) or convert a drawn outline with o:mask() (closed), o:below()/o:above() (open), or o:band(10). Call the method: o.mask is not a mask", o.type_name())),
     }
 }
@@ -714,8 +718,8 @@ pub(crate) fn forbid_in_callback(op: &str) -> Result<()> {
     check_deadline()
 }
 
-pub(crate) fn wrap(m: Mask) -> M { note_bytes(m.data.len() * 4); M(Rc::new(m)) }
-pub(crate) fn wrap_heavy(m: Mask) -> M { note_bytes(m.data.len() * 16); M(Rc::new(m)) }
+pub(crate) fn wrap(m: Mask) -> M { note_bytes(m.data.len() * 4); M::new(m) }
+pub(crate) fn wrap_heavy(m: Mask) -> M { note_bytes(m.data.len() * 16); M::new(m) }
 pub(crate) fn note_bytes(bytes: usize) {
     let lua = GC.with(|g| { let mut g = g.borrow_mut(); g.1 += bytes; if g.1 > GC_EVERY_BYTES { g.1 = 0; g.0.as_ref().and_then(|w| w.try_upgrade()) } else { None } });
     if let Some(l) = lua { let _ = l.gc_collect(); }
@@ -724,36 +728,36 @@ pub(crate) fn note_bytes(bytes: usize) {
 impl UserData for M {
     fn add_methods<M_: UserDataMethods<Self>>(m: &mut M_) {
         macro_rules! m_wrap { ($($name:literal, $f:expr;)*) => { $( m.add_method($name, $f); )* }; }
-        macro_rules! m_bin { ($($mm:ident => $op:ident, $label:literal);*) => { $( m.add_meta_method(MetaMethod::$mm, |_, a, b: Value| { forbid_in_callback($label)?; Ok(wrap((*a.0).clone().$op(&*mask_of(&b)?))) }); )* }; }
+        macro_rules! m_bin { ($($mm:ident => $op:ident, $label:literal);*) => { $( m.add_meta_method(MetaMethod::$mm, |_, a, b: Value| { forbid_in_callback($label)?; Ok(wrap(a.copy().$op(&*mask_of(&b)?))) }); )* }; }
         m_wrap! {
-            "blur", |_, a, r: f32| { forbid_in_callback("mask:blur")?; Ok(wrap_heavy((*a.0).clone().blur(r))) };
-            "roughen", |_, a, (am, per, sd, ed): (f32, Option<f32>, Option<u32>, Option<f32>)| { forbid_in_callback("mask:roughen")?; Ok(wrap_heavy((*a.0).clone().roughen(sd.unwrap_or(1), per.unwrap_or(40.0), am, ed.unwrap_or(0.0)))) };
-            "offset", |_, a, d: f32| { forbid_in_callback("mask:offset")?; Ok(wrap_heavy(a.0.offset(d))) };
-            "grow", |_, a, d: f32| { forbid_in_callback("mask:grow")?; Ok(wrap_heavy(a.0.dilate(d))) };
-            "shrink", |_, a, d: f32| { forbid_in_callback("mask:shrink")?; Ok(wrap_heavy(a.0.erode(d))) };
-            "rim", |_, a, (w, s): (f32, Option<f32>)| { forbid_in_callback("mask:rim")?; Ok(wrap_heavy(a.0.rim(w, s.unwrap_or(1.0)))) };
-            "band", |_, a, (lo, hi, s): (f32, f32, Option<f32>)| { forbid_in_callback("mask:band")?; Ok(wrap((*a.0).clone().band(lo, hi, s.unwrap_or(1.0)))) };
-            "distance", |_, a, (): ()| { forbid_in_callback("mask:distance")?; Ok(wrap_heavy(a.0.distance())) };
-            "invert", |_, a, (): ()| { forbid_in_callback("mask:invert")?; Ok(wrap((*a.0).clone().invert())) };
+            "blur", |_, a, r: f32| { forbid_in_callback("mask:blur")?; Ok(wrap_heavy(a.copy().blur(r))) };
+            "roughen", |_, a, (am, per, sd, ed): (f32, Option<f32>, Option<u32>, Option<f32>)| { forbid_in_callback("mask:roughen")?; Ok(wrap_heavy(a.copy().roughen(sd.unwrap_or(1), per.unwrap_or(40.0), am, ed.unwrap_or(0.0)))) };
+            "offset", |_, a, d: f32| { forbid_in_callback("mask:offset")?; Ok(wrap_heavy(a.read().offset(d))) };
+            "grow", |_, a, d: f32| { forbid_in_callback("mask:grow")?; Ok(wrap_heavy(a.read().dilate(d))) };
+            "shrink", |_, a, d: f32| { forbid_in_callback("mask:shrink")?; Ok(wrap_heavy(a.read().erode(d))) };
+            "rim", |_, a, (w, s): (f32, Option<f32>)| { forbid_in_callback("mask:rim")?; Ok(wrap_heavy(a.read().rim(w, s.unwrap_or(1.0)))) };
+            "band", |_, a, (lo, hi, s): (f32, f32, Option<f32>)| { forbid_in_callback("mask:band")?; Ok(wrap(a.copy().band(lo, hi, s.unwrap_or(1.0)))) };
+            "distance", |_, a, (): ()| { forbid_in_callback("mask:distance")?; Ok(wrap_heavy(a.read().distance())) };
+            "invert", |_, a, (): ()| { forbid_in_callback("mask:invert")?; Ok(wrap(a.copy().invert())) };
         }
         m.add_method("soften", |lua, a, w: f32| {
             forbid_in_callback("mask:soften")?;
             let graded = lua.app_data_ref::<S>().is_some_and(|st| st.borrow().tubes.blend_at_masks);
-            Ok(wrap_heavy(if graded { a.0.soften_graded(move |_, _| w) } else { a.0.soften(move |_, _| w) }))
+            Ok(wrap_heavy(if graded { a.read().soften_graded(move |_, _| w) } else { a.read().soften(move |_, _| w) }))
         });
-        let area = |a: &M| a.0.data.iter().map(|&v| v as f64).sum::<f64>() / (a.0.f.scale as f64).powi(2);
-        m.add_method("at", |_, a, (x, y): (f32, f32)| Ok(a.0.sample(x, y)));
+        let area = |a: &M| a.area();
+        m.add_method("at", |_, a, (x, y): (f32, f32)| Ok(a.sample(x, y)));
         m.add_method("area", move |_, a, ()| Ok(area(a)));
         m.add_method("times", |_, a, g: Value| {
             forbid_in_callback("mask:times")?;
             match g {
-                Value::Function(f) => Ok(wrap((*a.0).clone().mul(&eval_mask(a.0.f, &f)?))),
-                v => Ok(wrap((*a.0).clone().mul(&*mask_of(&v)?))),
+                Value::Function(f) => Ok(wrap({ let mask = a.copy(); let field = eval_mask(mask.f, &f)?; mask.mul(&field) })),
+                v => Ok(wrap(a.copy().mul(&*mask_of(&v)?))),
             }
         });
         m.add_method("map", |_, a, f: Function| {
             forbid_in_callback("mask:map")?;
-            let mut out = (*a.0).clone();
+            let mut out = a.copy();
             let _cb = enter_callback();
             for (n, v) in out.data.iter_mut().enumerate() {
                 if n & 63 == 0 { check_deadline()?; }
@@ -762,7 +766,7 @@ impl UserData for M {
             Ok(wrap(out))
         });
         m_bin!(Add => union, "mask + mask"; Mul => mul, "mask * mask"; Sub => subtract, "mask - mask");
-        m.add_meta_method(MetaMethod::Unm, |_, a, ()| { forbid_in_callback("-mask")?; Ok(wrap((*a.0).clone().invert())) });
+        m.add_meta_method(MetaMethod::Unm, |_, a, ()| { forbid_in_callback("-mask")?; Ok(wrap(a.copy().invert())) });
         m.add_meta_method(MetaMethod::ToString, move |_, a, ()| Ok(format!("mask({:.0} sq units)", area(a))));
     }
 }
@@ -892,7 +896,7 @@ fn clip_opt(st: &S, o: &Table, limit: Option<Arc<Mask>>) -> Result<(Option<bool>
         Value::Nil => Ok((None, limit)),
         Value::Boolean(b) => Ok((Some(b), limit)),
         Value::UserData(u) if u.borrow::<M>().is_ok() => {
-            let m = (*paint_mask(st, u.borrow::<M>()?.0.clone())).clone();
+            let m = (*paint_mask(st, u.borrow::<M>()?.read())).clone();
             Ok((Some(false), Some(Arc::new(match limit { Some(l) => m.mul(&l), None => m }))))
         }
         v => err(format!("clip= is true, false or a mask, got {}", v.type_name())),
@@ -937,10 +941,10 @@ fn run_pass(
     time::verb(st, Verb::Pass, |s| {
         crate::pass_feedback::drying_pass(s, mask, fclip.as_deref(), bounds, verb);
         let before = s.canvas.as_ref().ok_or_else(no_canvas)?.tally();
-        let mut c = s.canvas.take().unwrap();
+        let mut c = s.canvas.take_for_pass()?;
         paint(s, &mut c);
         let made = c.tally().since(&before);
-        s.canvas = Some(c);
+        s.canvas.put_after_pass(c);
         crate::pass_feedback::pass(s, region, mask, fclip.as_deref(), &options, verb, made.strokes + made.touches);
         if let Some(b) = &board { s.board = b.lock().unwrap().clone(); }
         Ok(())
@@ -957,7 +961,7 @@ fn make_pile(st: &S, parts: Vec<(usize, f32)>, given: Vec<(String, f32)>, given_
         s.board.knife(parts, given_sum, medium, solvent, oil_rate, name).map_err(|crate::board::Full| mlua::Error::runtime(s.board.full(&s.tubes, what)))?
     };
     st.borrow_mut().board.heap_mut(heap).unwrap().thinner = thinner.unwrap_or(0.0);
-    time::knife(st, mix.color);
+    time::knife(st, mix.color)?;
     Ok(PileU { mix, medium, thinner, parts: given, heap, st: Some(st.clone()) })
 }
 
@@ -1195,7 +1199,8 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             s.rng = Rng::new(mixseed(seed, s.chunk, 0xC0FFEE));
             time::start(&mut c);
             s.recording_ground = crate::live_frames::ground_signature(&c);
-            (s.canvas, s.style) = (Some(c), Some(Rc::new(sty)));
+            s.canvas.install(Some(c));
+            s.style = Some(Rc::new(sty));
             s.canvas_src = Some(format!("canvas{}", lua_src(&Value::Table(o))?));
             s.setup = Some(format!("size={}, aspect={aspect}, {support}, seed={seed}", fmt_num(mm)));
         }
@@ -1357,7 +1362,6 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         let (seed, engine, drain, paper) = { let mut s = s1.borrow_mut(); (s.auto_seed(), s.tubes.engine, s.tubes.drain, s.paper) };
         let held = Rc::new(RefCell::new(Held::new(tool, seed).with_engine(engine).with_packing(drain)));
         s1.borrow_mut().brushes.push(Rc::downgrade(&held));
-        crate::replay_checkpoint::hold_tools(&s1);
         let b = Brush { held, st: s1.clone() };
         if paper { lua.create_any_userdata(b) } else { lua.create_userdata(b) }
     });
@@ -1368,7 +1372,6 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             let (engine, drain) = { let s = s1.borrow(); (s.tubes.engine, s.tubes.drain) };
             let k = Rc::new(RefCell::new(paint::Knife::new(width).with_engine(engine).with_packing(drain)));
             s1.borrow_mut().knives.push(Rc::downgrade(&k));
-            crate::replay_checkpoint::hold_tools(&s1);
             Ok(KnifeU { k, st: s1.clone() })
         });
     }
@@ -1377,7 +1380,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
     def!(g, "stipple", s1, move |_, (m, o): (Value, Table)| stipple(&s1, mask_of(&m)?, o));
     def!(g, "wait", s1, move |_, minutes: f64| {
         if !(0.0..=MAX_WAIT_MIN).contains(&minutes) { return err(format!("wait({minutes}): want minutes from 0 to {MAX_WAIT_MIN} (10 years); days are fine: wait(3 * 24 * 60)")); }
-        time::verb(&s1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.wait(minutes as f32); Ok(()) })?;
+        time::verb(&s1, Verb::Wait, |s| { s.canvas.edit()?.wait(minutes as f32); Ok(()) })?;
         Ok(time::time_of_day(s1.borrow().clock))
     });
     def!(g, "drying", s1, move |_, (x, y): (f32, f32)| {

@@ -36,7 +36,7 @@ fn draw_pts(pts: &Value, o: Option<&Table>, keys: &[&str], what: &str) -> Result
 
 fn dry_pass<T: crate::time::EffectValue>(st: &S, f: impl FnOnce(&mut Canvas) -> Result<(T, f64)>) -> Result<T> {
     crate::time::verb_dry(st, crate::time::Verb::Pass, |s| {
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         let (v, secs) = f(c)?;
         c.tally_mut().secs += secs;
         Ok(v)
@@ -159,7 +159,7 @@ fn emit_marks(lua: &Lua, st: &S, p: &Table, marks: &[Mark], seed: u64, stick: bo
     }
     let (lead, mut worn) = (lead_of(p)?, p.get::<Option<f32>>("worn")?.unwrap_or(0.0));
     let (drawn, worn) = crate::time::verb(st, crate::time::Verb::Pass, |s| {
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         let mut drawn = 0.0;
         for (k, m) in marks.iter().enumerate() { let d = c.draw(&lead, m, worn, seed.wrapping_add(k as u64 * 0x9E37)); worn += d; drawn += d; }
         c.tally_mut().draw(marks.len() as u64, drawn as f64);
@@ -257,7 +257,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
             o => return err(format!("erase: want a mask or points, got {}", o.type_name())),
         };
         let mut s = st1.borrow_mut();
-        s.canvas.as_mut().ok_or_else(no_canvas)?.erase(&m, strength);
+        s.canvas.edit()?.erase(&m, strength);
         s.mark_effects += 1;
         Ok(())
     });
@@ -265,7 +265,7 @@ pub fn install(lua: &Lua, st: S) -> Result<()> {
         let m = if a.is_nil() { None } else { Some(paint_mask_of(&st1, &a)?) };
         let mut s = st1.borrow_mut();
         let paper = s.paper;
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         if !c.drawing_optics() { c.fix_drawing(m.as_deref()); }
         if paper { c.fix_pastel(m.as_deref(), 0.15); }
         if c.drawing_optics() { c.fix_drawing(m.as_deref()); }
@@ -388,7 +388,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
             Value::Table(t) => { let parts = crate::api::parts_of(&s.tubes, &t, "lay_sheet tone")?.0; s.tubes.dry_color(&parts) }
             v => return err(format!("lay_sheet: tone is parts of tubes, {{{{\"lead white\", 3}}, ...}}, not a {}", v.type_name())),
         };
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         let paper = paint::paper::Paper { grammage, ..paint::paper::Paper::drawing(0) };
         let mu = c.mean_micro_um().unwrap_or(8.0);
         c.lay_sheet(&m, paper.caliper_um(), mu, tone).map_err(mlua::Error::runtime)?;
@@ -397,7 +397,7 @@ pub(crate) fn install_paper(lua: &Lua, st: S) -> Result<()> {
     });
     def!(lua, g, st, "lift_sheet", st1, move |_, ()| {
         let mut s = st1.borrow_mut();
-        let c = s.canvas.as_mut().ok_or_else(no_canvas)?;
+        let c = s.canvas.edit()?;
         if !c.lift_sheet() { return err("lift_sheet: no sheet lies on the picture"); }
         c.tally_mut().secs += 2.0;
         Ok(())

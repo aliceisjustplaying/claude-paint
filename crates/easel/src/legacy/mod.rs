@@ -78,7 +78,8 @@ pub fn canvas(lua: &Lua, st: &S, o: Table) -> Result<Value> {
         s.rng = paint::Rng::new(api::mixseed(seed, s.chunk, 0xC0FFEE));
         time::start(&mut c);
         s.recording_ground = crate::live_frames::ground_signature(&c);
-        (s.canvas, s.style) = (Some(c), Some(Rc::new(sty)));
+        s.canvas.install(Some(c));
+        s.style = Some(Rc::new(sty));
         let sz = num(&o, "size")?.map(|mm| format!(", size={mm}")).unwrap_or_default();
         let pn = palname.as_deref().map(|p| format!(", palette={p:?}")).unwrap_or_default();
         s.setup = Some(format!("legacy: style={name:?}{pn}, aspect={aspect}, seed={seed}{sz}"));
@@ -275,18 +276,18 @@ fn install(lua: &Lua, st: &S) -> Result<()> {
             k => return err(format!("pigment {k:?}: transparent, semi, opaque or varnish")),
         };
         let th = api::scalar_field(&st1, &o.get::<Option<Value>>("coats")?.unwrap_or(Value::Number(0.5)), support(m.as_deref(), f, 4.0), "coats")?;
-        time::verb(&st1, Verb::Wait, |s| { let c = s.canvas.as_mut().ok_or_else(no_canvas)?; c.dry(); c.glaze(&pig, m.as_deref(), th); Ok(()) })?;
+        time::verb(&st1, Verb::Wait, |s| { let c = s.canvas.edit()?; c.dry(); c.glaze(&pig, m.as_deref(), th); Ok(()) })?;
         st1.borrow_mut().mark_effects += 1;
         Ok(st1.borrow().clock)
     });
-    def!("dry", st1, move |_, ()| { time::verb(&st1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.dry(); Ok(()) })?; Ok(st1.borrow().clock) });
+    def!("dry", st1, move |_, ()| { time::verb(&st1, Verb::Wait, |s| { s.canvas.edit()?.dry(); Ok(()) })?; Ok(st1.borrow().clock) });
     def!("clock", st1, move |_, ()| { time::flush(&st1, true); Ok(st1.borrow().clock) });
     let sitting = Rc::new(std::cell::Cell::new((1u32, 0.0f64, paint::Tally::default())));
     let si = sitting.clone();
     def!("rest", st1, move |_, hours: Option<f64>| {
         let h = hours.unwrap_or(16.0);
         if !(0.0..=24.0 * 365.0).contains(&h) { return err("rest(hours): want 0 to a year of hours (default: overnight, 16)"); }
-        time::verb(&st1, Verb::Wait, |s| { s.canvas.as_mut().ok_or_else(no_canvas)?.wait((h * 60.0) as f32); Ok(()) })?;
+        time::verb(&st1, Verb::Wait, |s| { s.canvas.edit()?.wait((h * 60.0) as f32); Ok(()) })?;
         let tally = time::read("rest_tally", || Ok(st1.borrow().canvas.as_ref().ok_or_else(no_canvas)?.tally()))?;
         let mut s = st1.borrow_mut();
         s.hand = time::Hand::default();

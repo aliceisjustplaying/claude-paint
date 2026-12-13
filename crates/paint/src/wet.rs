@@ -307,10 +307,56 @@ impl Paint {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Pigments {
+    Blank(usize),
+    Pixels(Vec<Latent>),
+}
+
+impl Pigments {
+    pub fn len(&self) -> usize {
+        match self { Self::Blank(n) => *n, Self::Pixels(p) => p.len() }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Latent> {
+        (0..self.len()).map(|i| &self[i])
+    }
+
+    pub fn pixels_mut(&mut self) -> &mut [Latent] {
+        match self {
+            Self::Pixels(p) => p,
+            Self::Blank(n) => {
+                *self = Self::Pixels(vec![Latent::default(); *n]);
+                self.pixels_mut()
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn fill(&mut self, pigment: Latent) {
+        *self = Self::Pixels(vec![pigment; self.len()]);
+    }
+}
+
+impl std::ops::Index<usize> for Pigments {
+    type Output = Latent;
+    fn index(&self, i: usize) -> &Latent {
+        static ZERO: std::sync::LazyLock<Latent> = std::sync::LazyLock::new(Latent::default);
+        match self {
+            Self::Blank(n) => { assert!(i < *n); &ZERO }
+            Self::Pixels(p) => &p[i],
+        }
+    }
+}
+
+impl std::ops::IndexMut<usize> for Pigments {
+    fn index_mut(&mut self, i: usize) -> &mut Latent { &mut self.pixels_mut()[i] }
+}
+
 #[derive(Clone)]
 pub(crate) struct Wet {
     pub(crate) vol: Vec<f32>,
-    pub(crate) lat: Vec<Latent>,
+    pub(crate) lat: Pigments,
     pub(crate) hide: Vec<Prop>,
     pub(crate) stroke: Vec<u32>,
     pub(crate) touched: Vec<u32>,
@@ -327,7 +373,7 @@ pub(crate) struct Wet {
 impl Wet {
     pub fn new(n: usize) -> Self {
         Wet {
-            vol: vec![0.0; n], lat: vec![Latent::default(); n],
+            vol: vec![0.0; n], lat: Pigments::Blank(n),
             hide: vec![[0.0, 0.5, 1.0, 0.0, 1.0, PACKED_OIL, DRAINED_FLOOR, 0.0, OIL_VOLUME, 0.0]; n],
             stroke: vec![0; n], touched: vec![0; n], floor: vec![0.0; n], cover: vec![1.0; n],
             current: 0, dirty: None, clock: Default::default(), solv: Vec::new(), laid: Vec::new(), laid_id: Vec::new(),
@@ -410,7 +456,7 @@ impl Canvas {
         if v < 1e-5 { return self.px[i]; }
         let cover = bead_cover(self.wet.cover[i], v, self.px_mm() * 1000.0);
         if self.spectral_films() {
-            return self.backing.get(i).copied().unwrap_or_default().under(self.px[i]).over_wet(&self.wet.lat[i], self.wet.hide[i][0], v, cover).color;
+            return self.backing.get(i / self.f.w).map(|row| row.get(i % self.f.w)).unwrap_or_default().under(self.px[i]).over_wet(&self.wet.lat[i], self.wet.hide[i][0], v, cover).color;
         }
         over_latent(&self.wet.lat[i], self.wet.hide[i][0], self.px[i], v, cover, false, self.engine >= crate::PIGMENT_MIXER)
     }

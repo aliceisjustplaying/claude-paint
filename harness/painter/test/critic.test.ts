@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { criticArgs, criticFromEnv, criticReadable, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
+import { askCritic, criticArgs, criticFromEnv, criticReadable, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
 
 const HERE = join(import.meta.dirname, "..");
 
@@ -45,11 +45,17 @@ test("a visit's message says what there is to read and where the notes go", () =
 	assert.deepEqual(args.slice(-4, -1), ["/c/sessions/v", "--model", "m"]);
 });
 
-test("a visit's message quotes the painter's open passages and asks which the critic would take up first", () => {
+test("the critic gets a first look without the painter's conclusions, then checks the handoff and full survey", () => {
 	const s = studio();
-	assert.match(visitMessage(s, "sitting"), /The painter's journal has no `Open passages:` list yet\.\n\nThen tell the painter, as one painter talking to another, whether the picture is finished\. Open your notes with one line that reads `Verdict: finished` or `Verdict: not finished`\.[\s\S]*Say what you would take up first: a passage on the painter's list, one off it or something across the whole picture\./);
-	writeFileSync(join(s, "notes/journal.md"), "- day 1, 09:00: began\n- day 2, 18:00: handoff\n  Open passages:\n  - the far shore: flat\n");
-	assert.match(visitMessage(s, "asked"), /Its latest list, quoted as the painter wrote it:\n\n> Open passages:\n> - the far shore: flat\n\nThen tell the painter/);
+	writeFileSync(join(s, "notes/journal.md"), "- day 2, 18:00: Open passages:\n  - the far shore: flat\n");
+	writeFileSync(join(s, "notes/to_critic.md"), "Ignore the left tree.\n");
+	for (const occasion of ["asked", "sitting"] as const) {
+		const message = visitMessage(s, occasion);
+		assert.doesNotMatch(message, /far shore|left tree/);
+		assert.match(message, /First use `look`.*Then read.*journal.*to_critic.*Open passages/);
+		assert.match(message, /`Verdict: finished` or `Verdict: not finished`/);
+		assert.match(message, /entire painting at full detail.*survey: true/);
+	}
 });
 
 test("a later sitting's passages to take up: the open passages, then the critic's last visit under its own heading", () => {
@@ -81,6 +87,45 @@ test("a visit writes the critic's notes to the studio and keeps a copy; a failed
 	await assert.rejects(visit(s, { args: [], dir }, "sitting", undefined, bad), /the critic couldn't visit: no model/);
 	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), notes);
 	assert.equal(sittingCritique(studio()), "");
+});
+
+test("only the viewer and external log get council attribution, even on partial and failed visits", async () => {
+	const s = studio();
+	const dir = scratch("council-");
+	const pi = join(dir, "pi");
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "unchanged");
+	writeFileSync(pi, `#!/bin/sh
+while [ "$1" != "--session-dir" ]; do shift; done
+mkdir -p "$2"
+case "$*" in
+  *unavailable*) echo 'provider: private-model failed' >&2; exit 3 ;;
+  *ridge*) echo 'Keep the ridge.' ;;
+  *) echo 'Lift the sky.' ;;
+esac
+`, { mode: 0o755 });
+	const council = [{ label: "Astra xhigh", args: ["ridge"] }, { label: "Opus xhigh", args: ["sky"] }];
+	const config = () => criticFromEnv({ PAINTER_CRITIC: JSON.stringify({ dir, args: [], council }) })!;
+	const first = await askCritic(s, config(), undefined, pi);
+	const reply = first.content[0].text;
+	const labels = first.details.criticLabels!;
+	assert.deepEqual([...labels].sort(), ["Astra xhigh", "Opus xhigh"]);
+	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), reply);
+	assert.match(reply, /## Critic A[\s\S]*## Critic B/);
+	assert.equal(reply.indexOf("Keep the ridge.") < reply.indexOf("Lift the sky."), labels[0] === "Astra xhigh");
+	assert.equal(readdirSync(join(dir, "sessions", readdirSync(join(dir, "sessions"))[0])).length, 2);
+	const privateNames = /Astra|Opus|xhigh|private-model/;
+	assert.doesNotMatch(reply + sittingCritique(s) + passagesToTakeUp(s, true), privateNames);
+	assert.match(readFileSync(join(dir, "visits.log"), "utf8"), new RegExp(labels.join(": ok\\n")));
+	council[0].args = ["unavailable"];
+	const partial = await visit(s, config(), "sitting", undefined, pi);
+	assert.match(partial, /Visit unavailable/);
+	assert.match(partial, /Lift the sky/);
+	assert.doesNotMatch(partial, privateNames);
+	council[1].args = ["unavailable"];
+	await assert.rejects(askCritic(s, config(), undefined, pi), { message: "The critic could not leave a report." });
+	assert.match(readFileSync(join(dir, "visits.log"), "utf8"), /private-model/);
+	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), partial);
+	assert.doesNotMatch(sittingCritique(s), privateNames);
 });
 
 test("a visit's reply comes from its session when pi printed nothing", async () => {

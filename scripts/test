@@ -172,7 +172,8 @@ rust painting-store easel 'bin easel test' \
   painting_store::tests::store_publish_validate_and_atomic_recovery \
   save::tests::streaming_canvas_digest_preserves_fnv_bytes
 rust replay-checkpoints easel 'bin easel test' \
-  replay_checkpoint::tests::checkpoint_budget_and_trace_rollback
+  replay_checkpoint::tests::checkpoint_budget_is_per_record_not_per_history \
+  replay_checkpoint::tests::trace_rollback_discards_failed_events_and_restores_failure
 rust rollback-snapshot easel 'bin easel test' \
   session::tests::a_rollback_from_the_packed_canvas_leaves_the_same_bits
 rust painter-signals easel 'test painter_signals test'
@@ -198,7 +199,8 @@ rust paint-lib paint 'lib paint test' \
   palette::tests::boxes_packing_and_blotting \
   paper::tests::paper_lay_is_window_invariant \
   pastel::tests::pastel_stick_seat_wear_and_smudge_conserve \
-  prepared_optics::tests::normals_and_rounding_edge_cases \
+  prepared_optics::tests::row_normals_match_original_bits_at_borders_and_extreme_slopes \
+  prepared_optics::tests::row_preparation_preserves_material_lighting_within_tolerance_in_whole_and_cropped_frames \
   rag::tests::rag_lift_smear_and_drain_invariants \
   sheet::tests::sheet_and_drawing_optics_preserve_underlayers \
   skin::tests::skin_wrinkles_conserve_split_and_checkpoint \
@@ -219,11 +221,16 @@ rust easel-bin easel 'bin easel test' \
   api::draw_rag::tests::rag_engine_gating_and_full_face_note \
   api::tests::callback_mask_bomb_rejected_and_deadline_checked \
   api::tests::clip_carried_paint_and_math_random \
-  check::tests::color_surface_nonfinite_and_count_tolerances \
+  check::tests::visible_color_accepts_two_srgb_levels_at_every_pixel \
+  check::tests::visible_color_rejects_three_srgb_levels_in_any_channel \
+  check::tests::surface_uses_absolute_and_relative_tolerance \
+  check::tests::nonfinite_color_and_surface_never_match \
+  check::tests::color_and_surface_counts_must_match \
   look::tests::edges_and_crops_render \
   painting_store::tests::store_publish_validate_and_atomic_recovery \
   pass_feedback::tests::drying_queries_deduplicate_by_position \
-  replay_checkpoint::tests::checkpoint_budget_and_trace_rollback \
+  replay_checkpoint::tests::checkpoint_budget_is_per_record_not_per_history \
+  replay_checkpoint::tests::trace_rollback_discards_failed_events_and_restores_failure \
   save::tests::streaming_canvas_digest_preserves_fnv_bytes \
   session::image_tolerance::tests::numeric_fields_accept_rounding_and_reject_regressions_and_nonfinite_values \
   session::image_tolerance::tests::two_levels_pass_in_every_channel_and_three_fail \
@@ -238,6 +245,7 @@ rust easel-bin easel 'bin easel test' \
 known_rust knife-skim paint 'lib paint test' bristle::knife_skim::a_skimming_knife_keeps_its_light_on_wet_dark_paint
 check thinner-check2 "scripts/thinner_check2 $easel" '^check 2: PASS$'
 check easel-mcp 'uv run --no-project --script harness/easel_mcp/test_protocol.py ProtocolTests PreparationTests -v' "$unittest"
+check painter-image-history 'node --test --test-reporter=tap harness/painter/test/image-history.test.ts' '^# pass [1-9]'
 check painter-read 'node --experimental-strip-types --test --test-reporter=tap harness/painter/test/easel-client.test.ts' '^# pass [1-9][0-9]*$'
 check painter-easel-tools 'node --experimental-strip-types --test --test-reporter=tap harness/painter/test/easel-tools.test.ts' '^# pass [1-9]'
 check painter-journal "EASEL_BIN=$easel node --experimental-strip-types --test --test-reporter=tap harness/painter/test/journal.test.ts" '^# pass [1-9]'

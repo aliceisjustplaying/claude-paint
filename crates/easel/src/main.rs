@@ -608,6 +608,36 @@ fn serving_status<R>(listener: &UnixListener, status: impl Fn() -> Result<String
     Ok(r)
 }
 
+fn probe_region(c: &Canvas, optics: &paint::PreparedOptics, [px0, py0, px1, py1]: [usize; 4]) -> ([[f64; 3]; 2], [usize; 4]) {
+    let f = optics.frame();
+    let crop;
+    let (lit, stride) = match optics.prepared_light(GALLERY_LIGHT) {
+        Some(full) => (&full[py0 * f.w + px0..], f.w),
+        None => {
+            crop = optics.lit_region((px0, py0, px1, py1), GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+            (crop.as_slice(), px1 - px0)
+        }
+    };
+    let (mut sums, mut counts) = ([[0.0f64; 3]; 2], [0usize; 4]);
+    for y in py0..py1 {
+        for x in px0..px1 {
+            let i = y * f.w + x;
+            let j = (y - py0) * stride + (x - px0);
+            for (sum, pixel) in sums.iter_mut().zip([optics.color()[i], lit[j]]) {
+                for q in 0..3 {
+                    sum[q] += pixel[q] as f64;
+                }
+            }
+            counts[c.stage_at_index(i) as usize] += 1;
+        }
+    }
+    (sums, counts)
+}
+
+fn metadata_only(cmd: &str) -> bool {
+    matches!(cmd, "status" | "log" | "note" | "globals")
+}
+
 fn serve(args: &[String]) -> Result<(), String> {
     studio::serving();
     let name = args.first().ok_or("serve <name>")?.clone();
@@ -626,12 +656,35 @@ fn serve(args: &[String]) -> Result<(), String> {
         Err(e) => return Err(fatal(&sock, e)),
     };
     let _ = std::io::stdout().flush();
+    let idle = std::env::var("EASEL_IDLE_SECS").ok()
+        .and_then(|v| v.parse::<u32>().ok()).unwrap_or(120);
+    let idle = Duration::from_secs(idle as u64);
+    let mut last_use = Some(Instant::now());
     let (mut checking, mut pending) = (None::<check::Job>, std::collections::VecDeque::from(waiting));
 
     loop {
         let (mut conn, req) = match pending.pop_front() {
             Some(p) => p,
             None => {
+                // Sleep on the socket until a request arrives or the canvas
+                // goes idle. Queued work and running chunks always come first.
+                if !idle.is_zero() && let Some(t) = last_use {
+                    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+                    let remaining = idle.saturating_sub(t.elapsed()).min(Duration::from_secs(86400));
+                    if remaining.is_zero() {
+                        last_use = None;
+                        if let Err(e) = srv.rest_idle() {
+                            eprintln!("warning: keeping the idle canvas in memory ({e})");
+                        }
+                    } else {
+                        let timeout = Timespec::try_from(remaining).unwrap();
+                        match poll(&mut [PollFd::new(&l, PollFlags::IN)], Some(&timeout)) {
+                            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                            Err(e) => eprintln!("warning: idle timer unavailable ({e})"),
+                            Ok(_) => {}
+                        }
+                    }
+                }
                 let Ok((mut conn, _)) = l.accept() else { continue };
                 let _ = conn.set_read_timeout(Some(Duration::from_secs(60)));
                 match read_request(&mut conn) {
@@ -645,6 +698,7 @@ fn serve(args: &[String]) -> Result<(), String> {
         let mut parts = head.split('\t').map(str::to_string);
         let (cmd, args) = (parts.next().unwrap_or_default(), parts.collect::<Vec<_>>());
         if check::client_gone(&conn) { eprintln!("{cmd} skipped: the client went away before it ran"); continue; }
+        let uses_canvas = !metadata_only(&cmd) || (srv.scratch.is_none() && args.iter().any(|a| a == "--scratch"));
         if cmd == "check" {
             if let Some(j) = checking.take() { j.stop(); }
             match srv.check_input().and_then(|input| check::start(conn.try_clone().map_err(|e| e.to_string())?, input)) {
@@ -677,6 +731,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                 break;
             }
         }
+        if uses_canvas { last_use = Some(Instant::now()); }
         if let Some(sc) = srv.scratch.as_mut() && sc.s.stale && let Err(e) = sc.rebuild(&|_, _| {}) {
             eprintln!("warning: the scratch canvas couldn't be rebuilt ({e}); it is put away");
             srv.scratch = None;
@@ -946,7 +1001,7 @@ impl Server {
             let t0 = Instant::now();
             eprintln!("resuming chunk {}/{}", i + 1, chunks.len());
             self.run_chunk(chunk).map_err(|e| format!("session integrity: replay failed at chunk {}: {e}; refusing partial session", i + 1))?;
-            if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
+            if let Err(e) = self.record_replay(None) { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
             eprintln!("resumed chunk {}/{} {:.2}s", i + 1, chunks.len(), t0.elapsed().as_secs_f64());
             progress(i + 1, chunks.len());
         }
@@ -960,8 +1015,7 @@ impl Server {
 
     fn finish_commit(&mut self, changed: bool) {
         if changed {
-            self.record_frame();
-            if let Err(e) = self.record_replay() { eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}"); }
+            self.record_commit();
         }
         if let Err(e) = self.save_painting_effects() { eprintln!("warning: painting effects: {e}"); }
     }
@@ -1046,23 +1100,44 @@ impl Server {
         r
     }
 
-    fn record_replay(&mut self) -> Result<(), String> {
+    fn record_replay(&mut self, gallery: Option<&image::RgbImage>) -> Result<(), String> {
         let n = self.s.log.len();
         if n == 0 { return Ok(()); }
-        let (width, source) = (self.s.st.borrow().width, self.s.program(&self.name));
-        let id = self.replay.identity(&source, width)?;
-        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), n, &id))?;
+        let width = self.s.st.borrow().width;
+        let source = self.s.program(&self.name);
+        let identity = self.replay.identity(&source, width)?;
+        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), n, &identity, gallery))?;
         self.replay.completed(&session_dir(&self.name).join("replay.ckpt"), &self.s, &source, width)
     }
 
-    fn record_frame(&self) {
-        if !self.frames { return; }
+    /// The live JPEG and hand-time PNG see the same gallery light.
+    /// Keep their shared optics for the next look or probe as well.
+    fn record_commit(&mut self) {
         let n = self.s.log.len();
-        session::PROGRESS.keep(n);
-        let st = self.s.st.borrow();
-        let Some(c) = st.canvas.as_ref() else { return };
-        if let Err(e) = live_frames::write(c, st.recording_ground, &session_dir(&self.name).join("frames"), n) {
-            eprintln!("timelapse: chunk {n} committed, frame not saved: {e}");
+        let dir = session_dir(&self.name);
+        let gallery = self.s.canvas().map(|c| {
+            let f = c.window();
+            let optics = self.s.st.borrow().canvas.optics(true);
+            let fresh;
+            let pixels = match optics.prepared_light(GALLERY_LIGHT) {
+                Some(pixels) => pixels,
+                None => {
+                    fresh = optics.seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+                    &fresh
+                }
+            };
+            let image = image::RgbImage::from_raw(f.w as u32, f.h as u32, output::rgb8(pixels, f.w)).unwrap();
+            if self.frames {
+                session::PROGRESS.keep(n);
+                let ground = self.s.st.borrow().recording_ground;
+                if let Err(e) = live_frames::write(&c, ground, &dir.join("frames"), n, &image) {
+                    eprintln!("timelapse: chunk {n} committed, frame not saved: {e}");
+                }
+            }
+            image
+        });
+        if let Err(e) = self.record_replay(gallery.as_ref()) {
+            eprintln!("warning: chunk committed, replay checkpoint/frames not saved: {e}");
         }
     }
 
@@ -1092,15 +1167,15 @@ impl Server {
         Ok(v)
     }
 
-    fn submit_display<F>(&self, c: &Canvas, f: F) -> Result<String, String>
+    fn submit_display<F>(&self, f: F) -> Result<String, String>
     where F: FnOnce(paint::Frame, &[paint::Rgb]) -> Result<(String, Vec<(look::View, PathBuf)>), String> {
         let mut reply = None;
         self.display.as_ref().unwrap().submit(|| {
-            let optics = c.prepare_optics();
+            let optics = self.s.st.borrow().canvas.optics(false);
             let (out, views) = f(optics.frame(), optics.color())?;
             let publication = display::Publication::new(views)?;
             reply = Some(out);
-            Ok(Box::new(move |cancel| publication.render(optics, cancel)))
+            Ok(Box::new(move |cancel| publication.render(&optics, cancel)))
         })?;
         Ok(reply.unwrap())
     }
@@ -1161,18 +1236,19 @@ impl Server {
         if let Some(prev) = compare { return self.compare(&rest, &prev); }
         let (v, t0, c) = (self.view(&rest)?, Instant::now(), self.canvas_ref()?);
         if self.display.is_some() && v.display_eligible() {
-            return self.submit_display(&c, |frame, color| {
+            return self.submit_display(|frame, color| {
                 let (w, h, png) = look::render_pixels(frame, &v, color)?;
                 let path = display::new_look(&session_dir(&self.name), &png)?;
                 let scale = look::crop_scale(frame, &v, w, h)?;
                 Ok((format!("{} ({w}x{h}, {:.2}s){scale}\n", path.display(), t0.elapsed().as_secs_f64()), vec![(v, path)]))
             });
         }
-        let (w, h, png) = look::render(&c, &v)?;
+        let optics = self.s.st.borrow().canvas.optics(false);
+        let (w, h, png) = look::render_prepared(&optics, &v)?;
         let path = new_look(&session_dir(&self.name), &png)?;
         let scale = look::crop_scale(c.window(), &v, w, h)?;
         let reply = format!("{} ({w}x{h}, {:.2}s){scale}\n", path.display(), t0.elapsed().as_secs_f64());
-        look::companions(&c, &[(v, path)]);
+        look::companions(&optics, &[(v, path)]);
         Ok(reply)
     }
 
@@ -1198,9 +1274,13 @@ impl Server {
             }
             Ok((out, views))
         };
-        if self.display.is_some() && view.display_eligible() { return self.submit_display(&c, |_, color| render(color, true)); }
-        let (out, views) = render(&look::seen_for(&c, view.light), false)?;
-        look::companions(&c, &views);
+        if self.display.is_some() && view.display_eligible() { return self.submit_display(|_, color| render(color, true)); }
+        let optics = self.s.st.borrow().canvas.optics(false);
+        let (out, views) = match view.light {
+            Some((az, el)) => render(&optics.seen_lit(az, el, 1.0), false)?,
+            None => render(optics.color(), false)?,
+        };
+        look::companions(&optics, &views);
         Ok(out)
     }
 
@@ -1226,7 +1306,7 @@ impl Server {
             (i, ((b * f.scale).ceil() as usize).saturating_sub(lo).clamp(i + 1, n))
         };
         let ((px0, px1), (py0, py1)) = (span(x0, x1, f.x0, f.w), span(y0, y1, f.y0, f.h));
-        let (sums, counts) = c.probe_region([px0, py0, px1, py1], GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+        let (sums, counts) = probe_region(&c, &self.s.st.borrow().canvas.optics(false), [px0, py0, px1, py1]);
         let n = (px1 - px0) * (py1 - py0);
         let level = |v: f64| (paint::color::linear_to_srgb(v as f32) * 255.0).round().clamp(0.0, 255.0) as u8;
         let color = |sum: [f64; 3]| {
@@ -1325,14 +1405,34 @@ impl Server {
         Ok(())
     }
 
+    fn rest_idle(&mut self) -> std::io::Result<()> {
+        self.s.rest()?;
+        if let Some(sc) = &mut self.scratch { sc.s.rest()?; }
+        api::M::rest_idle();
+        // SAFETY: mi_collect operates on the calling thread's mimalloc heap
+        // and does not invalidate any live allocations.
+        let purge = || unsafe { libmimalloc_sys::mi_collect(true) };
+        rayon::broadcast(|_| purge());
+        purge();
+        Ok(())
+    }
+
+    /// Both painting commands and replay checks leave the scratch canvas on disk.
+    fn wake_painting(&mut self) -> Result<(), String> {
+        if let Some(sc) = self.scratch.as_mut() {
+            sc.s.rest().map_err(|e| format!("the scratch canvas couldn't be put aside: {e}"))?;
+        }
+        self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))
+    }
+
     fn check_input(&mut self) -> Result<check::Input, String> {
         self.ready()?;
-        self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))?;
+        self.wake_painting()?;
         let st = self.s.st.borrow();
         Ok(check::Input {
             width: st.width, paper: st.paper, tubes: (*st.tubes).clone(),
             chunks: self.s.log.iter().map(|c| c.src.clone()).collect(),
-            live: st.canvas.as_ref().map(|a| (a.seen().iter().flat_map(|p| p.map(f32::to_bits)).collect(), a.surface_um().iter().map(|x| x.to_bits()).collect())),
+            live: st.canvas.as_ref().map(|a| (a.seen(), a.surface_um().to_vec())),
         })
     }
 
@@ -1341,15 +1441,16 @@ impl Server {
         let args: Vec<String> = args.iter().filter(|a| *a != "--scratch" && *a != "--new").cloned().collect();
         if new && !(scratch && cmd == "do") { return Err("--new starts a fresh scratch canvas: do --scratch --new".into()); }
         if !scratch {
-            if let Some(sc) = self.scratch.as_mut() { sc.s.rest().map_err(|e| format!("the scratch canvas couldn't be put aside: {e}"))?; }
-            self.s.wake().map_err(|e| format!("the painting couldn't be brought back: {e}"))?;
+            if !metadata_only(cmd) { self.wake_painting()?; }
             return self.serve_cmd(cmd, &args, payload);
         }
         if !matches!(cmd, "do" | "look" | "probe" | "status" | "log" | "globals" | "save") {
             return Err(format!("{cmd} is the painting's: it takes no --scratch"));
         }
         self.ready()?;
-        self.s.rest().map_err(|e| format!("the painting couldn't be put aside: {e}"))?;
+        if !metadata_only(cmd) || self.scratch.is_none() {
+            self.s.rest().map_err(|e| format!("the painting couldn't be put aside: {e}"))?;
+        }
         let mut out = String::new();
         if self.scratch.is_none() && !new { out += &self.resume_scratch(); }
         if new || (self.scratch.is_none() && cmd == "do") { out += &self.new_scratch().map_err(|e| format!("{out}{e}"))?; }
@@ -1358,7 +1459,9 @@ impl Server {
             self.scratch = None;
             return Err(format!("{out}{e}\n(the scratch canvas is put away; the next chunk painted on it starts a fresh one)"));
         }
-        sc.s.wake().map_err(|e| format!("{out}the scratch canvas couldn't be brought back: {e}"))?;
+        if !metadata_only(cmd) {
+            sc.s.wake().map_err(|e| format!("{out}the scratch canvas couldn't be brought back: {e}"))?;
+        }
         out += &sc.serve_cmd(cmd, &args, payload).map_err(|e| format!("{out}{e}"))?;
         Ok(out)
     }
@@ -1456,7 +1559,7 @@ impl Server {
                     frames::retry(&mut self.hand_frames)?;
                     if self.hand_frames.as_ref().is_some_and(|r| r.chunk != self.s.log.len()) {
                         let id = self.replay.identity(&self.s.program(&self.name), self.s.st.borrow().width)?;
-                        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), self.s.log.len(), &id))?;
+                        frames::with(&mut self.hand_frames, || frames::chunk_end(self.s.canvas().as_deref(), self.s.log.len(), &id, None))?;
                     }
                 }
                 frames::with(&mut self.hand_frames, || { if let Some(c) = self.s.canvas() { frames::finish(&c); } });
@@ -1743,7 +1846,7 @@ fn run(args: &[String]) -> Result<(), String> {
             batch.digests.as_mut().unwrap().push(line);
         }
         if let Some(d) = o.path("--dump-state") { state_dump::write_chunk(&s, i + 1, d)?; }
-        if frames_cfg.is_some() { frames::chunk_end(s.canvas().as_deref(), i + 1, batch.identity())?; }
+        if frames_cfg.is_some() { frames::chunk_end(s.canvas().as_deref(), i + 1, batch.identity(), None)?; }
         if batch.completed(&s, i + 1)? { break; }
     }
     if batch.done < chunks.len() { return Ok(()); }
@@ -1907,7 +2010,7 @@ mod tests {
         let c = s.canvas().unwrap();
         let (plain, lit, stages, w) = (c.seen(), c.seen_lit(GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0), c.stages(), c.window().w);
         for rect in [[50, 40, 51, 41], [40, 35, 110, 95]] {
-            let (sums, counts) = c.probe_region(rect, GALLERY_LIGHT.0, GALLERY_LIGHT.1, 1.0);
+            let (sums, counts) = probe_region(&c, &c.prepare_optics(), rect);
             let (mut esums, mut ecounts) = ([[0.0f64; 3]; 2], [0usize; 4]);
             for y in rect[1]..rect[3] { for x in rect[0]..rect[2] {
                 let i = y * w + x;

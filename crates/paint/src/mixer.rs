@@ -246,6 +246,29 @@ impl Default for Backing {
     fn default() -> Self { Self { reflectance: [0.0; N], residual: [0.0; 3], color: [-1.0; 3] } }
 }
 
+// A small baked passage should not allocate a full spectral image. Each
+// group fits in 4 KiB at 38 wavelengths. Rows are independent for Rayon.
+const GROUP: usize = 23;
+#[derive(Clone)]
+pub(crate) struct BackingRow(Vec<Option<Box<[Backing; GROUP]>>>);
+
+impl BackingRow {
+    pub fn new(width: usize) -> Self { Self(vec![None; width.div_ceil(GROUP)]) }
+    pub fn get(&self, x: usize) -> Backing {
+        self.0[x / GROUP].as_ref().map_or_else(Backing::default, |p| p[x % GROUP])
+    }
+    pub fn at_mut(&mut self, x: usize) -> &mut Backing {
+        let page = self.0[x / GROUP].get_or_insert_with(|| Box::new([Backing::default(); GROUP]));
+        &mut page[x % GROUP]
+    }
+}
+
+impl crate::Canvas {
+    pub(crate) fn backing_pixels(&self) -> impl Iterator<Item = Backing> {
+        self.backing.iter().flat_map(|row| (0..self.f.w).map(|x| row.get(x)))
+    }
+}
+
 impl Backing {
     pub fn under(self, color: Rgb) -> Self {
         if self.color == color { self } else { Self { reflectance: from_rgb(color), residual: [0.0; 3], color } }

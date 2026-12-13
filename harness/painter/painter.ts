@@ -9,12 +9,8 @@
  *    `read` inside the studio. No shell: no network, no other studios, no processes to see,
  *    nothing of this machine's setup in the environment. They run one at a time (pi runs the
  *    tool calls of one message in parallel; two chunks must not race).
- * 3. Old images stay out of the request (context-images.ts): before each provider request,
- *    the images of older tool results are replaced by a line naming the file, keeping the
- *    newest 20 and at most 12 MB of base64 (PAINTER_MAX_IMAGES and PAINTER_MAX_IMAGE_MB change
- *    that for a lane). Pi runs `context` handlers on a copy of the messages, so the session
- *    file keeps every image, and a `painter-request-images` entry records what each request
- *    kept and dropped.
+ * 3. image-history.ts budgets the complete image history separately from one survey.
+ *    Painter and critic share the same turn-boundary compaction policy.
  * 4. Input tokens per minute (pace.ts): with PAINTER_INPUT_TPM set, each request waits until
  *    the input tokens of the last minute's requests plus its own fit that budget; and a
  *    per-minute quota 429 (Google's `...PerMinute` quota ids) is made retryable for pi's
@@ -40,11 +36,10 @@ import { createReadToolDefinition, defineTool, type ExtensionAPI, type Extension
 import { buildSummary, CANVAS_VIEW } from "./summary.ts";
 import { registerEaselTools } from "./easel-tools.ts";
 import vision from "./vision.ts";
-import { limitsFromEnv, pruneImages } from "./context-images.ts";
+import { imageHistory } from "./image-history.ts";
 import { requestTokens, retryablePerMinuteQuota, TokenPace, tokensPerMinuteFromEnv } from "./pace.ts";
 import { limitWaitFromEnv, limitWaitMs, usageLimit } from "./limits.ts";
-import { text } from "./easel-client.ts";
-import { CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visit } from "./visit.ts";
+import { askCritic, CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visit } from "./visit.ts";
 import { registerInbox } from "./inbox.ts";
 import { bindHostCancellation } from "./host-cancellation.ts";
 
@@ -65,11 +60,12 @@ export function onlyOurSystemPrompt(pi: ExtensionAPI) {
 export default function painter(pi: ExtensionAPI) {
 	onlyOurSystemPrompt(pi);
 
-	const limits = limitsFromEnv();
+	const history = imageHistory(pi, "painter");
+	const limits = history.batch;
 	const tpm = tokensPerMinuteFromEnv();
 	const limitWait = limitWaitFromEnv();
 	let sittingRecovery = process.env.PAINTER_SITTING_RECOVERY === "1";
-	const passagesFirst = process.env.PAINTER_OPEN_PASSAGES === "1";
+	const passagesMode = process.env.PAINTER_OPEN_PASSAGES;
 	const critic = criticFromEnv();
 	let sitting = new AbortController();
 	let openingPrepared = false;
@@ -112,7 +108,10 @@ export default function painter(pi: ExtensionAPI) {
 			} catch {
 				imgs = [];
 			}
-			if (imgs.length) views.set(path, imgs);
+			if (imgs.length) {
+				views.clear();
+				views.set(path, imgs);
+			}
 		}
 		return imgs;
 	}
@@ -130,12 +129,13 @@ export default function painter(pi: ExtensionAPI) {
 		const signal = ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal;
 		const opening = (async () => {
 			if (signal.aborted) return { action: "handled" as const };
-			const { summary } = await buildSummary(studio, [], signal, "");
+			// Mode 1 already puts the list beside the critique. Mode 0 opts out.
+			const { summary } = await buildSummary(studio, [], signal, "", passagesMode === undefined);
 			if (signal.aborted) return { action: "handled" as const };
 			const view = CANVAS_VIEW.exec(summary)?.[1];
 			const images = view ? await viewImages(view, ctx, signal) : [];
 			if (signal.aborted) return { action: "handled" as const };
-			let text = passagesFirst
+			let text = passagesMode === "1"
 				? `${event.text}\n\n${passagesToTakeUp(studio, critic !== undefined)}\n\n${summary}`
 				: `${event.text}\n\n${summary}${critic ? sittingCritique(studio) : ""}`;
 			if (view && !images.length) text += `\n\n${unavailableView(view)}`;
@@ -175,10 +175,7 @@ export default function painter(pi: ExtensionAPI) {
 				shown = true;
 			}
 		}
-		const { messages, dropped, images, keptChars } = pruneImages(withViews, limits);
-		// what this request showed of the images (the session file only, not the model): with each
-		// response's token usage, the record for deciding whether more images could be kept
-		pi.appendEntry("painter-request-images", { images, kept: images - dropped, dropped, keptChars, maxImages: limits.maxImages, maxImageChars: limits.maxImageChars });
+		const { messages, dropped } = history.prepare(withViews, ctx.model);
 		if (pace) {
 			const wait = pace.waitMs(lastRequest, Date.now());
 			if (wait > 0) await new Promise<void>((resolve) => {
@@ -260,7 +257,7 @@ export default function painter(pi: ExtensionAPI) {
 				name: "ask_critic",
 				label: "ask_critic",
 				description:
-					"Ask the critic to visit the studio now. The critic looks at the painting and reads your journal and your note, " +
+					"Ask the critic to visit the studio now. An early visit can test whether the large shapes already carry your idea. Ask what comes across before explaining it. The critic looks at the painting and reads your journal and your note, " +
 					`then writes back whether it thinks the picture is finished and, if not, what matters most to the picture and why. Its notes are this tool's reply, and are saved as ${CRITIQUE}. ` +
 					"Use sparingly (at most 3 times per sitting; call end_sitting for a fresh sitting and visit after that). " +
 					`note: what you'd like the critic to know or look at; it stays in ${TO_CRITIC} for later visits until you leave another.`,
@@ -270,9 +267,9 @@ export default function painter(pi: ExtensionAPI) {
 						throw new Error(`ask_critic: you have already asked the critic ${MAX_ASKS_PER_SITTING} times in this sitting; end this sitting to return with fresh eyes and the end-of-sitting critic visit`);
 					}
 					if (p.note?.trim()) leaveNote(studio, critic, p.note);
-					const reply = await visit(studio, critic, "asked", signal ? AbortSignal.any([sitting.signal, signal]) : sitting.signal);
+					const reply = await askCritic(studio, critic, signal ? AbortSignal.any([sitting.signal, signal]) : sitting.signal);
 					askCount += 1;
-					return text(reply);
+					return reply;
 				},
 			}),
 			executionMode: "sequential",

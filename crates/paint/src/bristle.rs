@@ -503,7 +503,7 @@ impl Canvas {
         let (adaptive_sweep, brush_skim) = (self.adaptive_sweep(), self.brush_skim());
         Surf {
             w: self.f.w, h: self.f.h, ox: self.f.x0, oy: self.f.y0, fw: self.f.full_w, fh: self.f.full_h, scale: self.f.scale,
-            vol: self.wet.vol.as_mut_ptr(), lat: self.wet.lat.as_mut_ptr(), hide: self.wet.hide.as_mut_ptr(),
+            vol: self.wet.vol.as_mut_ptr(), lat: self.wet.lat.pixels_mut().as_mut_ptr(), hide: self.wet.hide.as_mut_ptr(),
             stroke: self.wet.stroke.as_mut_ptr(), touched: self.wet.touched.as_mut_ptr(), floor: self.wet.floor.as_mut_ptr(),
             cover: self.wet.cover.as_mut_ptr(), base,
             dry: if self.wet.clock.px.len() == n { self.wet.clock.px.as_mut_ptr() } else { std::ptr::null_mut() },

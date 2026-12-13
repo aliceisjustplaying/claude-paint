@@ -270,22 +270,35 @@ pub fn look(c: &Canvas, v: &View, out: &Path) -> Result<(usize, usize), String> 
     Ok((w, h))
 }
 
-pub fn companions(c: &Canvas, views: &[(View, PathBuf)]) {
-    if !views.iter().any(|(v, _)| v.display_eligible()) { return; }
-    let prepared = c.prepare_optics();
+pub fn companions(prepared: &paint::PreparedOptics, views: &[(View, PathBuf)]) {
     for preset in DISPLAY_PRESETS {
-        let seen = prepared.seen_lit(preset.light.0, preset.light.1, 1.0);
         for (v, out) in views.iter().filter(|(v, _)| v.display_eligible()) {
-            let res = (|| -> Result<(), String> {
-                let (_, _, png) = render_seen(c, &View { light: Some(preset.light), ..v.clone() }, Some(&seen))?;
+            let result = (|| -> Result<(), String> {
+                let mut lit = v.clone();
+                lit.light = Some(preset.light);
+                let (_, _, png) = render_prepared(prepared, &lit)?;
                 let dir = out.parent().unwrap_or_else(|| Path::new("")).join(preset.folder);
                 let name = out.file_name().ok_or("display companion needs a PNG filename")?;
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 std::fs::write(dir.join(name), png).map_err(|e| e.to_string())
             })();
-            if let Err(e) = res { eprintln!("warning: couldn't save {} companion for {}: {e}", preset.name, out.display()); }
+            if let Err(e) = result {
+                eprintln!("warning: couldn't save {} companion for {}: {e}", preset.name, out.display());
+            }
         }
     }
+}
+
+/// `look`'s PNG bytes and size, written nowhere.
+/// Labels written on a rendered look: (x, y as fractions of the image, text),
+/// light text on a dark plate.
+pub fn render_prepared(optics: &paint::PreparedOptics, v: &View) -> Result<(usize, usize, Vec<u8>), String> {
+    let f = optics.frame();
+    let Some((az, el)) = v.light else { return render_pixels(f, v, optics.color()) };
+    if let Some(px) = optics.prepared_light((az, el)) { return render_pixels(f, v, px); }
+    let bounds = crop_bounds(f, v)?;
+    let rect = f.clip(bounds).ok_or("look: canvas is empty")?;
+    render_pixels(f.window(bounds), v, &optics.lit_region(rect, az, el, 1.0))
 }
 
 pub fn render(c: &Canvas, v: &View) -> Result<(usize, usize, Vec<u8>), String> { render_seen(c, v, None) }

@@ -55,28 +55,28 @@ impl Style {
         }
     }
 
-    pub fn prepare(&self, width_px: usize, aspect: f32, seed: u64) -> Canvas { self.prepare_cached_on(Canvas::new(width_px, aspect, self.raw), seed, None) }
-    pub fn prepare_cached(&self, width_px: usize, aspect: f32, seed: u64, directory: &std::path::Path, build: &str) -> Canvas { self.prepare_cached_on(Canvas::new(width_px, aspect, self.raw), seed, Some((directory, build))) }
+    pub fn prepare(&self, width_px: usize, aspect: f32, seed: u64) -> Canvas { self.prepare_cached_on(width_px, aspect, seed, None) }
+    pub fn prepare_cached(&self, width_px: usize, aspect: f32, seed: u64, directory: &std::path::Path, build: &str) -> Canvas { self.prepare_cached_on(width_px, aspect, seed, Some((directory, build))) }
 
-    fn prepare_cached_on(&self, c: Canvas, seed: u64, cache: Option<(&std::path::Path, &str)>) -> Canvas {
-        use sha2::{Digest, Sha256};
-        let c = c.with_engine(self.palette.engine).with_adaptive_sweep(self.palette.adaptive_sweep).with_size_mm(self.width_mm).with_linen(Linen { seed, ..self.linen });
+    fn prepare_cached_on(&self, width_px: usize, aspect: f32, seed: u64, cache: Option<(&std::path::Path, &str)>) -> Canvas {
+        let crop = Canvas::current_crop();
         let cache = cache.filter(|_| self.ground.iter().any(|g| g.um > 0.0 && matches!(g.apply, Apply::Brush))).map(|(dir, build)| {
+            let (f, keep) = Canvas::layout(width_px, aspect, crop);
             let mut key = Sha256::new();
             let hf = |key: &mut Sha256, fs: &[f32]| for &f in fs { key.update(f.to_bits().to_le_bytes()); };
             key.update(b"prepared ground 1\0");
             key.update(build.as_bytes());
             key.update(self.palette.name.as_bytes());
-            for n in [c.f.w, c.f.h, c.f.x0, c.f.y0, c.f.full_w, c.f.full_h, c.keep.0, c.keep.1, c.keep.2, c.keep.3] { key.update((n as u64).to_le_bytes()); }
+            for n in [f.w, f.h, f.x0, f.y0, f.full_w, f.full_h, keep.0, keep.1, keep.2, keep.3] { key.update((n as u64).to_le_bytes()); }
             key.update(seed.to_le_bytes());
-            key.update(c.engine.to_le_bytes());
-            key.update(c.engine.min(3).to_le_bytes());
-            if c.adaptive_sweep() { key.update(b"adaptive-sweep"); }
-            hf(&mut key, &[c.f.scale, c.mm_per_unit, self.raw[0], self.raw[1], self.raw[2], self.linen.warp_per_cm, self.linen.weft_per_cm, self.linen.crown_um, self.linen.slubs]);
+            key.update(self.palette.engine.to_le_bytes());
+            key.update(self.palette.engine.min(3).to_le_bytes());
+            if self.palette.adaptive_sweep { key.update(b"adaptive-sweep"); }
+            hf(&mut key, &[f.scale, self.width_mm / crate::Frame::WIDTH_UNITS, self.raw[0], self.raw[1], self.raw[2], self.linen.warp_per_cm, self.linen.weft_per_cm, self.linen.crown_um, self.linen.slubs]);
             key.update((self.ground.len() as u64).to_le_bytes());
             for g in &self.ground {
                 hf(&mut key, &[g.color[0], g.color[1], g.color[2], g.hiding, g.um, g.stiff, g.absorbent]);
-                if c.engine >= crate::PIGMENT_MIXER {
+                if self.palette.engine >= crate::PIGMENT_MIXER {
                     key.update([g.paint.is_some() as u8]);
                     if let Some(paint) = &g.paint {
                         key.update([paint.spectral_films as u8]);
@@ -91,35 +91,17 @@ impl Style {
             let key = format!("{:x}", key.finalize());
             (dir.join(build).join(format!("{key}.ckpt")), key)
         });
-        if let Some((path, key)) = &cache
-            && let Ok(bytes) = std::fs::read(path)
-            && bytes.len() >= 32
-            && Sha256::digest(&bytes[32..]).as_slice() == &bytes[..32]
-            && let Ok((cached, header)) = Canvas::read_state(&mut &bytes[32..])
-            && header == *key
-        {
+        if let Some((path, key)) = &cache && let Some(cached) = read_ground(path, key) {
             return cached.with_drain(false).with_palette_switches(&self.palette);
         }
+        let c = Canvas::new_window(width_px, aspect, self.raw, crop)
+            .with_engine(self.palette.engine).with_adaptive_sweep(self.palette.adaptive_sweep)
+            .with_size_mm(self.width_mm).with_linen(Linen { seed, ..self.linen });
         let mut c = self.ground_on(c, seed);
         if let Some((path, key)) = cache {
-            let mut bytes = Vec::new();
             c.drain = c.engine >= 4;
-            let written = c.write_state(&mut bytes, &key).is_ok();
+            let _ = write_ground(&path, &key, &c);
             c.drain = false;
-            if written {
-                use std::io::Write;
-                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-                let saved = (|| -> std::io::Result<()> {
-                    std::fs::create_dir_all(path.parent().unwrap())?;
-                    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-                    file.write_all(&Sha256::digest(&bytes))?;
-                    file.write_all(&bytes)?;
-                    drop(file);
-                    std::fs::rename(&temp, &path)
-                })();
-                if saved.is_err() { let _ = std::fs::remove_file(temp); }
-            }
         }
         c.with_palette_switches(&self.palette)
     }
@@ -193,9 +175,90 @@ fn brush_ground(c: &mut Canvas, g: &Ground, s: u64) {
     c.dry();
 }
 
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Read, Write, Seek, SeekFrom};
+use std::path::Path;
+
+fn read_ground(path: &Path, key: &str) -> Option<Canvas> {
+    let mut input = io::BufReader::with_capacity(1 << 20, File::open(path).ok()?);
+    let mut checksum = [0; 32];
+    input.read_exact(&mut checksum).ok()?;
+    let mut hash = Sha256::new();
+    io::copy(&mut input, &mut hash).ok()?;
+    if hash.finalize().as_slice() != checksum { return None; }
+    input.seek(SeekFrom::Start(32)).ok()?;
+    // The original cache held an uncompressed checkpoint. The
+    // checksum above always covers the bytes exactly as stored.
+    let plain = |mut r: &mut dyn Read| {
+        let (canvas, header) = Canvas::read_state(&mut r).ok()?;
+        (header == key && r.read(&mut [0]).ok()? == 0).then_some(canvas)
+    };
+    if io::BufRead::fill_buf(&mut input).ok()?.starts_with(b"PAINT") {
+        plain(&mut input)
+    } else {
+        let decoder = zstd::stream::read::Decoder::with_buffer(input).ok()?;
+        plain(&mut io::BufReader::with_capacity(1 << 16, decoder))
+    }
+}
+
+fn write_ground(path: &Path, key: &str, canvas: &Canvas) -> io::Result<()> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let temp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    fs::create_dir_all(path.parent().unwrap())?;
+    let mut file = File::create_new(&temp)?;
+    let saved = (|| {
+        file.seek(SeekFrom::Start(32))?;
+        let mut out = zstd::stream::write::Encoder::new(crate::checkpoint::CheckedFile::new(&mut file), 1)?;
+        canvas.write_state(&mut out, key)?;
+        let sum = out.finish()?.digest();
+        file.rewind()?;
+        file.write_all(&sum)?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if saved.is_err() { let _ = fs::remove_file(temp); }
+    saved
+}
+
 #[cfg(test)]
 mod ground_optics_tests {
     use super::*;
+
+    #[test]
+    fn streamed_ground_keeps_checkpoint_bytes_and_rejects_bad_entries() {
+        let directory = std::env::temp_dir().join(format!("paint-ground-stream-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let path = directory.join("ground.ckpt");
+        // Engine 3 ends with a whole canvas of zero solvent.
+        let canvas = Canvas::new_window(128, 1.0, [0.4; 3], None).with_engine(3);
+        let mut body = Vec::new();
+        canvas.write_state(&mut body, "key").unwrap();
+        write_ground(&path, "key", &canvas).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(&bytes[..32], Sha256::digest(&bytes[32..]).as_slice());
+        assert!(bytes.len() < body.len() / 2);
+        assert!(zstd::stream::decode_all(&bytes[32..]).unwrap() == body);
+        assert!(read_ground(&path, "key").is_some());
+        fs::write(&path, [Sha256::digest(&body).as_slice(), &body].concat()).unwrap();
+        assert!(read_ground(&path, "key").is_some());
+        assert!(read_ground(&path, "other").is_none());
+
+        let mut corrupted = bytes;
+        corrupted[0] ^= 1;
+        fs::write(&path, corrupted).unwrap();
+        assert!(read_ground(&path, "key").is_none());
+        fs::write(&path, b"short").unwrap();
+        assert!(read_ground(&path, "key").is_none());
+
+        // An unsuccessful rename leaves the existing entry alone and
+        // removes the temporary file created alongside it.
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(write_ground(&path, "key", &canvas).is_err());
+        assert!(path.is_dir());
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn grounds_keep_paint_thickness_and_backing_optics() {

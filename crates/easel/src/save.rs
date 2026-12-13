@@ -47,6 +47,7 @@ fn exe_digests() -> Result<&'static (String, u64), String> {
     }).as_ref().map_err(Clone::clone)
 }
 
+#[cfg(feature = "state-store")]
 pub fn executable_sha256() -> Result<String, String> { Ok(exe_digests()?.0.clone()) }
 pub fn executable_fnv1a() -> Result<u64, String> { Ok(exe_digests()?.1) }
 
@@ -57,6 +58,13 @@ pub fn hex_bytes(bytes: &[u8]) -> String {
 }
 
 /// Create an exclusive temporary sibling file next to `path` for atomic rename.
+#[cfg(feature = "render-snapshot")]
+pub(crate) fn stage(dir: &std::path::Path, prefix: &str, suffix: &str) -> std::io::Result<tempfile::NamedTempFile> {
+    use std::os::unix::fs::PermissionsExt;
+    tempfile::Builder::new().prefix(prefix).suffix(suffix)
+        .permissions(std::fs::Permissions::from_mode(0o666)).tempfile_in(dir)
+}
+
 pub fn atomic_open(path: &Path) -> Result<(PathBuf, File), String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
@@ -174,10 +182,15 @@ fn flag1(h: &BTreeMap<&str, &str>, k: &str) -> Result<bool, String> {
     }
 }
 
-pub fn read(path: &Path) -> Result<Restored, String> {
-    let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let input: Box<dyn Read> = if path.extension().is_some_and(|e| e == "zst") {
-        Box::new(zstd::stream::read::Decoder::new(f).map_err(|e| format!("{}: {e}", path.display()))?)
+pub fn read(path: &std::path::Path) -> Result<Restored, String> {
+    use std::io::{BufRead, BufReader};
+    let error = |e| format!("{}: {e}", path.display());
+    let mut f = BufReader::new(std::fs::File::open(path).map_err(error)?);
+    let input: Box<dyn std::io::Read> = if path.extension().is_some_and(|e| e == "zst") {
+        Box::new(zstd::stream::read::Decoder::with_buffer(f).map_err(error)?)
+    } else if f.fill_buf().map_err(error)?.starts_with(&[0x1f, 0x8b]) {
+        // --checkpoint-out accepts any name, even a raw save named *.gz.
+        Box::new(flate2::bufread::MultiGzDecoder::new(f))
     } else {
         Box::new(f)
     };
@@ -247,7 +260,7 @@ pub fn read_from(input: impl Read, path: &Path) -> Result<Restored, String> {
                 _ => Err(format!("the save's pile {p:?} isn't three hex floats")),
             }
         }).collect::<Result<_, _>>()?;
-        st.canvas = Some(canvas);
+        st.canvas.install(Some(canvas));
     }
     let chunks: usize = parse(&h, "chunks")?;
     s.chunks_before = chunks;

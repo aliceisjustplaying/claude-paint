@@ -17,6 +17,7 @@ timeline to scrub. Read-only: it never touches the painter.
 """
 import argparse
 import base64
+import binascii
 import glob
 import hashlib
 import http.server
@@ -426,7 +427,17 @@ def _parse(path):
                         r"^a (?:fresh scratch canvas|scratch canvas beside the painting)|\(the scratch canvas couldn't be reopened, so it is put aside\)", txt, re.M):
                     ev["scratch_reset"] = True
                 if txt:
-                    ev["out"] = txt if ev["kind"] == "critic" else txt[-1500:]
+                    if ev["kind"] == "critic":
+                        # Attribution lives only in Pi's tool metadata. Older replies already include names.
+                        details = m.get("details")
+                        labels = details.get("criticLabels") if isinstance(details, dict) else None
+                        if isinstance(labels, list) and len(labels) == 2 and all(isinstance(v, str) for v in labels):
+                            for letter, label in zip("AB", labels):
+                                heading = f"## Critic {letter}"
+                                txt = txt.replace(heading + "\n", f"{heading} · {label}\n", 1)
+                        ev["out"] = txt
+                    else:
+                        ev["out"] = txt[-1500:]
                     if ev["kind"] == "look" and STICK_HELD.search(txt):
                         ev["held"] = "stick"
                 if m.get("isError"):
@@ -440,6 +451,14 @@ def _parse(path):
                     c["images"].append((path, at, picture_n))
                     src = c["events"][parent].get("path", "") if parent is not None else ""
                     ev = {"ts": ts, "kind": "image", "img": idx, "path": src}
+                    # The recorded image and its lighting variants can have different resolutions.
+                    if x["data"].startswith("iVBORw0K"):
+                        try:
+                            side = png_side(base64.b64decode(x["data"][:32]))
+                            if side:
+                                ev["color_size"] = side
+                        except binascii.Error:
+                            pass
                     display_path = ""
                     if parent is not None and c["events"][parent]["kind"] == "look":
                         ev["look"] = c["events"][parent]["text"]  # what the painter asked to see (see is_whole)
@@ -453,7 +472,7 @@ def _parse(path):
                         ev["display_pending"] = True
                         c["display"][idx] = (len(c["events"]), display_path)
                     for light in DISPLAY_LIGHTS:
-                        lit = display_companion_path(c["cwd"], display_path, light) if display_path else None
+                        lit = display_companion_path(c["cwd"], display_path, light, ev) if display_path else None
                         if lit:
                             c["lights"][light][idx] = (lit, None, None)
                             ev[light] = True
@@ -480,12 +499,13 @@ def _parse(path):
             c["changed"].append(event)
             del c["display"][idx]
             continue
-        paths = {light: display_companion_path(c["cwd"], display_path, light) for light in DISPLAY_LIGHTS}
+        sizes = {}
+        paths = {light: display_companion_path(c["cwd"], display_path, light, sizes) for light in DISPLAY_LIGHTS}
         if status == b"ready\n" and all(paths.values()):
             for light, companion in paths.items():
                 c["lights"][light][idx] = (companion, None, None)
                 c["events"][event][light] = True
-            c["events"][event]["display_pending"] = False
+            c["events"][event].update(sizes, display_pending=False)
             c["changed"].append(event)
             del c["display"][idx]
     if not any(e["kind"] == "look" for e in c["events"]):
@@ -519,7 +539,13 @@ def display_status(cwd, path):
         return b"pending\n" if os.path.lexists(marker) else None
 
 
-def display_companion_path(cwd, path, light):
+def png_side(header):
+    """Long side from IHDR without decoding the image."""
+    if len(header) >= 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+        return max(int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big"))
+
+
+def display_companion_path(cwd, path, light, sizes=None):
     if not cwd or light not in DISPLAY_LIGHTS:
         return None
     original = os.path.realpath(os.path.join(cwd, path))
@@ -530,8 +556,11 @@ def display_companion_path(cwd, path, light):
         return None
     try:
         with open(companion, "rb") as fh:
-            header = fh.read(8)
-        return companion if header == b"\x89PNG\r\n\x1a\n" else None
+            header = fh.read(24)
+        side = png_side(header)
+        if side and sizes is not None:
+            sizes[light + "_size"] = side
+        return companion if header[:8] == b"\x89PNG\r\n\x1a\n" else None
     except OSError:
         return None
 

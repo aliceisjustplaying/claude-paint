@@ -300,7 +300,7 @@ def test_gallery_companions_are_display_only_and_exported(home, server, monkeypa
     lit = {}
     for n, light in enumerate(lights):
         buf = io.BytesIO()
-        Image.new("RGB", (20, 16), (120 + n * 30, 90, 70)).save(buf, "PNG")
+        Image.new("RGB", (16, 18 + n), (120 + n * 30, 90, 70)).save(buf, "PNG")
         lit[light] = buf.getvalue()
         companion = studio / f"out/easel/painting/.{light}/look-0001.png"
         companion.parent.mkdir(parents=True)
@@ -313,6 +313,9 @@ def test_gallery_companions_are_display_only_and_exported(home, server, monkeypa
     log.write_text(start(str(studio)) + entry + look("l2", colour))
     events = json.loads(server(f"/api/events?p={PAINTER}")[1])["events"]
     pictures = [e for e in events if e["kind"] == "image"]
+    assert [e["color_size"] for e in pictures] == [20, 20]
+    for n, light in enumerate(lights):
+        assert pictures[0][light + "_size"] == 18 + n
     for light in S.DISPLAY_LIGHTS:
         assert [(e["img"], e.get(light, False)) for e in pictures] == [(0, light in lights), (1, False)]
     assert server(f"/img?p={PAINTER}&i=0") == (200, colour)
@@ -386,6 +389,7 @@ def test_background_companions_update_without_new_log_bytes(home, server):
     assert event["img"] == 1
     assert event["display_pending"] is False
     assert all(event[light] for light in S.DISPLAY_LIGHTS)
+    assert all(event[light + "_size"] == 20 for light in S.DISPLAY_LIGHTS)
     assert S.glance([str(log), str(second)])["look"] == 1
     for light in S.DISPLAY_LIGHTS:
         assert server(f"/img?p={PAINTER}&i=1&{light}=1") == (200, colour)
@@ -1524,6 +1528,19 @@ def test_ask_critic_shows_the_note_and_the_whole_reply(home, server):
     assert status == 200
     asked = [e for e in json.loads(body)["events"] if e["kind"] == "critic"]
     assert [(e["text"], e["out"]) for e in asked] == [("Is the mist too heavy?", reply)]
+
+
+def test_viewer_uses_private_council_order(home, server):
+    _, studio, log = home
+    reply = "## Critic A\n\nKeep the ridge.\n\n## Critic B\n\nLift the sky."
+    log.write_text(start(str(studio)) + line({"type": "message", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "id": "k1", "name": "ask_critic", "arguments": {}}]}})
+        + line({"type": "message", "message": {"role": "toolResult", "toolCallId": "k1",
+                "details": {"criticLabels": ["Opus", "Astra"]}, "content": [{"type": "text", "text": reply}]}}))
+    status, body = server(f"/api/events?p={PAINTER}&since=0")
+    assert status == 200
+    event, = (e for e in json.loads(body)["events"] if e["kind"] == "critic")
+    assert event["out"] == "## Critic A · Opus\n\nKeep the ridge.\n\n## Critic B · Astra\n\nLift the sky."
 
 
 def atelier_work(root, sid, n, folder, manifest=None, card=None):

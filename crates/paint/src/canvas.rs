@@ -115,7 +115,7 @@ pub struct Canvas {
     pub(crate) f: Frame,
     pub(crate) keep: (usize, usize, usize, usize),
     pub(crate) px: Vec<Rgb>,
-    pub(crate) backing: Vec<crate::mixer::Backing>,
+    pub(crate) backing: Vec<crate::mixer::BackingRow>,
     pub(crate) height: Vec<f32>,
     pub(crate) film: Vec<f32>,
     pub(crate) gloss: Vec<f32>,
@@ -161,10 +161,11 @@ impl Canvas {
         Self::new_window(width_px, aspect, ground, *CROP.lock().unwrap())
     }
 
-    pub fn new_window(width_px: usize, aspect: f32, ground: Rgb, crop: Option<Crop>) -> Self {
+    pub(crate) fn current_crop() -> Option<Crop> { *CROP.lock().unwrap() }
+    pub(crate) fn layout(width_px: usize, aspect: f32, crop: Option<Crop>) -> (Frame, (usize, usize, usize, usize)) {
         let h = (width_px as f32 / aspect).round() as usize;
         let whole = Frame::new(width_px, h, width_px as f32 / Frame::WIDTH_UNITS);
-        let (f, keep) = match crop {
+        match crop {
             None => (whole, (0, 0, width_px, h)),
             Some(c) => {
                 let (s, [a, b, cc, d], m) = (whole.scale, c.units, c.margin.max(0.0));
@@ -174,7 +175,11 @@ impl Canvas {
                 let k = f.clip(want.rect()).expect("crop outside the canvas");
                 (f, k)
             }
-        };
+        }
+    }
+
+    pub fn new_window(width_px: usize, aspect: f32, ground: Rgb, crop: Option<Crop>) -> Self {
+        let (f, keep) = Self::layout(width_px, aspect, crop);
         let n = f.w * f.h;
         Canvas {
             f, keep, px: vec![ground; n], backing: Vec::new(), height: vec![0.0; n], film: vec![0.0; n],
@@ -385,8 +390,8 @@ impl Canvas {
     }
 
     pub fn seen_lit(&self, azimuth: f32, elevation: f32, strength: f32) -> Vec<Rgb> {
-        crate::prepared_optics::PreparedLighting::new(&self.wet_surface(), self.f.w, self.f.h, self.px_mm() * 1000.0)
-            .lit(&self.seen(), &self.wet.vol, azimuth, elevation, strength)
+        crate::prepared_optics::PreparedLighting::new(self.wet_surface(), self.f.w, self.f.h, self.px_mm() * 1000.0)
+            .lit_owned(self.seen(), &self.wet.vol, azimuth, elevation, strength)
     }
 
     pub fn prepare_optics(&self) -> crate::PreparedOptics { crate::PreparedOptics::capture(self) }

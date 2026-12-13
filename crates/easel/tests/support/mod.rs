@@ -72,5 +72,26 @@ pub struct Closing(pub std::path::PathBuf);
 impl Drop for Closing {
     fn drop(&mut self) {
         stop_server(&self.0);
+        // Each successful test can leave hundreds of MiB of checkpoints.
+        // Keep failed sessions for inspection.
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+/// Compare even multi-gigabyte saves byte for byte. The reference can be
+/// shared across concurrent tests, so never change its current position.
+pub fn assert_checkpoint(path: &std::path::Path, expected: &std::fs::File) {
+    use std::os::unix::fs::FileExt;
+    let actual = std::fs::File::open(path).unwrap();
+    let len = expected.metadata().unwrap().len();
+    assert_eq!(actual.metadata().unwrap().len(), len, "{}", path.display());
+    let (mut a, mut b) = ([0; 65536], [0; 65536]);
+    for start in (0..len).step_by(a.len()) {
+        let n = (len - start).min(a.len() as u64) as usize;
+        actual.read_exact_at(&mut a[..n], start).unwrap();
+        expected.read_exact_at(&mut b[..n], start).unwrap();
+        assert!(a[..n] == b[..n], "{} differs in block at {start}", path.display());
     }
 }

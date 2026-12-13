@@ -87,28 +87,13 @@ trap - EXIT
 
 for candidate in "$save" "$save.zst" "$save.gz"; do
   [ -f "$candidate" ] || continue
-  input=$candidate
-  temporary=
-  if [[ $candidate = *.gz ]]; then
-    temporary=$(mktemp "${TMPDIR:-/tmp}/finish-save.XXXXXX")
-    trap 'rm -f "$temporary"' EXIT
-    if ! gzip -dc "$candidate" > "$temporary"; then
-      echo "finish_painting: couldn't read saved end state $candidate; trying the next save" >&2
-      rm -f "$temporary"
-      trap - EXIT
-      continue
-    fi
-    input=$temporary
-  fi
-  if "$easel" finish "$input" "$out" --log "$log" "${opts[@]}"; then
+  if "$easel" finish "$candidate" "$out" --log "$log" "${opts[@]}"; then
     if [ "$candidate" = "$save" ]; then
       if command -v zstd >/dev/null; then zstd -q -T2 --rm -f "$save"; else gzip -1 -f "$save"; fi
     fi
     echo "finished from the save: $out (log: $finished; saved end state: $candidate; no replay)"
     exit 0
   fi
-  [ -z "$temporary" ] || rm -f "$temporary"
-  trap - EXIT
   echo "finish_painting: saved end state $candidate didn't match or couldn't finish; trying the next save" >&2
 done
 echo "finish_painting: no usable matching saved end state; replaying the full log $log" >&2

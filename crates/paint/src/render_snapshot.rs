@@ -189,7 +189,7 @@ impl RenderSnapshot {
     pub fn color(&self) -> &[Rgb] { &self.color }
     pub fn dimensions(&self) -> (usize, usize) { (self.frame.w, self.frame.h) }
     pub fn into_prepared_optics(self) -> crate::PreparedOptics {
-        crate::PreparedOptics::new(self.frame, self.um_px, self.color, &self.surface, self.wet)
+        crate::PreparedOptics::new(self.frame, self.um_px, self.color, self.surface, self.wet)
     }
     pub fn lit(&self, azimuth: f32, elevation: f32, strength: f32) -> Vec<Rgb> {
         crate::prepared_optics::PreparedLighting::new(&self.surface, self.frame.w, self.frame.h, self.um_px)

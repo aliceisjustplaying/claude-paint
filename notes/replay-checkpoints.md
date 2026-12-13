@@ -35,7 +35,10 @@ SHA-256, executable SHA-256, width, engine environment, cursor, elapsed time,
 recorded engine effects and exact canvas state. Corruption, incompatible builds,
 changed sources, changed widths, changed `PAINT_*` settings and divergent
 reconstruction are errors. The previous checkpoint survives an interrupted
-write. Rebuilding the executable requires starting a new checkpoint. A failed
+write. Rebuilding the executable requires starting a new checkpoint.
+In particular, `EASLRP04` files must be replayed from their original Lua logs
+into separate checkpoint and frame paths with the new binary. Keep the original
+studio and its binary together until the new replay has been verified. A failed
 engine effect with an unsupported error type makes checkpointing fail even if
 Lua catches its error. Ordinary runtime errors are recorded and reproduced.
 
@@ -46,8 +49,13 @@ chunk, including closures, table mutations, geometry, field callbacks and random
 draws, at the original dimensions. Expensive engine operations do not run during
 this reconstruction: `time::verb` and chunk-end flushes use a recorded result and
 post-operation state. Held brushes, knives and rags are restored in place so Lua
-aliases still share the same objects. Their complete state is stored, including
-pickup, previous contacts, pigment, solvent and cure. The trace also restores
+aliases still share the same objects. With `EASLRP05`, each effect hashes and
+records just the tool it mutates, directly through its Lua receiver. Creating
+a fresh brush per stroke no longer keeps earlier brushes alive or copies them
+into each later event. At the end of
+the saved prefix, after Lua collection, the checkpoint still contains and
+verifies every surviving tool. Each saved tool includes pickup, previous
+contacts, pigment, solvent and cure. The trace also restores
 the studio RNG, clock, hand, palette board, call counters and chunk output.
 
 Canvas-dependent reads outside verbs have their own typed trace records:
@@ -58,7 +66,8 @@ their final wear as well as their return value, preserving the original sequence
 of f32 additions. Rag registration runs before its traced verb.
 
 Each traced operation validates its type, position and a SHA-256 of its incoming
-studio/tool state. At the end of the prefix, all trace entries must be consumed
+studio state and any tool it acts on. At the end of the prefix, all trace
+entries must be consumed
 and the reconstructed studio/tool state must match the saved state bit for bit.
 The saved canvas then replaces the disposable reconstruction canvas. Lua's fixed
 hash seed and allocation serials preserve the original program's table traversal

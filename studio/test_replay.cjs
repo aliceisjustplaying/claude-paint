@@ -256,6 +256,52 @@ async function pollUpdate(v, i, replacement) {
       await v.page.close();
     }
     report.checks.push('first scratch keeps the painting visible until the delayed scratch image loads in normal/stream views');
+    {
+      const timeout = "`paint` stopped waiting for the easel's answer";
+      const v = await viewer(browser, [
+        ev('start'), ev('paint', {code:'uncertain()', err:true, out:timeout + '. The chunk is still running'}),
+        ev('paint', {code:'kept()', err:true, out:timeout + ', but the chunk ran: it is in the log.'}),
+        ev('jnote', {text:'test', err:true, out:"the easel didn't answer"}),
+        ev('look', {text:'whole', err:true, out:"the easel didn't answer"}),
+      ], {liveFile:false});
+      await seek(v.page, 4);
+      assert.deepEqual(await v.page.locator('#jbody .chip').allTextContents(),
+        ['⏱ paint request timed out', '🖌 paints', '⏱ journal request timed out', '⏱ view timed out']);
+      assert.deepEqual(await v.page.evaluate(() => events.filter(e => e.kind === 'paint' && paintOK(e)).map(e => e.code)), ['kept()']);
+      await v.page.close();
+    }
+    for (const staticMode of [false, true]) {
+      const text = '**Beech** <img src=x>\n\n' + 'Trees '.repeat(370) + 'last branch';
+      const fixture = [ev('start'), ev('paint', { code:'canvas{}', out:'ok' }),
+        ev('jnote', { text, out:'noted' }), ...Array(251).fill(ev('read', {path:'guide.md'})),
+        ev('jnote', { text:'Lost entry', err:true, out:'error' }), ev('jnote', { text:'New growth' })];
+      const v = await viewer(browser, fixture, { staticMode, liveFile:false });
+      const { page } = v, entries = page.locator('#jbody .entry');
+      if (staticMode) await page.locator('#introok').click();
+      assert.equal(await entries.count(), 0);
+      await page.locator('#notesOnly').click();
+      assert.equal(await entries.count(), 1);
+      assert.equal(await entries.locator('b').textContent(), 'Beech');
+      assert.equal(await entries.locator('img').count(), 0);
+      assert.match(await entries.textContent(), /last branch$/);
+      await pollUpdate(v, fixture.length - 1, ev('jnote', { text:'New growth', out:'noted' }));
+      assert.equal(await entries.count(), 2);
+      assert.equal(await page.locator('#jbody .chip').count(), 0);
+      await seek(page, 1);
+      assert.equal(await entries.count(), 0);
+      assert.match(await page.locator('#jbody').textContent(), /No journal entries/);
+      await seek(page, 2);
+      assert.equal(await entries.count(), 1);
+      await page.getByRole('button', {name:'Activity', exact:true}).click();
+      assert.equal(await entries.count(), 1);
+      assert.equal(await page.locator('#jbody .chip').count(), 1);
+      await seek(page, fixture.length - 1);
+      assert.equal(await entries.count(), 1);
+      assert.match(await entries.textContent(), /New growth/);
+      assert.equal(await page.locator('#jbody .chip.fail').textContent(), '📝 journal entry failed');
+      await page.close();
+    }
+    report.checks.push('full journal prose, confirmed live updates, filtering past the activity window and seeking in live/static replay');
     const waits = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/monet-waits.json'), 'utf8')).cases;
     for (const staticMode of [false, true]) {
       const sample = waits[1];

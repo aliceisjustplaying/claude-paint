@@ -1,6 +1,6 @@
 //! The painting and the scratch canvas take turns in memory (session.rs `rest`): the one
 //! the painter isn't using is packed away on disk, and comes back bit for bit.
-use std::path::{Path, PathBuf};
+mod support;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -9,19 +9,17 @@ const PREPARE: &str = "p=pile{{\"lead white\",6},{\"cobalt blue\",1}}; b=brush(\
 const MARK: &str = "b:stroke({{100,100},{800,130}}, {pressure=0.8})";
 
 struct Studio {
-    root: PathBuf,
+    root: tempfile::TempDir,
     child: Option<Child>,
 }
 
 impl Studio {
-    fn new(name: &str) -> Self {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("scratch-memory-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("out/easel/painting")).unwrap();
-        let root = root.canonicalize().unwrap();
+    fn new(name: &str, idle: &str) -> Self {
+        let root = tempfile::Builder::new().prefix(name).tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        std::fs::create_dir_all(root.path().join("out/easel/painting")).unwrap();
         let mut studio = Self { root, child: None };
-        let log = std::fs::File::create(studio.root.join("out/easel/painting/server.log")).unwrap();
-        studio.child = Some(studio.command().args(["serve", "painting"]).stdin(Stdio::null()).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap());
+        let log = std::fs::File::create(studio.root.path().join("out/easel/painting/server.log")).unwrap();
+        studio.child = Some(studio.command().env("EASEL_IDLE_SECS", idle).args(["serve", "painting"]).stdin(Stdio::null()).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap());
         let started = Instant::now();
         loop {
             let output = studio.cmd(&["status"]);
@@ -37,7 +35,7 @@ impl Studio {
 
     fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_easel"));
-        command.current_dir("/").env("EASEL_ROOT", &self.root).env("EASEL_SESSION", "painting").env("RAYON_NUM_THREADS", "2")
+        command.current_dir("/").env("EASEL_ROOT", self.root.path()).env("EASEL_SESSION", "painting").env("RAYON_NUM_THREADS", "2")
             .env_remove("EASEL_WIDTH").env_remove("EASEL_BOX").env_remove("EASEL_STATE_SESSION").env_remove("EASEL_STATE_DISK_MIB").env_remove("EASEL_LOCK_ON_STDIN");
         command
     }
@@ -53,7 +51,7 @@ impl Studio {
     }
 
     fn server_log(&self) -> String {
-        std::fs::read_to_string(self.root.join("out/easel/painting/server.log")).unwrap_or_default()
+        std::fs::read_to_string(self.root.path().join("out/easel/painting/server.log")).unwrap_or_default()
     }
 
     /// The server's resident set, KiB.
@@ -84,7 +82,7 @@ impl Drop for Studio {
 /// resident set with the scratch canvas up stays within half a canvas of the painting alone.
 #[test]
 fn the_painting_and_the_scratch_canvas_take_turns_in_memory() {
-    let mut studio = Studio::new("turns");
+    let mut studio = Studio::new("turns", "0");
     let base = studio.rss();
     studio.ok(&["do", CANVAS]);
     studio.ok(&["do", PREPARE]);
@@ -99,6 +97,9 @@ fn the_painting_and_the_scratch_canvas_take_turns_in_memory() {
     assert!(studio.ok(&["status"]).starts_with("3 chunks"));
     studio.ok(&["do", MARK]);
     within(studio.rss(), "back on the painting");
+    let parked = studio.server_log().matches("canvas put aside:").count();
+    studio.ok(&["status", "--scratch"]);
+    assert_eq!(studio.server_log().matches("canvas put aside:").count(), parked);
     studio.ok(&["do", "--scratch", "--new", PREPARE]);
     studio.ok(&["do", "--scratch", MARK]);
     within(studio.rss(), "a fresh scratch canvas up");
@@ -108,10 +109,51 @@ fn the_painting_and_the_scratch_canvas_take_turns_in_memory() {
     assert!(studio.ok(&["status"]).starts_with("5 chunks"));
     studio.close();
     // the painting, rested and woken between its chunks, is what its log replays to, bit for bit
-    let log = studio.root.join("paintings/lua/painting.lua");
-    let replayed = studio.root.join("replayed.ckpt");
+    let log = studio.root.path().join("paintings/lua/painting.lua");
+    let replayed = studio.root.path().join("replayed.ckpt");
     let output = Command::new(env!("CARGO_BIN_EXE_easel")).args(["run", log.to_str().unwrap(), "--checkpoint-out", replayed.to_str().unwrap()])
         .current_dir("/").env("RAYON_NUM_THREADS", "2").env_remove("EASEL_WIDTH").env_remove("EASEL_BOX").output().unwrap();
     assert!(output.status.success(), "replay: {}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    assert!(std::fs::read(studio.root.join("out/easel/painting/live.ckpt")).unwrap() == std::fs::read(&replayed).unwrap(), "the live painting differs from its log's replay");
+    support::assert_checkpoint(&studio.root.path().join("out/easel/painting/live.ckpt"), &std::fs::File::open(replayed).unwrap());
+}
+
+#[test]
+fn checking_the_painting_parks_the_scratch_canvas_before_replay() {
+    let mut studio = Studio::new("check-scratch", "0");
+    studio.ok(&["do", CANVAS]);
+    studio.ok(&["do", "--scratch", PREPARE]);
+    let parked = studio.server_log().matches("canvas put aside:").count();
+    assert!(studio.ok(&["check"]).contains("replay matches"));
+    assert_eq!(studio.server_log().matches("canvas put aside:").count(), parked + 1);
+    studio.ok(&["do", "--scratch", "assert(b ~= nil)"]);
+    studio.close();
+}
+
+#[test]
+fn idle_painting_sleeps_through_status_and_wakes_for_the_next_stroke() {
+    let mut studio = Studio::new("idle", "1");
+    studio.ok(&["do", CANVAS]);
+    studio.ok(&["do", PREPARE]);
+    let probe = ["probe", "--at", "500,120"];
+    let before = studio.ok(&probe);
+    // Earlier rollback images also log "put aside". Only watch this idle period.
+    let after_probe = || studio.server_log().rsplit_once("probe ").unwrap().1.to_owned();
+    let log = studio.ok(&["log"]);
+    let start = Instant::now();
+    while !after_probe().contains("canvas put aside:") {
+        assert!(start.elapsed() < Duration::from_secs(15), "{}", studio.server_log());
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(studio.ok(&["status"]).starts_with("2 chunks"));
+    }
+    assert_eq!(studio.ok(&["log"]), log);
+    studio.ok(&["globals"]);
+    assert!(!after_probe().contains("canvas put back:"));
+    let wakes = studio.server_log().matches("canvas put back:").count();
+    assert_eq!(studio.ok(&probe), before);
+    assert_eq!(studio.server_log().matches("canvas put back:").count(), wakes + 1);
+    assert!(!studio.cmd(&["do", &format!("{MARK}; error('rollback')")]).status.success());
+    assert_eq!(studio.ok(&probe), before);
+    studio.ok(&["do", MARK]);
+    assert!(studio.ok(&["status"]).starts_with("3 chunks"));
+    studio.close();
 }

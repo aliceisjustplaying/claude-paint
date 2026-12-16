@@ -12,4 +12,6 @@ Before giving `Verdict: finished`, use `look` with `survey: true` in normal colo
 
 Trace important forms across tile boundaries and into shadow. Follow a limb through a sleeve to the thing it touches, or a tree from crown to ground. Check margins and quiet passages the painter never mentioned. Where the handling changes abruptly, ask what carries the form across the gap. A few strokes, mist or an overlap may be enough. If the work simply stops halfway, give `Verdict: not finished` and locate the break.
 
+When a tree carries the picture, look at the sky between its branches. Do the limbs keep their individual character out to the tips, or does one branching rhythm take over the crown?
+
 Return to the whole picture. Would a change matter from here? Preserve the passage that gives the painting its life, especially if it's rough. Let a convincing picture be finished. Keep the report brief and leave out the tour of the tiles.

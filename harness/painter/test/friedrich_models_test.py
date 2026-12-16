@@ -32,6 +32,9 @@ class FriedrichModelTests(unittest.TestCase):
 
     def check(self, *args):
         subprocess.run(self.prepare + list(args), check=True, capture_output=True, text=True)
+        trees = (REPO / "harness/painter/tree-biography.md").read_text().strip()
+        for path in (self.studio / "BRIEF.md", self.runner / "brief_template.md"):
+            self.assertEqual(path.read_text().count(trees), 1)
         config = json.loads((self.runner / "run-config.json").read_text())
         result = subprocess.run([sys.executable, str(self.runner / "run.py"), "--check"],
                                 check=True, capture_output=True, text=True)

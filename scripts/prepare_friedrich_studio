@@ -117,7 +117,11 @@ def prepare(studio, house, runner, studio_notes, run_dir=None, critic=False, die
         raise ValueError("export the reference library before preparing the brief")
     tools, reading = (TOOLS + ",ask_critic", READING + CRITIC_READING) if critic else (TOOLS, READING)
     source = corrected_runner((house / "r21_chains.py").read_text(), tools, reading, die_roll)
+    repo = Path(__file__).resolve().parent.parent
     template = (house / "brief_template.md").read_text()
+    if "## Your reply\n" in template and "## The biography of a tree" not in template:
+        trees = (repo / "harness/painter/tree-biography.md").read_text()
+        template = template.replace("## Your reply\n", trees.rstrip() + "\n\n## Your reply\n", 1)
     for placeholder in ("{OPENING}", "{STUDIO}", "{READING}"):
         if template.count(placeholder) != 1:
             raise ValueError("house brief template differs: " + placeholder)
@@ -128,8 +132,7 @@ def prepare(studio, house, runner, studio_notes, run_dir=None, critic=False, die
     brief = template.replace("{OPENING}", OPENING).replace("{STUDIO}", str(studio)).replace("{READING}", reading)
     strip = runpy.run_path(str(Path(__file__).with_name("strip_sources")))["strip"]
     notes = strip(studio_notes.read_text())
-    repo = Path(__file__).resolve().parent.parent
-    copies = {name: house / name for name in ("painting_chunks.py", "defaults_used.py", "log_copy.py", "copied_shapes.py", "brief_template.md")}
+    copies = {name: house / name for name in ("painting_chunks.py", "defaults_used.py", "log_copy.py", "copied_shapes.py")}
     copies["run.py"] = repo / "harness/painter/run_friedrich.py"
     if die_roll:
         copies["die_roll.py"] = repo / "harness/painter/die_roll.py"
@@ -157,8 +160,7 @@ def prepare(studio, house, runner, studio_notes, run_dir=None, critic=False, die
     (runner / "r21_chains.py").write_text(source)
     (studio / "notes/studio_notes.md").write_text(notes)
     (runner / "studio_notes.md").write_text(notes)
-    if die_roll:
-        (runner / "brief_template.md").write_text(template)
+    (runner / "brief_template.md").write_text(template)
     (runner / "run-config.json").write_text(json.dumps({"studio": str(studio), "source": str(repo), "source_revision": revision, "run": str(run_dir or runner / "run"), **({"critic": True} if critic else {}), **({"die_roll": True} if die_roll else {}), **({"painter": painter} if painter is not None else {}), **({"critic_model": critic_model} if critic_model is not None else {})}, indent=2) + "\n")
     (studio / "BRIEF.md").write_text(brief)
     if critic_guide is not None:

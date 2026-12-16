@@ -157,11 +157,11 @@ class AgyTests(unittest.IsolatedAsyncioTestCase):
                 beyond = await session.call_tool("read", {"path": "notes/guide.md", "page": 99})
                 self.assertTrue(beyond.isError)
                 log, _ = await pages("log", {})
-                self.assertEqual(log, (self.studio / "log-output.txt").read_text().replace("--@ chunk 1", "--@ chunk").rstrip())
+                self.assertEqual(log, "[painting]\n" + (self.studio / "log-output.txt").read_text().replace("--@ chunk 1", "--@ chunk").rstrip())
                 long_log = "--@ chunk 1\n" + ("dab(b, 1, 1) -- " + "é" * 200 + "\n") * 150
                 (self.studio / "log-output.txt").write_text(long_log)
                 found, _ = await pages("log", {"find": "dab"})
-                self.assertEqual(found, log_find(long_log.replace("--@ chunk 1", "--@ chunk").rstrip(), "dab", "paintings/lua/painting.lua"))
+                self.assertEqual(found, "[painting]\n" + log_find(long_log.replace("--@ chunk 1", "--@ chunk").rstrip(), "dab", "paintings/lua/painting.lua"))
                 first = (await session.call_tool("log", {"find": "dab", "scratch": True})).content[0].text
                 self.assertTrue(first.endswith('call log with {"scratch": true, "find": "dab", "page": 2}'), first[-200:])
                 names = sorted(f"{i:03d}-{'0' * 32}.png" for i in range(300))
@@ -190,7 +190,7 @@ class AgyTests(unittest.IsolatedAsyncioTestCase):
                 path = saved.split(" to ", 1)[1].split(". Page 1", 1)[0]
                 full = (self.studio / path).read_text()
                 self.assertIn("printed\n" * 2000, full)
-                self.assertTrue(painted.content[0].text.startswith("printed\n"))
+                self.assertTrue(painted.content[0].text.startswith("[painting]\nprinted\n"))
                 rest, _ = await pages("read", {"path": path})
                 self.assertEqual(rest, full)
 

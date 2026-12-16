@@ -79,7 +79,9 @@ class RemoteStudio:
         if not self.db.execute("SELECT 1 FROM events LIMIT 1").fetchone():
             with self.db:
                 self.event({"type": "session", "cwd": str(self.studio)})
-                self.event({"type": "model_change", "modelId": "Capy MCP"})
+                self.event({"type": "model_change", "modelId": os.getenv("EASEL_MCP_MODEL") or "Capy MCP"})
+                if effort := os.getenv("EASEL_MCP_EFFORT"):
+                    self.event({"type": "thinking_level_change", "thinkingLevel": effort})
                 self.db.executemany("INSERT INTO meta VALUES (?, ?)", [("projected_seq", "0"), ("projected_bytes", "0")])
         self.project()
 
@@ -118,7 +120,13 @@ class RemoteStudio:
             serialized = result.model_dump(mode="json", exclude_none=True)
             with self.db:
                 self.db.execute("UPDATE calls SET result = ? WHERE id = ?", (json.dumps(serialized, ensure_ascii=False), call_id))
-                self.event({"type": "message", "message": {"role": "toolResult", "toolCallId": call_id, "isError": result.isError, "content": serialized["content"]}})
+                message = {"role": "toolResult", "toolCallId": call_id, "isError": result.isError, "content": serialized["content"]}
+                # Only the private recording gets attribution. MCP sends the original result.
+                review = getattr(self.easel, "viewer_review", None)
+                if review and name in ("ask_critic", "end_sitting"):
+                    message["details"] = {"criticLabels": review.get("labels"), "criticNotes": review["notes"]}
+                    self.easel.viewer_review = None
+                self.event({"type": "message", "message": message})
             self.project()
             return result
 

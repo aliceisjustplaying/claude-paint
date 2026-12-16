@@ -409,6 +409,7 @@ class Easel:
         if name == "ask_critic" and critic_cli(self.studio):
             from critic import visit
             result = await visit(self.studio, "asked", params.get("note"))
+            self.viewer_review = result
             return [types.TextContent(type="text", text=result["notes"])]
         if name in ("reference", "reference_list"):
             lookup = reference if name == "reference" else reference_list
@@ -548,6 +549,8 @@ async def main():
     parser.add_argument("--sessions-root", type=Path, help="opt in to durable viewer session recording")
     parser.add_argument("--sittings", action="store_true")
     parser.add_argument("--concepts-only", action="store_true")
+    parser.add_argument("--critic-only", action="store_true")
+    parser.add_argument("--concept-count", type=int, default=16)
     parser.add_argument("--break-seconds", type=float, default=0)
     parser.add_argument("--sitting-seconds", type=float)
     parser.add_argument("--agy", action="store_true", help="agy client: mark every tool alwaysLoad and page text replies over 8,000 bytes")
@@ -558,9 +561,15 @@ async def main():
         parser.error("sitting and break durations must be finite and nonnegative")
     if args.sittings and args.concepts_only:
         parser.error("--concepts-only and --sittings are separate sessions")
-    if args.agy and not (args.sittings or args.concepts_only):
+    if args.critic_only and (args.sittings or args.concepts_only or args.sessions_root):
+        parser.error("--critic-only is a separate, unrecorded reader")
+    if args.agy and not (args.sittings or args.concepts_only or args.critic_only):
         parser.error("--agy goes with --sittings or --concepts-only")
-    if args.concepts_only:
+    if args.critic_only:
+        os.environ["PAINTER_CRITIC"] = ""
+        from sittings import CriticEasel
+        easel = CriticEasel(Path(args.studio))
+    elif args.concepts_only:
         os.environ["PAINTER_CRITIC"] = ""
         from concepts import ConceptsEasel
         easel = ConceptsEasel(Path(args.studio))
@@ -576,7 +585,18 @@ async def main():
     if args.agy:
         easel.page_bytes = PAGE_BYTES
     server = Server("easel")
-    definitions = tool_definitions(easel.studio, args.sittings, args.agy, args.concepts_only)
+    definitions = tool_definitions(easel.studio, args.sittings or args.critic_only, args.agy, args.concepts_only)
+    if args.concepts_only and args.concept_count != 16:
+        tool = next(t for t in definitions if t["name"] == "write_concepts")
+        tool["description"] = tool["description"].replace("sixteen", str(args.concept_count))
+    if args.critic_only:
+        definitions = [t for t in definitions if t["name"] in ("look", "read")]
+        look = next(t for t in definitions if t["name"] == "look")
+        for key in ("scratch", "ref", "hold"):
+            look["inputSchema"]["properties"].pop(key, None)
+        look["description"] = "Inspect the painting. Use no arguments for the whole picture, crop for a detail, or survey to inspect every tile at full resolution."
+        read = next(t for t in definitions if t["name"] == "read")
+        read["description"] = "Read notes/journal.md, notes/to_critic.md or a PNG returned by look."
     meta = {"_meta": {"antigravity/alwaysLoad": True}} if args.agy else {}
 
     @server.list_tools()

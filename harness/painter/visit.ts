@@ -24,7 +24,7 @@ export const CRITIQUE = "notes/critic.md";
 export const TO_CRITIC = "notes/to_critic.md";
 const VISIT_FAILED = "out/easel/critic-visit.failed";
 
-interface Member { label: string; args: string[] }
+interface Member { label: string; args: string[]; host?: "claude-code" }
 
 export interface Critic {
 	council?: Member[];
@@ -49,6 +49,7 @@ export function criticFromEnv(env: Record<string, string | undefined> = process.
 	if (c.council !== undefined) {
 		if (!Array.isArray(c.council) || c.council.length !== 2 ||
 			c.council.some((m: Member) => !m || typeof m.label !== "string" || !m.label.trim() ||
+				(m.host !== undefined && m.host !== "claude-code") ||
 				!Array.isArray(m.args) || !m.args.every(a => typeof a === "string")) ||
 			c.council[0].label === c.council[1].label) throw new Error("Expected two distinct critics");
 		return { args: c.args, dir: c.dir, council: c.council };
@@ -144,10 +145,13 @@ export function leaveNote(studio: string, critic: Critic, note: string): void {
 	]);
 }
 
-async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string) {
+async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, host?: Member["host"]) {
 	let timedOut = false;
 	const { code, out, err, reply } = await new Promise<{ code: number | null; out: string; err: string }>((done, fail) => {
-		const p = spawn("node", [join(import.meta.dirname, "visit-process.ts"), pi, ...criticArgs(studio, critic, occasion, sessions)],
+		const command = host === "claude-code"
+			? ["claude", ...critic.args, visitMessage(studio, occasion)]
+			: [pi, ...criticArgs(studio, critic, occasion, sessions)];
+		const p = spawn("node", [join(import.meta.dirname, "visit-process.ts"), ...command],
 			{ cwd: studio, stdio: ["pipe", "pipe", "pipe"], detached: true });
 		const kill = () => p.stdin.end();
 		const timeout = setTimeout(() => {
@@ -186,7 +190,7 @@ async function reports(studio: string, critic: Critic, occasion: Occasion, signa
 	// The letters belong to this visit only. Keep attribution out of all studio files.
 	const members = randomInt(2) ? critic.council : [...critic.council].reverse();
 	const results = await Promise.allSettled(members.map((member, i) =>
-		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)))));
+		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)), member.host)));
 	if (signal?.aborted) throw new Error("Operation aborted");
 	if (!before.equals(readFileSync(canvas))) throw new Error("Canvas changed during review. Ask again on the current painting.");
 	const err = results.map((r, i) => members[i].label + ": " + (r.status === "fulfilled" ? r.value.err || "ok" : String(r.reason))).join("\n");
@@ -216,7 +220,7 @@ export async function visit(studio: string, critic: Critic, occasion: Occasion, 
 	return (await visitReport(studio, critic, occasion, signal, pi)).notes;
 }
 
-async function visitReport(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string) {
+export async function visitReport(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi = "pi") {
 	if (signal?.aborted) throw new Error("Operation aborted");
 	mkdirSync(critic.dir, { recursive: true });
 	const started = stamp();

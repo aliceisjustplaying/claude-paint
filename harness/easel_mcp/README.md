@@ -74,6 +74,33 @@ thread's machine. The initial `uv run` needs package-download access;
 subsequent launches use uv's cache. Register only after the studio exists
 on the painter thread's own machine. Registration does not provision it.
 
+## Claude Code on the local oil easel
+
+Use an exported studio with `bin/easel`, `BRIEF.md` and a `notes/`
+directory for the new painting. Keep the private run directory outside the
+studio. Sign in to Claude Code for Fable and configure Pi for Astra. Both
+commands, Node and uv must be on PATH. The launcher passes its own MCP
+configuration to Claude Code for each session.
+
+For a brief that calls for ten candidates and a cut of four, run
+
+```sh
+scripts/claude_easel "$studio" --run "$run" --concepts 10 --cut 4
+scripts/claude_easel "$studio" --run "$run"
+```
+
+The first command saves the concepts, drops the four highest estimates
+and rolls once among the remaining six. The second uses the saved pick.
+Fable 5.2 paints with the agy sitting tools. Astra 6.3 in Pi and a separate
+read-only Fable in Claude Code review the painting independently, all at
+xhigh. Studio shows the names behind each letter. The painter sees A and B.
+
+To continue an interrupted painting with its Claude Code history, run
+
+```sh
+scripts/claude_easel "$studio" --run "$run" --resume "$(cat "$run/sittings.session")"
+```
+
 ## Tests
 
 The fast tests run an official MCP client over actual stdio and a fixture

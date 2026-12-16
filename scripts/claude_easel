@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Run Claude Code on the local easel, using the agy sitting and Studio protocol."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import uuid
+
+
+def config(studio, harness, mode, env=None, sessions=None, count=16):
+    args = ["run", "--quiet", "--no-project", "--script", str(harness / "easel_mcp/server.py"),
+            "--studio", str(studio), "--" + mode, "--agy"]
+    if mode != "critic-only":
+        args += ["--sessions-root", str(sessions)]
+    if mode == "concepts-only":
+        args += ["--concept-count", str(count)]
+    return {"mcpServers": {"easel": {"type": "stdio", "command": shutil.which("uv"), "args": args,
+                                    "env": {"PAINTER_CRITIC": "", **(env or {})}}}}
+
+
+def claude_args(model, effort, mcp, tools, system):
+    return ["--print", "--model", model, "--effort", effort, "--tools", "", "--disable-slash-commands",
+            "--setting-sources", "", "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
+            "--allowedTools", ",".join("mcp__easel__" + tool for tool in tools),
+            "--permission-mode", "dontAsk", "--system-prompt", system]
+
+
+def council(studio, harness, directory, model, effort, astra):
+    # A separate, non-persistent Claude session per visit. Never inherit a painter conversation.
+    prompt = (harness / "painter/critic_system_prompt.md").read_text()
+    reader = claude_args(model, effort, config(studio, harness, "critic-only"),
+                         ["look", "read"], prompt) + ["--no-session-persistence", "--output-format", "text"]
+    pi = ["--provider", "openai-codex", "--model", astra, "--thinking", effort]
+    return {"args": pi, "dir": str(directory), "council": [
+        {"label": f"{astra} · {effort}", "args": pi},
+        {"label": f"{model} · {effort}", "host": "claude-code", "args": reader},
+    ]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("studio", type=Path)
+    parser.add_argument("--harness", type=Path, default=Path(__file__).resolve().parents[1] / "harness")
+    parser.add_argument("--run", type=Path, required=True, help="private run directory outside the studio")
+    parser.add_argument("--sessions-root", type=Path, default=Path.home() / ".pi/agent/sessions")
+    parser.add_argument("--model", default="claude-fable-5-2")
+    parser.add_argument("--effort", default="xhigh")
+    parser.add_argument("--astra", default="gpt-6.3-astra")
+    parser.add_argument("--concepts", type=int, help="concept drafting only, with this many candidates")
+    parser.add_argument("--cut", type=int, help="discard the most likely concepts and roll once on the rest")
+    parser.add_argument("--resume", type=uuid.UUID)
+    args = parser.parse_args()
+    studio, harness, run = args.studio.resolve(strict=True), args.harness.resolve(strict=True), args.run.resolve()
+    if run.is_relative_to(studio) or args.sessions_root.resolve().is_relative_to(studio):
+        parser.error("keep run files and session links outside the studio")
+    if not (studio / "bin/easel").is_file() or not (studio / "BRIEF.md").is_file():
+        parser.error("expected an exported studio with a brief")
+    if args.cut is not None and (not args.concepts or not 0 <= args.cut < args.concepts):
+        parser.error("--cut requires --concepts and must leave at least one picture")
+    os.umask(0o077)
+    run.mkdir(parents=True, exist_ok=True)
+    with (run / ".claude.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("Claude Code is already running in this run directory")
+        return launch(args, parser, studio, harness, run)
+
+
+def launch(args, parser, studio, harness, run):
+    env = {"EASEL_MCP_MODEL": args.model, "EASEL_MCP_EFFORT": args.effort}
+    if args.concepts is not None:
+        if args.concepts < 1 or (run / "die_roll.json").exists() or (studio / "notes/concepts.md").exists():
+            parser.error("concepts need a positive count and an unchosen picture")
+        mode = "concepts-only"
+        tools = ["read", "write_concepts"]
+        system = "You are a landscape painter. Read BRIEF.md using the easel read tool. This visit is for choosing a picture only."
+        prompt = (f"Save {args.concepts} concepts from the brief with write_concepts. Number them in order, "
+                  "each followed by a separate line Estimate: N/100 with a whole number. Then stop.")
+    else:
+        mode = "sittings"
+        state = studio / "out/easel/sittings.json"
+        if state.exists() and json.loads(state.read_text())["complete"]:
+            parser.error("this painting is already complete")
+        if not (run / "die_roll.json").is_file():
+            parser.error("choose the picture first with --concepts and --cut")
+        tools = ["read", "paint", "look", "note", "status", "log", "reference", "reference_list",
+                 "probe", "ask_critic", "end_sitting"]
+        env["PAINTER_CRITIC_CLI"] = str(harness / "painter/visit-cli.ts")
+        env["PAINTER_CRITIC"] = json.dumps(council(studio, harness, run / "critic", args.model, args.effort, args.astra))
+        system = (harness / "painter/system_prompt.md").read_text() + """
+
+Use the easel MCP tools. The studio has already rolled for your picture. Work on that picture.
+Use end_sitting between major phases. It brings two independent reviews and the next sitting.
+If the painting feels complete, use the next sitting for a whole look and a detail crop in normal
+colour, without adding paint. Call end_sitting to confirm completion. When the easel says the
+painting is complete, give your title and a few sentences about the painting and stop."""
+        pick = json.loads((run / "die_roll.json").read_text())["pick"]
+        prompt = f"The die picked concept {pick['number']}: {pick['text']}\nRead BRIEF.md and paint this picture."
+        if args.resume:
+            prompt = "Continue the same picture. Check status, journal and log before doing any further work."
+    mcp = config(studio, harness, mode, env, args.sessions_root.resolve(), args.concepts)
+    cmd = ["claude", *claude_args(args.model, args.effort, mcp, tools, system)]
+    saved = run / (mode + ".session")
+    if saved.exists() and str(args.resume) != saved.read_text().strip():
+        parser.error(f"this session already exists, resume it with --resume {saved.read_text().strip()}")
+    session = str(args.resume or uuid.uuid4())
+    cmd += ["--resume" if args.resume else "--session-id", session, "--output-format", "stream-json", "--verbose"]
+    # Keep usage and the final reply. Studio gets the calls and images directly from the MCP recorder.
+    with subprocess.Popen(cmd, cwd=studio, env={**os.environ, "ENABLE_TOOL_SEARCH": "false",
+                          "MCP_TOOL_TIMEOUT": "1800000", "MCP_TIMEOUT": "60000"},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        saved.write_text(session + "\n")
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+        result = None
+        for line in proc.stdout:
+            event = json.loads(line)
+            if event.get("type") == "system" and event.get("subtype") == "init":
+                print(json.dumps({key: event.get(key) for key in ("model", "tools", "mcp_servers", "session_id")}), flush=True)
+            if event.get("type") == "result":
+                result = event
+                (run / (mode + "-result.json")).write_text(json.dumps(event, indent=2) + "\n")
+        code = proc.wait() or int(not result or result.get("is_error", False))
+    if not code and args.cut is not None:
+        sys.path.insert(0, str(harness / "painter"))
+        from die_roll import opening, parse_concepts, roll
+        candidates = parse_concepts((studio / "notes/concepts.md").read_text(), args.concepts)
+        record = roll(candidates, args.cut)
+        with (run / "die_roll.json").open("x") as out:
+            json.dump(record, out, ensure_ascii=False, indent=2)
+        print(opening(record))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

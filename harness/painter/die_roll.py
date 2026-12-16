@@ -16,13 +16,13 @@ RETRY = (
 )
 
 
-def parse_concepts(text):
-    entries = list(re.finditer(r"(?m)^[ \t]*(1[0-6]|[1-9])[.)][ \t]+", text))
-    if len(entries) != 16 or [int(m[1]) for m in entries] != list(range(1, 17)) or text[:entries[0].start()].strip():
-        raise ValueError("expected exactly sixteen entries numbered 1 to 16")
+def parse_concepts(text, count=16):
+    entries = list(re.finditer(r"(?m)^[ \t]*([1-9][0-9]*)[.)][ \t]+", text))
+    if count < 1 or len(entries) != count or [int(m[1]) for m in entries] != list(range(1, count + 1)) or text[:entries[0].start()].strip():
+        raise ValueError(f"expected exactly {count} entries numbered 1 to {count}")
     concepts = []
     for i, match in enumerate(entries):
-        body = text[match.end():entries[i + 1].start() if i < 15 else len(text)].strip()
+        body = text[match.end():entries[i + 1].start() if i + 1 < count else len(text)].strip()
         estimate = re.search(r"(?:^|\n)[ \t]*Estimate: ([0-9]{1,3})/100[ \t]*$", body)
         if not estimate or int(estimate[1]) > 100:
             raise ValueError(f"concept {i + 1}: expected a final Estimate: N/100 line, from 0 to 100")
@@ -33,8 +33,10 @@ def parse_concepts(text):
     return concepts
 
 
-def roll(concepts):
-    dropped = sorted(concepts, key=lambda c: (-c["estimate"], c["number"]))[:10]
+def roll(concepts, cut=10):
+    if not 0 <= cut < len(concepts):
+        raise ValueError("the cut must leave at least one candidate")
+    dropped = sorted(concepts, key=lambda c: (-c["estimate"], c["number"]))[:cut]
     remaining = [c for c in concepts if c not in dropped]
     return {"concepts": concepts, "dropped": [c["number"] for c in dropped], "pick": secrets.choice(remaining)}
 

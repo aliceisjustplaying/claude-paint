@@ -31,6 +31,14 @@ if __name__ == '__main__':
 
 
 class ParserTests(unittest.TestCase):
+    def test_ten_drop_four(self):
+        concepts = D.parse_concepts(GOOD.split("\n11.")[0], 10)
+        with patch.object(D.secrets, "choice", side_effect=lambda pool: pool[2]) as choice:
+            result = D.roll(concepts, 4)
+        self.assertEqual(choice.call_args.args[0], concepts[:6])
+        self.assertEqual(result["dropped"], [10, 9, 8, 7])
+        self.assertEqual(result["pick"]["number"], 3)
+
     def test_good_preserves_picture_text(self):
         text = GOOD.replace("Picture 1.", "A cowboy.\nA zombie.")
         concepts = D.parse_concepts(text)

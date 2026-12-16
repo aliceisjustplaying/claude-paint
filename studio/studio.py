@@ -346,6 +346,26 @@ def parse(path):
         return _parse(path)
 
 
+def _mcp_boundary(state, message):
+    """The MCP recorder keeps concepts and all sittings in one append-only file."""
+    if message.get("role") == "assistant":
+        for item in message.get("content", []):
+            if item.get("type") != "toolCall":
+                continue
+            name = item.get("name")
+            if name == "end_sitting":
+                state["ending"] = item["id"]
+            if not state.get("sitting") and name in ("note", "paint", "look", "probe", "status", "log"):
+                state["sitting"] = 1
+                return 1
+    elif (message.get("role") == "toolResult" and state.get("ending")
+          and message.get("toolCallId") == state["ending"]):
+        state.pop("ending")
+        if not message.get("isError") and not _text(message.get("content", [])).startswith("The painting is complete."):
+            state["sitting"] = state.get("sitting", 1) + 1
+            return state["sitting"]
+
+
 def _parse(path):
     # changed: indices of events whose result came in after them, in arrival order (see stream())
     c = _cache.setdefault(path, {"offset": 0, "events": [], "images": [], "lights": {light: {} for light in DISPLAY_LIGHTS}, "display": {}, "calls": {}, "changed": [], "cwd": ""})
@@ -356,6 +376,7 @@ def _parse(path):
         c.update(offset=0, events=[], images=[], lights={light: {} for light in DISPLAY_LIGHTS}, display={}, calls={}, changed=[], cwd="")
         c["generation"] = c.get("generation", 0) + 1
         c.pop("sig", None)
+        c.pop("mcp", None)
     c.update(stamp=stamp, size=size)
     for at, line in session_lines(path, c):
         try:
@@ -378,6 +399,11 @@ def _parse(path):
         if d.get("type") != "message":
             continue
         m = d.get("message", {})
+        if str(path).endswith("-easel-mcp.jsonl"):
+            number = _mcp_boundary(c.setdefault("mcp", {}), m)
+            if number:
+                c["events"].append({"ts": ts, "kind": "sitting", "n": number,
+                                    "text": f"sitting {number} · {_hhmm(ts)}"})
         role, content = m.get("role"), m.get("content")
         if role == "assistant" and isinstance(content, list):
             for x in content:
@@ -427,9 +453,13 @@ def _parse(path):
                         r"^a (?:fresh scratch canvas|scratch canvas beside the painting)|\(the scratch canvas couldn't be reopened, so it is put aside\)", txt, re.M):
                     ev["scratch_reset"] = True
                 if txt:
+                    details = m.get("details")
+                    if ev.get("name") == "end_sitting" and isinstance(details, dict) and details.get("criticNotes"):
+                        ev.update(kind="critic", text="End of sitting")
                     if ev["kind"] == "critic":
-                        # Attribution lives only in Pi's tool metadata. Older replies already include names.
-                        details = m.get("details")
+                        # The MCP recording includes the full report even when the tool paged it.
+                        if isinstance(details, dict) and details.get("criticNotes"):
+                            txt = details["criticNotes"]
                         labels = details.get("criticLabels") if isinstance(details, dict) else None
                         if isinstance(labels, list) and len(labels) == 2 and all(isinstance(v, str) for v in labels):
                             for letter, label in zip("AB", labels):
@@ -820,6 +850,8 @@ def _glance_file(path):
                 elif d.get("type") == "compaction" and summary_clock(d.get("summary", "")):
                     g["last_kind"] = "clock"
                 m = (d.get("message") or {}) if d.get("type") == "message" else {}
+                if str(path).endswith("-easel-mcp.jsonl"):
+                    _mcp_boundary(g.setdefault("mcp", {}), m)
                 content = m.get("content")
                 if m.get("role") == "user":
                     text = _text(content or [])
@@ -880,7 +912,12 @@ def sitting_numbers(files):
     """Each session's sitting number, or zero for concepts and startup-only sessions."""
     numbers, n = [], 0
     for f in files:
-        worked = _glance_file(f)["worked"]
+        session = _glance_file(f)
+        if "mcp" in session:
+            n = session["mcp"].get("sitting", 0)
+            numbers.append(n)
+            continue
+        worked = session["worked"]
         n += worked
         numbers.append(n if worked else 0)
     return numbers
@@ -975,7 +1012,7 @@ def stream(key, files):
         for k, (f, n, ni) in enumerate(parts):
             ev = parsed[k][0]
             seen = old[k][1] if k < len(old) else 0
-            if seen == 0 and n and numbers[k]:
+            if seen == 0 and n and numbers[k] and not str(f).endswith("-easel-mcp.jsonl"):
                 st["events"].append({"ts": ev[0]["ts"], "kind": "sitting", "n": numbers[k],
                                      "text": f"sitting {numbers[k]} · {_hhmm(ev[0]['ts'])}"})
             if k == len(st["base"]):

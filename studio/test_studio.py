@@ -1530,6 +1530,38 @@ def test_ask_critic_shows_the_note_and_the_whole_reply(home, server):
     assert [(e["text"], e["out"]) for e in asked] == [("Is the mist too heavy?", reply)]
 
 
+def test_mcp_concepts_and_sittings_share_a_recording(home, server):
+    _, studio, log = home
+    log.unlink(missing_ok=True)
+    mcp = log.with_name("2026-09-29T10-10-00-000Z-easel-mcp.jsonl")
+    def invoke(ident, name):
+        return line({"type": "message", "message": {"role": "assistant", "content": [
+            {"type": "toolCall", "id": ident, "name": name, "arguments": {}}]}})
+    mcp.write_text(start(str(studio)) + invoke("c", "write_concepts") + result("c", "Saved."))
+    assert json.loads(server(f"/api/events?p={PAINTER}")[1])["sittings"] == 0
+    with mcp.open("a") as out:
+        out.write(call("p", "canvas{}") + result("p", "ok") + invoke("e", "end_sitting") +
+                  result("e", "Sitting 2") + invoke("f", "end_sitting") + result("f", "The painting is complete."))
+    data = json.loads(server(f"/api/events?p={PAINTER}")[1])
+    assert data["sittings"] == 2
+    assert [ev["n"] for ev in data["events"] if ev["kind"] == "sitting"] == [1, 2]
+
+
+def test_end_sitting_shows_full_mcp_review(home, server):
+    _, studio, log = home
+    details = {"criticNotes": "## Critic A\n\nKeep the ridge.\n\n## Critic B\n\nLift the sky.",
+               "criticLabels": ["Fable", "Astra"]}
+    log.write_text(start(str(studio)) + line({"type": "message", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "id": "end", "name": "end_sitting", "arguments": {}}]}})
+        + line({"type": "message", "message": {"role": "toolResult", "toolCallId": "end", "details": details,
+                                                "content": [{"type": "text", "text": "Next sitting"}]}}))
+    status, body = server(f"/api/events?p={PAINTER}&since=0")
+    assert status == 200
+    review, = [e for e in json.loads(body)["events"] if e["kind"] == "critic"]
+    assert "## Critic A · Fable\n\nKeep the ridge." in review["out"]
+    assert "## Critic B · Astra\n\nLift the sky." in review["out"]
+
+
 def test_viewer_uses_private_council_order(home, server):
     _, studio, log = home
     reply = "## Critic A\n\nKeep the ridge.\n\n## Critic B\n\nLift the sky."

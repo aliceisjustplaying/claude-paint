@@ -80,6 +80,54 @@ class CriticTests(unittest.IsolatedAsyncioTestCase):
     def calls(self):
         return [json.loads(line) for line in (self.critic / "calls.jsonl").read_text().splitlines()]
 
+    async def test_native_critic_confined_even_for_direct_calls(self):
+        params = self.parameters()
+        params.args = [str(SERVER), "--studio", str(self.studio), "--critic-only", "--agy"]
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                self.assertEqual({t.name for t in (await session.list_tools()).tools}, {"read", "look"})
+                self.assertFalse((await session.call_tool("read", {"path": "notes/journal.md"})).isError)
+                for tool, args in [("read", {"path": "BRIEF.md"}), ("read", {"path": "notes"}),
+                                   ("paint", {"lua": "print(2)"}), ("look", {"scratch": True}),
+                                   ("look", {"compare": "BRIEF.md"}), ("look", {"ref": "BRIEF.md"})]:
+                    self.assertTrue((await session.call_tool(tool, args)).isError)
+
+    async def test_native_and_pi_council_keep_attribution_out_of_mcp(self):
+        params = self.parameters()
+        cli = runpy.run_path(str(SERVER.parents[2] / "scripts/claude_easel"))
+        cfg = cli["council"](self.studio, SERVER.parents[1], self.critic, "native-reader", "xhigh", "pi-reader")
+        params.env["PAINTER_CRITIC"] = json.dumps(cfg)
+        canvas = self.studio / "out/easel/painting/committed.lua"
+        canvas.parent.mkdir(parents=True)
+        canvas.write_text("unchanged")
+        binary = self.studio / "bin/claude"
+        binary.write_text(f"#!{sys.executable}\n" + """
+import sys, json
+args = sys.argv[1:]
+assert args[args.index('--model')+1] == 'native-reader'
+assert args[args.index('--effort')+1] == 'xhigh'
+assert args[args.index('--tools')+1] == ''
+assert args[args.index('--allowedTools')+1] == 'mcp__easel__look,mcp__easel__read'
+assert '--critic-only' in json.loads(args[args.index('--mcp-config')+1])['mcpServers']['easel']['args']
+assert '--strict-mcp-config' in args and '--no-session-persistence' in args
+print('Retain the mist.')
+""")
+        binary.chmod(0o755)
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                result = await session.call_tool("ask_critic", {"note": "How does the air feel?"})
+                self.assertFalse(result.isError, result.content)
+                self.assertIn("Retain the mist.", result.content[0].text)
+                self.assertIn("Lift the sky.", result.content[0].text)
+                self.assertNotIn("-reader", result.model_dump_json())
+                path = "out/easel/mcp/session.jsonl"
+                last = json.loads((self.studio / path).read_text().splitlines()[-1])
+                labels = last["message"]["details"]["criticLabels"]
+                self.assertCountEqual(labels, [m["label"] for m in cfg["council"]])
+                self.assertTrue((await session.call_tool("read", {"path": path})).isError)
+
     async def test_ask_critic_runs_shared_visit_and_keeps_note_reply_and_sessions(self):
         params = self.parameters(prepared=True)
         async with stdio_client(params) as (read, write):

@@ -55,6 +55,8 @@ class ReadingEasel(Easel):
         if name != "read":
             return await super().call(name, params)
         path = studio_path(self.studio, params["path"])
+        if path is not None and path.is_relative_to(self.studio / "out/easel/mcp"):
+            raise ValueError("read: the recorder is private to the viewer")
         folder = path is not None and path.is_dir()
         if path is None or not (folder or path.is_file()):
             raise ValueError("read: the path must be a file or a folder in this studio")
@@ -70,6 +72,28 @@ class ReadingEasel(Easel):
             shown = str(path.relative_to(self.studio))
             text = page_of(text, params.get("page"), lambda n, total: READ_PAGE.format(n=n, total=total, path=json.dumps(shown), next=n + 1), "read", self.page_bytes)
         return [types.TextContent(type="text", text=text)]
+
+
+class CriticEasel(ReadingEasel):
+    """Keep the visiting painter inside the Pi critic's read boundary."""
+    async def call(self, name, params):
+        if name == "look":
+            if any(k in params for k in ("ref", "hold", "scratch")):
+                raise ValueError("look: only the painting is available")
+            if params.get("compare"):
+                self.check_image(params["compare"])
+        elif name == "read":
+            if params["path"] not in ("notes/journal.md", "notes/to_critic.md"):
+                self.check_image(params["path"])
+        else:
+            raise ValueError("Only look and read are available to the critic")
+        return await super().call(name, params)
+
+    def check_image(self, name):
+        path = studio_path(self.studio, name)
+        if not (path and path.is_relative_to(self.studio / "out/easel") and
+                path.suffix.lower() == ".png" and path.is_file()):
+            raise ValueError("Only the journal, the painter's note and easel images are available")
 
 
 MAX_ASK_CRITIC_PER_SITTING = 3
@@ -173,6 +197,7 @@ class SittingEasel(ReadingEasel):
             return
         result = await visit(self.studio, "sitting")
         if result is not None:
+            self.viewer_review = result
             self.state.update(critic_sitting=self.state["sitting"], critic_opening=result["opening"])
             self.save()
 

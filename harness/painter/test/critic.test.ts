@@ -89,6 +89,41 @@ test("a visit writes the critic's notes to the studio and keeps a copy; a failed
 	assert.equal(sittingCritique(studio()), "");
 });
 
+test("an expired Codex visit refreshes once in private and retries only that critic", async () => {
+	const s = studio();
+	const dir = scratch("refresh-");
+	const pi = join(dir, "pi");
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "unchanged");
+	writeFileSync(pi, `#!/bin/sh
+if [ "$1" = auth ]; then
+  echo refresh >> calls
+  echo private-credential
+  echo private-diagnostic >&2
+elif echo "$*" | grep -q -- '--provider openai-codex'; then
+  echo codex >> calls
+  if [ -f ready ] && [ ! -f permanent ]; then echo "Keep the reeds."; exit 0; fi
+  touch ready
+  echo "Your authentication token has expired. Please try refreshing it." >&2
+  exit 1
+else
+  echo other >> calls
+  echo "Keep the sky."
+fi
+`, { mode: 0o755 });
+	const council = [{ label: "A", args: ["--provider", "openai-codex"] }, { label: "B", args: [] }];
+	const review = () => visit(s, { dir, args: [], council }, "sitting", undefined, pi);
+	const calls = () => readFileSync(join(s, "calls"), "utf8").trim().split("\n").sort();
+	const notes = await review();
+	assert.match(notes, /Keep the reeds/);
+	assert.match(notes, /Keep the sky/);
+	assert.doesNotMatch(notes + readFileSync(join(dir, "visits.log"), "utf8"), /private-/);
+	assert.deepEqual(calls(), ["codex", "codex", "other", "refresh"]);
+	writeFileSync(join(s, "permanent"), "");
+	writeFileSync(join(s, "calls"), "");
+	assert.match(await review(), /Visit unavailable/);
+	assert.deepEqual(calls(), ["codex", "codex", "other", "refresh"]);
+});
+
 test("only the viewer and external log get council attribution, even on partial and failed visits", async () => {
 	const s = studio();
 	const dir = scratch("council-");

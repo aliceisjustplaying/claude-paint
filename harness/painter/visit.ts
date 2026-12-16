@@ -146,6 +146,26 @@ export function leaveNote(studio: string, critic: Critic, note: string): void {
 }
 
 async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, host?: Member["host"]) {
+	const attempt = (dir: string) => runReview(studio, critic, occasion, signal, pi, dir, host);
+	try {
+		return await attempt(sessions);
+	} catch (error) {
+		// Codex can reject a token while Pi still sees over a day left on it.
+		const codex = critic.args.some((arg, i) => arg === "--provider" && critic.args[i + 1] === "openai-codex");
+		if (host || !codex || signal?.aborted || !/authentication token has expired/i.test(String(error))) throw error;
+		const refreshed = await new Promise<boolean>(resolve => {
+			const auth = spawn(pi, ["auth", "print-bearer-token", "--provider", "openai-codex", "--min-expiry", "48h"],
+				{ cwd: studio, stdio: "ignore", signal, timeout: 30000 });
+			auth.on("error", () => resolve(false));
+			auth.on("close", code => resolve(code === 0));
+		});
+		if (!refreshed || signal?.aborted) throw error;
+		return attempt(join(sessions, "retry"));
+	}
+}
+
+async function runReview(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, host?: Member["host"]) {
+	if (signal?.aborted) throw new Error("Operation aborted");
 	let timedOut = false;
 	const { code, out, err, reply } = await new Promise<{ code: number | null; out: string; err: string }>((done, fail) => {
 		const command = host === "claude-code"

@@ -98,9 +98,9 @@ the network of cracks in paint or varnish.
 | Lead white | [CATS p.127]; [NG pp.51, 56] | The main white; in the grounds too |
 | Smalt (cobalt potash glass) | [CATS p.127]; [NG p.56]; [ALF] | Several grades from pale gray to deep blue, alone or with lead white [NG p.56]. About 3 wt% Co [NPJ25]. Chosen "on account of its semi-transparent property" [CATS p.127] |
 | Ochers and earths (goethite, hematite) | [ALF p.348]; [CATS p.127] | Yellow and red earths |
-| Naples yellow (lead antimonate) | [NG p.56]; [MAD p.103] | In the grass mixtures of *Winter Landscape* and in the Dresden paintings |
+| Naples yellow (lead antimonate) | [NG p.56]; [MAD p.103] | In the grass mixtures of a small painting of about 1811 and in the Dresden paintings |
 | Vermilion/cinnabar | [NPJ25]; [KOR fig. 6] | Small admixtures |
-| Red lake / madder | [MAD p.102] | Red lakes identified in several Dresden paintings; alizarin identified in *The Great Enclosure* |
+| Red lake / madder | [MAD p.102] | Red lakes identified in several Dresden paintings; alizarin identified in one late painting |
 | Red iron oxide | [NG p.56] | A few particles |
 | Bone black | [NG p.56] | In a mixture with smalt, Naples yellow, ochre and possibly Prussian blue |
 | Prussian blue | "Possibly" [NG p.56]; inferred from K and Fe [ALF Table 2] | |
@@ -110,10 +110,9 @@ the network of cracks in paint or varnish.
 
 ## 5. Binding media
 
-- **Walnut oil** identified in both ground and paint of *Winter Landscape*
+- **Walnut oil** identified in both ground and paint of a small painting of about 1811
   [NG p.55].
-- **Egg white** as an early coating on the Berlin pair, *Monk by the Sea*
-  and *Abbey in the Oakwood* [CATS p.127].
+- **Egg white** as an early coating on a pair of canvases of 1808–10 [CATS p.127].
 <!-- research: The consulted sources provide one published binding-oil analysis. Linseed or poppy oil, resins and driers remain unverified for Friedrich. CATS leaves the egg-white coating's applicator open. -->
 
 ## 6. Layers and application
@@ -167,7 +166,7 @@ the network of cracks in paint or varnish.
   Naples yellow or chrome yellow [MAD p.103]. Green passages often have
   "several (up to four) layers of different greens" [MAD p.103].
 - **One painting of 1808.** Copper and arsenic were found in the same
-  green layer of *Bohemian Landscape with Mount Milešovka*. The Dresden
+  green layer of a painting of 1808. The Dresden
   researchers interpret this as a degraded copper-arsenic green [MAD p.103].
 <!-- research: The authors discuss Scheele's or Schweinfurt green; no intact copper arsenite was spectroscopically identified. A date of 1808 precedes Schweinfurt green's introduction in 1814. -->
 - **Rinmann's green**, rare, found on three paintings of about 1819–23

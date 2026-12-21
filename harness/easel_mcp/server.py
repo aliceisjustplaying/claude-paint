@@ -592,11 +592,23 @@ async def main():
     if args.critic_only:
         definitions = [t for t in definitions if t["name"] in ("look", "read")]
         look = next(t for t in definitions if t["name"] == "look")
-        for key in ("scratch", "ref", "hold"):
-            look["inputSchema"]["properties"].pop(key, None)
-        look["description"] = "Inspect the painting. Use no arguments for the whole picture, crop for a detail, or survey to inspect every tile at full resolution."
+        allowed = {"crop", "mode", "light", "size", "grid", "survey", "compare"}
+        look["inputSchema"]["properties"] = {k: v for k, v in look["inputSchema"]["properties"].items() if k in allowed}
+        look["inputSchema"]["additionalProperties"] = False
+        look["description"] = (
+            "Look at the painting as it is now. Without options: the whole canvas, scaled down. "
+            'crop: "x0,y0,x1,y1" in canvas units (two opposite corners), at full detail up to 1200 pixels a side; larger crops are scaled down. The reply gives the scale in pixels per canvas unit. '
+            'mode: "value" (the picture in grays, its lightness alone, in the gallery light), "squint", "edges" (the picture\'s edges drawn over a dim gray of it: orange where an edge is hard, blue where it is soft, brighter the more the lightness changes across it; hard and soft as they read at the size of the image the look returns), "mirror", "relief" (a raking light on the paint\'s ridges and furrows), "gallery" (the light the picture hangs in) or several, comma-separated. '
+            'light: "azimuth,elevation" in degrees for the relief light (default "135,25", from the upper left). size: the long side in pixels. '
+            "grid: true, or a spacing in canvas units. "
+            "survey: true surveys the whole canvas at full detail, as several tiles (with mode, not crop or size); a partial reply lists remaining tiles to read in separate turns. "
+            "compare: the path of an earlier look, as its reply names it, resized to the current view's height and shown left of it; to compare an earlier look, supply matching crop, mode and light options explicitly."
+        )
         read = next(t for t in definitions if t["name"] == "read")
-        read["description"] = "Read notes/journal.md, notes/to_critic.md or a PNG returned by look."
+        read["description"] = (
+            "Read notes/journal.md, notes/to_critic.md or a PNG returned by look."
+            + (" Text over 8,000 bytes comes back one page at a time, each page ending with one line that gives the page number and the page count." if args.agy else "")
+        )
     meta = {"_meta": {"antigravity/alwaysLoad": True}} if args.agy else {}
 
     @server.list_tools()

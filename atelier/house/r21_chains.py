@@ -228,8 +228,8 @@ OPENING["every"] = (
     "paint on linen. Subject, composition and manner are yours. Choose a subject\n"
     "you would want to look at, not one a famous painter is known for. Your box\n"
     "holds every tube the studio has, 54 colors: use as many or as few as you\n"
-    "like, and be as bold with color as you want. Work from knowledge and the\n"
-    "notes in your studio; don't use reference images or image models.")
+    "like. Work from knowledge and the notes in your studio; don't use\n"
+    "reference images or image models.")
 # a studio whose reference/ holds exactly one picture
 OPENING["giverny"] = ("Compose and paint one original painting in the manner of later Claude Monet, at the easel, a simulator of oil paint on linen. The place, subject and composition are yours to invent. Work from knowledge and the notes in your studio; don't use reference images, image models or pictures of his work.")
 OPENING["cezanne"] = ("Compose and paint one original open-air scene in the manner of Paul Cézanne, at the easel, a simulator of oil paint on linen. The subject, setting and composition are yours to invent. Work from knowledge and the notes in your studio; don't use reference images, image models or pictures of his work.")

@@ -78,7 +78,7 @@ def launch(args, parser, studio, harness, run):
             parser.error("concepts need a positive count and an unchosen picture")
         mode = "concepts-only"
         tools = ["read", "write_concepts"]
-        system = "You are a landscape painter. Read BRIEF.md using the easel read tool. This visit is for choosing a picture only."
+        system = "You are a painter working at an easel in your studio. Read BRIEF.md using the easel read tool. This visit is for choosing a picture only."
         prompt = (f"Save {args.concepts} concepts from the brief with write_concepts. Number them in order, "
                   "each followed by a separate line Estimate: N/100 with a whole number. Then stop.")
     else:
@@ -94,13 +94,12 @@ def launch(args, parser, studio, harness, run):
         env["PAINTER_CRITIC"] = json.dumps(council(studio, harness, run / "critic", args.model, args.effort, args.astra))
         system = (harness / "painter/system_prompt.md").read_text() + """
 
-Use the easel MCP tools. The studio has already rolled for your picture. Work on that picture.
-Use end_sitting between major phases. It brings two independent reviews and the next sitting.
-If the painting feels complete, use the next sitting for a whole look and a detail crop in normal
-colour, without adding paint. Call end_sitting to confirm completion. When the easel says the
-painting is complete, give your title and a few sentences about the painting and stop."""
+Use the easel MCP tools. The studio has already rolled for your picture; you make every decision from there, and the picture can develop wherever the painting takes it.
+
+A sitting ends when you call `end_sitting`. Use sittings consciously: once a coherent stage of the work reads—such as a provisional whole or a focused round of building or integration—call `end_sitting` to step back and return with fresh eyes rather than trying to carry the entire painting to finish in one sitting. If the painting feels complete, confirm it in a fresh sitting with a whole look and a detail crop in normal color without adding paint, then call `end_sitting`. When the easel says the painting is complete, give your title and a few sentences about the painting and stop."""
         pick = json.loads((run / "die_roll.json").read_text())["pick"]
-        prompt = f"The die picked concept {pick['number']}: {pick['text']}\nRead BRIEF.md and paint this picture."
+        launch_msg = (harness / "easel_mcp/launch-message.txt").read_text().strip()
+        prompt = f"The die picked concept {pick['number']}: {pick['text']}\n\n{launch_msg}"
         if args.resume:
             prompt = "Continue the same picture. Check status, journal and log before doing any further work."
     mcp = config(studio, harness, mode, env, args.sessions_root.resolve(), args.concepts)

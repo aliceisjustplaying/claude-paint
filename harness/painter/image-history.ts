@@ -111,7 +111,7 @@ export async function handoff(ctx: ExtensionContext, role: "painter" | "critic",
 	}
 	if (task) summary += "\n\n## Opening of this sitting\n\n" + quote(task);
 	try {
-		summary += sittingCritique(cwd);
+		summary += sittingCritique(cwd, { compaction: true });
 	} catch (error) {
 		facts.critiqueError = String(error);
 	}

@@ -1,32 +1,32 @@
 {
   "without_critic": {
+    "runner/brief_template.md": "27144bf8a9748a440b6c6e6658abdfd5a0126d2021868b981ea936764216dd0b",
+    "runner/copied_shapes.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
+    "runner/defaults_used.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
+    "runner/log_copy.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
+    "runner/painting_chunks.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
+    "runner/r21_chains.py": "33d058a14effabcf6441dc0d2685b8ac923d35410db3ee021e6df45b53e54b29",
+    "runner/run-config.json": "ce1c452875a59de880924336f3319748ef30224d3bd6ed1c49a7842125094362",
+    "runner/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "studio/BRIEF.md": "d7abc2ca50ac44ef9b5f4e981af2c6c9d9a0df958746e6de6b768f63f094ce8c",
     "studio/bin/box": "3d86f9da0ece02876db7be03bb82165d008f9d278d52a2bc410e3006d67ec31f",
-    "studio/notes/reference-library.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
     "studio/notes/journal.md": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "studio/notes/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/defaults_used.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/brief_template.md": "27144bf8a9748a440b6c6e6658abdfd5a0126d2021868b981ea936764216dd0b",
-    "runner/r21_chains.py": "33d058a14effabcf6441dc0d2685b8ac923d35410db3ee021e6df45b53e54b29",
-    "runner/log_copy.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/copied_shapes.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/run-config.json": "ce1c452875a59de880924336f3319748ef30224d3bd6ed1c49a7842125094362",
-    "runner/painting_chunks.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f"
+    "studio/notes/reference-library.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "studio/notes/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f"
   },
   "with_critic": {
-    "studio/BRIEF.md": "1b4a07bc5329d096d680d750413ee657b8becd06b2e7b5c09aabef8896ef2d3a",
-    "studio/bin/box": "3d86f9da0ece02876db7be03bb82165d008f9d278d52a2bc410e3006d67ec31f",
-    "studio/notes/reference-library.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-    "studio/notes/journal.md": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "studio/notes/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/defaults_used.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/brief_template.md": "27144bf8a9748a440b6c6e6658abdfd5a0126d2021868b981ea936764216dd0b",
-    "runner/r21_chains.py": "aeec79cf2ba15e25d7f82912c55d987a7022c21f59d9cec1fdc6dd7a5e3336fe",
-    "runner/log_copy.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/copied_shapes.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/run-config.json": "1165c8bf759b13e27e4c2382101809179613475011e4831593e0f540e9b36d11",
+    "runner/defaults_used.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
+    "runner/log_copy.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
     "runner/painting_chunks.py": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
-    "runner/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f"
+    "runner/r21_chains.py": "b3aa863cc3ebb86f600414cf31014f6bf46e14ec9426177737cfa64fcdc60daf",
+    "runner/run-config.json": "1165c8bf759b13e27e4c2382101809179613475011e4831593e0f540e9b36d11",
+    "runner/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f",
+    "studio/BRIEF.md": "3aee9d1f6bf2b7edd16dbe12496f171bcd474c5654dac11a680db378645211d1",
+    "studio/bin/box": "3d86f9da0ece02876db7be03bb82165d008f9d278d52a2bc410e3006d67ec31f",
+    "studio/notes/journal.md": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "studio/notes/reference-library.json": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "studio/notes/studio_notes.md": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f"
   }
 }

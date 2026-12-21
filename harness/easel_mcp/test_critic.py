@@ -86,10 +86,18 @@ class CriticTests(unittest.IsolatedAsyncioTestCase):
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                self.assertEqual({t.name for t in (await session.list_tools()).tools}, {"read", "look"})
+                tools = {t.name: t for t in (await session.list_tools()).tools}
+                self.assertEqual(set(tools), {"read", "look"})
+                self.assertEqual(set(tools["look"].inputSchema["properties"]),
+                                 {"crop", "mode", "light", "size", "grid", "survey", "compare"})
+                pi_critic = (SERVER.parents[1] / "painter/critic.ts").read_text()
+                block = re.search(r"description:(.*?)\}\);", pi_critic, re.S)[1]
+                expected_look = "".join(re.findall(r'"((?:\\.|[^"\\])*)"', block)).replace('\\"', '"')
+                self.assertEqual(tools["look"].description, expected_look)
                 self.assertFalse((await session.call_tool("read", {"path": "notes/journal.md"})).isError)
                 for tool, args in [("read", {"path": "BRIEF.md"}), ("read", {"path": "notes"}),
                                    ("paint", {"lua": "print(2)"}), ("look", {"scratch": True}),
+                                   ("look", {"mask": "sky"}), ("look", {"palette": True}),
                                    ("look", {"compare": "BRIEF.md"}), ("look", {"ref": "BRIEF.md"})]:
                     self.assertTrue((await session.call_tool(tool, args)).isError)
 
@@ -296,7 +304,7 @@ print('Retain the mist.')
                 self.assertTrue(result.content[0].text.startswith("You're back at the easel."))
         self.assertFalse((self.critic / "calls.jsonl").exists())
 
-    async def test_ask_critic_capped_per_sitting_and_status_chunk_nudge(self):
+    async def test_ask_critic_capped_per_sitting_and_status_hides_chunk_counts(self):
         params = self.parameters()
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
@@ -307,23 +315,20 @@ print('Retain the mist.')
                 fourth = await session.call_tool("ask_critic", {})
                 self.assertTrue(fourth.isError)
                 self.assertIn("end_sitting", fourth.content[0].text)
-                # Write 25 painting chunks to trigger the sitting chunk nudge in status.
+                # Painting chunks must not leak chunk counts into status.
                 lua = self.studio / "paintings/lua/painting.lua"
                 lua.parent.mkdir(parents=True, exist_ok=True)
                 lua.write_text("".join(f"--@ chunk {i}\nwork(everywhere(), {{}})\n" for i in range(1, 26)))
                 st = await session.call_tool("status", {})
                 self.assertFalse(st.isError, st.content)
                 joined = "\n".join(c.text for c in st.content if hasattr(c, "text"))
-                self.assertIn("25 chunks in this sitting", joined)
-                self.assertIn("end_sitting", joined)
-                # After end_sitting, ask_critic budget resets and status nudge clears.
+                self.assertNotIn("25 chunks", joined)
+                self.assertNotIn("chunks in this sitting", joined)
+                # After end_sitting, ask_critic budget resets.
                 ended = await session.call_tool("end_sitting", {})
                 self.assertFalse(ended.isError, ended.content)
                 after = await session.call_tool("ask_critic", {})
                 self.assertFalse(after.isError, after.content)
-                st2 = await session.call_tool("status", {})
-                joined2 = "\n".join(c.text for c in st2.content if hasattr(c, "text"))
-                self.assertNotIn("chunks in this sitting", joined2)
 
 
 if __name__ == "__main__":

@@ -167,8 +167,9 @@ does; this says how to use them. What you paint is yours to choose.
   and carries it along: color changes within the stroke. Work an area while
   it is open (`drying(x, y)` says "open") for soft transitions; wait for it
   to set for crisp, separate strokes on top.
-- **Watch the white.** Every pile with much lead white is chalky. Keep white
-  for the lights; let the darks and middles be pigment.
+- **Watch the white.** Adding much lead white raises opacity and drops
+  chroma, which can read as chalky if unintended. Check mixtures with
+  white on the palette board before laying them.
 - **Corrections stay close in value.** Keep a correction within a value step
   of what surrounds it, and small accents near their surroundings' value: a
   thin pale accent against a dark reads as a crack.
@@ -178,11 +179,11 @@ does; this says how to use them. What you paint is yours to choose.
 
 ## Impasto
 
-- **Thick paint for lights and accents.** Most of a canvas is thin: lay-in and shadows
-  lean (turpentine), middle tones as from the tube. Keep the thick, blotted
-  paint for the lights and the accents. Impasto everywhere reads as flat.
-  `load_at=` varies the load across a pass; `scale_at` gives ridges of
-  different sizes.
+- **Varying film thickness.** Varying thickness across the canvas—between
+  thin lean passages, tube-body paint and thicker blotted paint—lets raised
+  ridges catch light by contrast; uniform thickness everywhere reads
+  flatter. `load_at=` varies the load across a pass; `scale_at` gives
+  ridges of different sizes.
 
 - Stiff paint holds the brush's marks: blot it (`pile{..., blot=0.3}`) or
   use it as it comes from the tube, with no medium. A full brush lays more with `lay=4`

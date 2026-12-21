@@ -1,24 +1,25 @@
-## The biography of a tree
+## Giving a tree individual character
 
-If a tree commands attention, get to know it before you draw it. Once the
-picture is chosen, give it a short biography in your journal. What happened
-to it here? Where else in its shape can you see the consequences of that
-same event? A sheltered tree has a life as particular as a battered one.
+A tree painted from a single repeated branching rule tends to read as a
+diagram. Before you draw a prominent tree, decide its particular growth
+history and jot a few lines in your journal: its age, where it had open
+light and where neighboring trees, wind, slope or shade constrained it.
+Every tree has a distinct history—whether sheltered and steady or shaped
+by exposure—and that history shows consistently across its whole form.
 
-Draw the weight of the trunk and the great limbs individually. Compose the
-openings of sky. While the tree is still a silhouette, look at the whole.
-Can you see what happened to it?
+Establish the weight and direction of the trunk and major limbs
+individually rather than copying one angle or fork across the tree.
+Compose both the masses (wood or foliage) and the openings between them.
+Check the whole silhouette early: does it read as one particular tree
+grown in this place?
 
-Carry that history into the crown. Which limb had room to grow, and which
-spent years in another's shade? Follow the difference out to the tips.
-Where does a long reach of bare wood give way to a tangle? Where do two
-branches cross and disappear into one another?
+Carry that individuality into the finer structure—whether bare branches,
+foliage clusters or conifers. A limb that grew into open light develops
+differently from one crowded by neighbors. Vary where long stretches of
+structure give way to denser clusters, where limbs cross or recede
+behind one another, and where gaps interrupt the rhythm. Simply
+jittering the angles of the same small fork leaves the underlying
+mechanical pattern intact.
 
-Step back while there is still sky between the branches. If you could
-exchange two sprays of twigs without changing either limb, look again at
-what shaped them. Varying the angles of the same little fork can leave
-the rhythm untouched. Sometimes the most telling mark is a gap.
-
-In a wood, how far can your eye travel between the trees? Where they
-merge into shadow or mist, let the eye feel the wood continuing beyond
-what you have drawn.
+In a group of trees or a wood, let overlapping forms and shifting
+intervals suggest depth continuing beyond the individual trees you draw.

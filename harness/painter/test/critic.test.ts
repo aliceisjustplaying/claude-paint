@@ -82,6 +82,7 @@ test("a visit writes the critic's notes to the studio and keeps a copy; a failed
 	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), notes);
 	assert.equal(readdirSync(dir).filter((f) => f.endsWith("-asked.md")).length, 1);
 	assert.match(sittingCritique(s), /^\n\n## The critic's notes \(notes\/critic\.md\)\n\nQuoted as the critic wrote them:\n\n> From the critic's visit you asked for:\n>\n> The horizon sits too low\.$/);
+	assert.match(sittingCritique(s, { compaction: true }), /may predate marks you painted since that visit; weigh them against the current canvas/);
 	const bad = join(dir, "bad-pi");
 	writeFileSync(bad, "#!/bin/sh\necho 'no model' >&2\nexit 3\n", { mode: 0o755 });
 	await assert.rejects(visit(s, { args: [], dir }, "sitting", undefined, bad), /the critic couldn't visit: no model/);

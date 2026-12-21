@@ -200,6 +200,10 @@ class RollTests(unittest.TestCase):
         self.assertEqual(chosen["dropped"], list(range(16, 6, -1)))
         self.assertIn(chosen["pick"], chosen["concepts"][:6])
         self.assertEqual(result.stdout, DIE["opening"](chosen) + "\n\n" + LAUNCH + "\n")
+        self.assertEqual((REPO / "harness/easel_mcp/launch-message.txt").read_text().strip(), LAUNCH)
+        sitting_msg = next(ast.literal_eval(node.value) for node in ast.parse((HOUSE / "r21_chains.py").read_text()).body
+                           if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "SITTING_MESSAGE" for target in node.targets))
+        self.assertEqual((REPO / "harness/easel_mcp/sitting-message.txt").read_text().strip(), sitting_msg)
         config = json.loads((self.studio / ".agents/mcp_config.json").read_text())
         self.assertIn("--sittings", config["mcpServers"]["easel"]["args"])
         self.assertNotIn("--concepts-only", config["mcpServers"]["easel"]["args"])

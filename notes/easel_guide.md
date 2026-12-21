@@ -752,7 +752,9 @@ about 150 mm a second; a blot about a second; a refold 3 seconds; a dip
 ## Solids, light and space
 
 These are scaffolds for shapes you give them: they answer where light
-and shadow fall and what lies in front of what.
+and shadow fall and what lies in front of what. Consult them for
+placement, proportion and light direction rather than tracing computed
+3D geometry directly as finished forms.
 
 **Form.** Solids in canvas units, z toward you, lit by one light:
 

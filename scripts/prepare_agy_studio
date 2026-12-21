@@ -20,8 +20,8 @@ CRITIC_READING = (
     "of your next sitting or as `ask_critic`'s reply. It doesn't see your code,\n"
     "masks or mixtures: weigh what it sees against the picture, and treat a\n"
     "method it suggests as one way to try, at the passage's real scale. Use\n"
-    "`ask_critic` sparingly (up to three times in a sitting); after that, call\n"
-    "`end_sitting` so you return with fresh eyes and the end-of-sitting visit."
+    "`ask_critic` sparingly (up to three times in a sitting); after that, end\n"
+    "the sitting so you return with fresh eyes and the end-of-sitting visit."
 )
 
 

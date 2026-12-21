@@ -146,7 +146,7 @@ export async function buildSummary(cwd: string, entries: readonly unknown[], sig
 	// Pull the latest handoff from the full journal before the long tail is clipped.
 	const journal = readText(join(cwd, JOURNAL));
 	const passages = includePassages && journal && openPassages(journal.text);
-	if (passages) parts.push("## Passages you left open", "Check this journal entry against the current canvas.", quote(passages));
+	if (passages) parts.push("## Passages you left open", "Your open passages, quoted as you wrote them. They are what you noted last time, not the order of work: weigh each against the current canvas as a whole.", quote(passages));
 
 	const brief = readText(join(cwd, "BRIEF.md"));
 	parts.push("## BRIEF.md");

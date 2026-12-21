@@ -30,6 +30,33 @@
     "subject": true
   },
   {
+    "id": "tree-character",
+    "title": "Giving a tree individual character",
+    "source": "harness/painter/tree-biography.md",
+    "sha256": "98fd636d00fd88f52c49d727afc21a62f1ec9cad7b99562cbbc6648f12790da8",
+    "lines": [
+      [
+        1,
+        25
+      ]
+    ],
+    "keywords": [
+      "trees",
+      "branches",
+      "branching",
+      "crown",
+      "trunk",
+      "foliage",
+      "conifers",
+      "wood",
+      "forest",
+      "silhouette",
+      "character",
+      "growth"
+    ],
+    "subject": true
+  },
+  {
     "id": "rocks",
     "title": "Rock paint handling: historical observations",
     "source": "notes/research/courbet_materials.md",
@@ -307,7 +334,7 @@
     "id": "oil-ground",
     "title": "Oil ground handling at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
         62,
@@ -326,7 +353,7 @@
     "id": "oil-spatter",
     "title": "Oil spatter at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
         123,
@@ -343,11 +370,11 @@
     "id": "oil-loading",
     "title": "Uneven paint loading at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
-        173,
-        179
+        174,
+        180
       ]
     ],
     "keywords": [
@@ -362,11 +389,11 @@
     "id": "oil-impasto",
     "title": "Impasto handling at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
-        197,
-        208
+        199,
+        210
       ]
     ],
     "keywords": [
@@ -380,11 +407,11 @@
     "id": "oil-knife",
     "title": "Knife handling at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
-        210,
-        220
+        212,
+        222
       ]
     ],
     "keywords": [
@@ -398,11 +425,11 @@
     "id": "oil-blending",
     "title": "Blending at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
-        221,
-        234
+        223,
+        236
       ]
     ],
     "keywords": [
@@ -417,11 +444,11 @@
     "id": "oil-glazes",
     "title": "Glazing and scumbling at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
-        235,
-        252
+        237,
+        254
       ]
     ],
     "keywords": [
@@ -438,11 +465,11 @@
     "id": "oil-rag-time",
     "title": "Rag handling and drying time at the easel",
     "source": "notes/techniques.md",
-    "sha256": "cc3b9f6dad29a63db546568c1b5303a1ba0c405ed771e85c8925406e9b03ca31",
+    "sha256": "56ed7310597104e2b4d3bc0bde43f2834138b7fba8308767ff4c87eca4c56994",
     "lines": [
       [
-        281,
-        327
+        283,
+        329
       ]
     ],
     "keywords": [

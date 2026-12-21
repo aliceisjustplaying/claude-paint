@@ -106,7 +106,7 @@ def test_briefs_are_the_texts_as_section_5_renders_them(tmp_path, monkeypatch):
 
 def test_the_house_runner_matches_the_pinned_recovery_revision():
     source = (Path(__file__).with_name("house") / "r21_chains.py").read_bytes()
-    assert hashlib.sha256(source).hexdigest() == "437de4b2d6789aa0a2de9d11591246e3b5498400d28ab2e1b1bd40bf774e0023"
+    assert hashlib.sha256(source).hexdigest() == "a19e16a8a2cb8fe855305ccde68c6e47fe520a13537745237effeaebff07cd00"
 
 
 def test_the_studios_come_from_studios_json():

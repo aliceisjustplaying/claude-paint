@@ -76,10 +76,12 @@ class ReadingEasel(Easel):
 
 class CriticEasel(ReadingEasel):
     """Keep the visiting painter inside the Pi critic's read boundary."""
+    ALLOWED_LOOK = frozenset({"crop", "mode", "light", "size", "grid", "survey", "compare"})
+
     async def call(self, name, params):
         if name == "look":
-            if any(k in params for k in ("ref", "hold", "scratch")):
-                raise ValueError("look: only the painting is available")
+            if set(params) - self.ALLOWED_LOOK:
+                raise ValueError("look: you can view the painting and its earlier looks, not the scratch canvas, masks, knives or the palette")
             if params.get("compare"):
                 self.check_image(params["compare"])
         elif name == "read":
@@ -97,7 +99,6 @@ class CriticEasel(ReadingEasel):
 
 
 MAX_ASK_CRITIC_PER_SITTING = 3
-SITTING_CHUNK_NUDGE = 25
 
 
 class SittingEasel(ReadingEasel):
@@ -182,11 +183,7 @@ class SittingEasel(ReadingEasel):
             result[0] = types.TextContent(type="text", text=page_of(result[0].text, params.get("page"), lambda n, total: LOG_PAGE.format(n=n, total=total, next=n + 1, call=json.dumps({**again, "page": n + 1}, ensure_ascii=False)), "log", self.page_bytes))
         if name == "status":
             remaining = "untimed" if self.sitting_seconds is None else f"{max(0, self.sitting_seconds - (time.time() - self.state['started'])):.0f} of {self.sitting_seconds:.0f} seconds left"
-            chunks_in_sitting = max(0, self.painting_count() - self.state.get("painting_before", 0))
-            note = ""
-            if chunks_in_sitting >= SITTING_CHUNK_NUDGE:
-                note = f" ({chunks_in_sitting} chunks in this sitting — consider calling end_sitting soon to return with fresh eyes and a critic visit)"
-            result.append(types.TextContent(type="text", text=f"Sitting {self.state['sitting']}, {remaining}{note}"))
+            result.append(types.TextContent(type="text", text=f"Sitting {self.state['sitting']}, {remaining}"))
         return result
 
     async def visit_critic(self):

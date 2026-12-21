@@ -87,11 +87,13 @@ export function visitMessage(studio: string, occasion: Occasion): string {
 		"First use `look` on the whole canvas and form your own impression. Then " + read +
 			" Check the latest `Open passages:` in the journal if present, and look beyond it.",
 		"Open your reply with exactly `Verdict: finished` or `Verdict: not finished`. " +
+			"Judge the picture as it stands now; a picture can be finished early, even after its first sitting. " +
 			"Before calling it finished, check the entire painting at full detail with `look` and `survey: true`. " +
+			"The painting ends when the painter ends a sitting without marks, so each point you give keeps it at the easel for at least another sitting. " +
 			"Say what holds the picture together and what you would protect. If finished, stop there. " +
-			"Otherwise lead with the single change that would matter most. Locate it, explain its effect on the whole " +
-			"and offer one way to try it. Say what visible difference would tell the painter it worked. " +
-			"Add another concern only if it matters independently. The painter knows the tools and decides how to proceed. " +
+			"Otherwise lead with what matters most to the picture now: locate it, explain its effect on the whole " +
+			"and offer a method only as one way to try. The painter knows the code, masks and mixtures and decides how to proceed. " +
+			"Add another concern only if it matters independently. " +
 			"Leave your report unsigned and omit model names. Your last message is your report. " + gets,
 	].join("\n\n");
 }
@@ -290,12 +292,15 @@ export function passagesToTakeUp(studio: string, critic: boolean): string {
 	return parts.join("\n\n");
 }
 
-/** What a later sitting's opening adds after the summary: the critic's latest notes, if there are any. */
-export function sittingCritique(studio: string): string {
+/** What a later sitting's opening or compaction handoff adds after the summary: the critic's latest notes, if there are any. */
+export function sittingCritique(studio: string, options: { compaction?: boolean } = {}): string {
 	const path = join(studio, CRITIQUE);
 	const failed = existsSync(join(studio, VISIT_FAILED));
 	if (!existsSync(path)) return failed ? "\n\n## The critic's notes\n\nThe critic's last visit failed, so it left no notes." : "";
-	return `\n\n## The critic's notes (${CRITIQUE})\n\n` + (failed
+	const lead = failed
 		? "The critic's last visit failed, so it left no new notes. These are from an earlier visit and don't cover anything you've painted since. Quoted as the critic wrote them:"
-		: "Quoted as the critic wrote them:") + `\n\n${quote(readFileSync(path, "utf8").trimEnd())}`;
+		: options.compaction
+			? "Notes from an earlier critic visit. They may predate marks you painted since that visit; weigh them against the current canvas as you see it. Quoted as the critic wrote them:"
+			: "Quoted as the critic wrote them:";
+	return `\n\n## The critic's notes (${CRITIQUE})\n\n${lead}\n\n${quote(readFileSync(path, "utf8").trimEnd())}`;
 }

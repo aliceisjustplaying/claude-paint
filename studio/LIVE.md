@@ -117,7 +117,7 @@ separately approved go-live checks.
 
 ## Rotating OBS view
 
-Run the broadcast server on the OBS computer. Give it one to six pairs of
+Run the broadcast server on the OBS computer. Give it one to nine pairs of
 display labels followed by their studio directories. A remote directory takes
 an SSH host prefix and needs noninteractive SSH access and Python 3.
 

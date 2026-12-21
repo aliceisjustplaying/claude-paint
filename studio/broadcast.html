@@ -44,9 +44,12 @@ section[data-count="2"] { grid-template-columns:1fr 1fr; grid-template-rows:1fr 
 section[data-count="2"] .feature { grid-row:1 }
 section[data-count="3"] { grid-template-columns:var(--feature,60%) 1fr }
 section:not(.grid)[data-count="4"] figure.wide { grid-column:2/4 }
-section[data-count="6"] { grid-template-rows:repeat(3,minmax(0,1fr)) }
-section[data-count="6"] .feature { grid-row:1/4 }
-section:not(.grid)[data-count="6"] figure.wide { grid-column:2/4 }
+section:is([data-count="6"],[data-count="7"]) { grid-template-rows:repeat(3,minmax(0,1fr)) }
+section:is([data-count="6"],[data-count="7"]) .feature { grid-row:1/4 }
+section:is([data-count="8"],[data-count="9"]) { grid-template-rows:repeat(4,minmax(0,1fr)); --gap:min(1.2vw,2vh) }
+section:is([data-count="8"],[data-count="9"]) .feature { grid-row:1/5 }
+section:is([data-count="8"],[data-count="9"]) figure:not(.feature) { gap:.7vh }
+section:not(.grid):is([data-count="6"],[data-count="8"]) figure.wide { grid-column:2/4 }
 section.grid { grid-template-columns:repeat(6,1fr); grid-template-rows:repeat(2,minmax(0,1fr)) }
 section.grid figure { grid-column:span 2 }
 section.grid[data-count="5"] figure:nth-child(-n+2),section.grid[data-count="4"] figure,section.grid[data-count="2"] figure { grid-column:span 3 }
@@ -54,6 +57,11 @@ section.grid:is([data-count="1"],[data-count="2"],[data-count="3"]) { grid-templ
 section.grid[data-count="1"] figure { grid-column:span 6 }
 section.grid[data-count="3"] { grid-template-columns:repeat(3,1fr) }
 section.grid[data-count="3"] figure { grid-column:span 1 }
+section.grid:is([data-count="7"],[data-count="8"]) { grid-template-columns:repeat(12,1fr); grid-template-rows:repeat(2,minmax(0,1fr)) }
+section.grid:is([data-count="7"],[data-count="8"]) figure { grid-column:span 3 }
+section.grid[data-count="7"] figure:nth-child(-n+3) { grid-column:span 4 }
+section.grid[data-count="9"] { grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,minmax(0,1fr)) }
+section.grid[data-count="9"] figure { grid-column:span 1 }
 nav { position:fixed; bottom:3vh; left:50%; transform:translateX(-50%); gap:.3em; background:#242421f7; border:1px solid #ffffff2e; border-radius:3em; padding:.4em; box-shadow:0 6px 30px #0008; transition:opacity .18s }
 nav[hidden],.clean nav { display:none }
 button { background:none; border:0; border-radius:2em; padding:.7em 1.15em; color:var(--paper); cursor:pointer; font:inherit; white-space:nowrap }
@@ -70,14 +78,17 @@ body:not(.controls) figure { cursor:none }
   section:not(.grid)[data-count="1"] .feature { grid-row:1/-1 }
   section:not(.grid)[data-count="2"] figure:not(.feature) { grid-area:2/1/4/3 }
   section:not(.grid)[data-count="3"] { grid-template-rows:2fr 1fr }
-  section:not(.grid)[data-count="6"] { grid-template-rows:2fr 1fr 1fr 1fr }
+  section:not(.grid):is([data-count="6"],[data-count="7"]) { grid-template-rows:2fr 1fr 1fr 1fr }
+  section:not(.grid):is([data-count="8"],[data-count="9"]) { grid-template-rows:2fr 1fr 1fr 1fr 1fr }
   section:not(.grid)[data-count] figure.wide { grid-column:1/-1 }
   section.grid { grid-template-columns:repeat(2,1fr); grid-template-rows:repeat(3,minmax(0,1fr)) }
   section.grid[data-count] figure:nth-child(n) { grid-column:span 1 }
   section.grid[data-count="3"] { grid-template-columns:1fr; grid-template-rows:repeat(3,minmax(0,1fr)) }
   section.grid[data-count="4"] { grid-template-rows:repeat(2,minmax(0,1fr)) }
   section.grid[data-count="1"] { grid-template-columns:1fr }
-  section.grid[data-count="5"] figure:first-child { grid-column:1/-1 }
+  section.grid:is([data-count="5"],[data-count="7"]) figure:first-child { grid-column:1/-1 }
+  section.grid:is([data-count="7"],[data-count="8"]) { grid-template-rows:repeat(4,minmax(0,1fr)) }
+  section.grid[data-count="9"] { grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,minmax(0,1fr)) }
   .eyebrow,.status { font-size:1em }
 }
 </style>
@@ -230,7 +241,7 @@ addEventListener('keydown',e=>{
   if (e.key==='ArrowLeft') step(-1)
   if (e.key.toLowerCase()==='g') change(mode==='grid'?'auto':'grid')
   if (e.key.toLowerCase()==='f') $('#full').click()
-  if (/^[1-6]$/.test(e.key) && Number(e.key)<=cards.length) change('hold',Number(e.key)-1)
+  if (/^[1-9]$/.test(e.key) && Number(e.key)<=cards.length) change('hold',Number(e.key)-1)
 })
 addEventListener('resize',layout)
 tick()

@@ -146,8 +146,8 @@ if __name__ == "__main__":
         except BrokenPipeError:
             pass
     else:
-        if not 1 <= len(args.canvas or []) <= 6:
-            parser.error("choose one through six canvases")
+        if not 1 <= len(args.canvas or []) <= 9:
+            parser.error("choose one through nine canvases")
         with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
             server.feeds = [Canvas(*c) for c in args.canvas]
             for feed in server.feeds:

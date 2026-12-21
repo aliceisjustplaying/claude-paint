@@ -1,6 +1,7 @@
 import json
 import re
 import secrets
+import shutil
 
 
 SITTING_ZERO = (
@@ -42,7 +43,7 @@ def roll(concepts, cut=10):
 
 
 def opening(result):
-    return f'The die picked concept {result["pick"]["number"]}: {result["pick"]["text"]}'
+    return f'Your picture from the die roll: {result["pick"]["text"]}'
 
 
 def choose(runner, model, studio, run_dir):
@@ -105,6 +106,9 @@ def choose(runner, model, studio, run_dir):
         temporary = record.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(result, indent=2) + "\n")
         temporary.replace(record)
+        concepts_file = studio / "notes/concepts.md"
+        if concepts_file.exists():
+            shutil.move(str(concepts_file), str(run_dir / "concepts.md"))
         attempts[-1]["status"] = "completed"
         state.write_text(json.dumps(attempts, indent=2) + "\n")
         return opening(result)

@@ -44,7 +44,7 @@ class ParserTests(unittest.TestCase):
         concepts = D.parse_concepts(text)
         self.assertEqual(len(concepts), 16)
         self.assertEqual(concepts[0], {"number": 1, "text": "A cowboy.\nA zombie.", "estimate": 1})
-        self.assertEqual(D.opening({"pick": concepts[0]}), "The die picked concept 1: A cowboy.\nA zombie.")
+        self.assertEqual(D.opening({"pick": concepts[0]}), "Your picture from the die roll: A cowboy.\nA zombie.")
 
     def test_missing_estimate(self):
         with self.assertRaises(ValueError):
@@ -111,6 +111,8 @@ class SittingTests(unittest.TestCase):
         self.assertEqual(record["concepts"], D.parse_concepts(GOOD))
         self.assertEqual(record["dropped"], [16, 15, 14, 13, 12, 11, 10, 9, 8, 7])
         self.assertEqual(result, D.opening(record))
+        self.assertFalse((self.studio / "notes/concepts.md").exists())
+        self.assertEqual((self.run / "concepts.md").read_text(), GOOD)
         self.assertEqual(D.choose(self.runner, self.model, self.studio, self.run), result)
         self.assertEqual(self.messages, [D.SITTING_ZERO])
 

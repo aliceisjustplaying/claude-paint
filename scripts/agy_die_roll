@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import sys
 import tempfile
 
@@ -66,6 +67,9 @@ def roll_studio(studio, run_dir):
             raise InvalidConcepts(str(error), retry=len(attempts) == 1) from error
         result = DIE["roll"](concepts)
         atomic_json(record, result)
+        concepts_file = studio / "notes/concepts.md"
+        if concepts_file.exists():
+            shutil.move(str(concepts_file), str(run_dir / "concepts.md"))
         args[args.index("--concepts-only")] = "--sittings"
         atomic_json(config_path, config)
         attempts.append({"sitting": 0, "attempt": len(attempts) + 1, "status": "completed"})

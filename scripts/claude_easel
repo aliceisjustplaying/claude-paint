@@ -99,7 +99,7 @@ Use the easel MCP tools. The studio has already rolled for your picture; you mak
 A sitting ends when you call `end_sitting`. Use sittings consciously: once a coherent stage of the work reads—such as a provisional whole or a focused round of building or integration—call `end_sitting` to step back and return with fresh eyes rather than trying to carry the entire painting to finish in one sitting. If the painting feels complete, confirm it in a fresh sitting with a whole look and a detail crop in normal color without adding paint, then call `end_sitting`. When the easel says the painting is complete, give your title and a few sentences about the painting and stop."""
         pick = json.loads((run / "die_roll.json").read_text())["pick"]
         launch_msg = (harness / "easel_mcp/launch-message.txt").read_text().strip()
-        prompt = f"The die picked concept {pick['number']}: {pick['text']}\n\n{launch_msg}"
+        prompt = f"Your picture from the die roll: {pick['text']}\n\n{launch_msg}"
         if args.resume:
             prompt = "Continue the same picture. Check status, journal and log before doing any further work."
     mcp = config(studio, harness, mode, env, args.sessions_root.resolve(), args.concepts)
@@ -132,6 +132,9 @@ A sitting ends when you call `end_sitting`. Use sittings consciously: once a coh
         record = roll(candidates, args.cut)
         with (run / "die_roll.json").open("x") as out:
             json.dump(record, out, ensure_ascii=False, indent=2)
+        concepts_file = studio / "notes/concepts.md"
+        if concepts_file.exists():
+            shutil.move(str(concepts_file), str(run / "concepts.md"))
         print(opening(record))
     return code
 

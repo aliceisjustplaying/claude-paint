@@ -366,14 +366,39 @@ def _mcp_boundary(state, message):
             return state["sitting"]
 
 
+def _label_critic(txt, labels):
+    if isinstance(labels, list) and len(labels) == 2 and all(isinstance(v, str) for v in labels):
+        for letter, label in zip("AB", labels):
+            heading = f"## Critic {letter}"
+            txt = txt.replace(heading + "\n", f"{heading} · {label}\n", 1)
+    return txt
+
+
+def _sitting_critic(text):
+    """Extract an end-of-sitting critic visit quoted in a Pi sitting-opening user message."""
+    m = re.search(r"(?m)^## The critic's (?:last visit|notes \(notes/critic\.md\))\n\n([\s\S]*?)(?=\n## |\Z)", text)
+    if not m:
+        return None
+    body = m.group(1).strip()
+    if body.startswith("The critic's last visit failed"):
+        return {"err": True, "out": ""}
+    quoted = [line for line in body.splitlines() if line.startswith(">")]
+    if not quoted:
+        return None
+    notes = "\n".join(re.sub(r"^> ?", "", line) for line in quoted).strip()
+    if not notes.startswith("From the critic's visit at the end of a sitting:"):
+        return None
+    return {"out": notes}
+
+
 def _parse(path):
     # changed: indices of events whose result came in after them, in arrival order (see stream())
-    c = _cache.setdefault(path, {"offset": 0, "events": [], "images": [], "lights": {light: {} for light in DISPLAY_LIGHTS}, "display": {}, "calls": {}, "changed": [], "cwd": ""})
+    c = _cache.setdefault(path, {"offset": 0, "events": [], "images": [], "lights": {light: {} for light in DISPLAY_LIGHTS}, "display": {}, "calls": {}, "changed": [], "cwd": "", "opening_critic": None})
     stat = os.stat(path)
     size = stat.st_size
     stamp = (stat.st_dev, stat.st_ino, stat.st_mtime_ns)
     if size < c["offset"] or c.get("stamp") and (stamp[:2] != c["stamp"][:2] or size <= c.get("size", 0) and stamp != c["stamp"]):
-        c.update(offset=0, events=[], images=[], lights={light: {} for light in DISPLAY_LIGHTS}, display={}, calls={}, changed=[], cwd="")
+        c.update(offset=0, events=[], images=[], lights={light: {} for light in DISPLAY_LIGHTS}, display={}, calls={}, changed=[], cwd="", opening_critic=None)
         c["generation"] = c.get("generation", 0) + 1
         c.pop("sig", None)
         c.pop("mcp", None)
@@ -395,6 +420,17 @@ def _parse(path):
             clock = summary_clock(d.get("summary", ""))
             if clock:
                 c["events"].append({"ts": ts, "kind": "clock", "clock": clock, "text": clock})
+            continue
+        if d.get("type") == "custom" and d.get("customType") == "claude-paint-critic":
+            data = d.get("data")
+            if isinstance(data, dict):
+                ev = {"ts": ts, "kind": "critic", "occasion": data.get("occasion") or "sitting", "text": ""}
+                if data.get("error"):
+                    ev["err"] = True
+                    ev["out"] = ""
+                elif isinstance(data.get("notes"), str):
+                    ev["out"] = _label_critic(data["notes"], data.get("labels"))
+                c["events"].append(ev)
             continue
         if d.get("type") != "message":
             continue
@@ -455,17 +491,13 @@ def _parse(path):
                 if txt:
                     details = m.get("details")
                     if ev.get("name") == "end_sitting" and isinstance(details, dict) and details.get("criticNotes"):
-                        ev.update(kind="critic", text="End of sitting")
+                        ev.update(kind="critic", occasion="sitting", text="End of sitting")
                     if ev["kind"] == "critic":
                         # The MCP recording includes the full report even when the tool paged it.
                         if isinstance(details, dict) and details.get("criticNotes"):
                             txt = details["criticNotes"]
                         labels = details.get("criticLabels") if isinstance(details, dict) else None
-                        if isinstance(labels, list) and len(labels) == 2 and all(isinstance(v, str) for v in labels):
-                            for letter, label in zip("AB", labels):
-                                heading = f"## Critic {letter}"
-                                txt = txt.replace(heading + "\n", f"{heading} · {label}\n", 1)
-                        ev["out"] = txt
+                        ev["out"] = _label_critic(txt, labels)
                     else:
                         ev["out"] = txt[-1500:]
                     if ev["kind"] == "look" and STICK_HELD.search(txt):
@@ -517,6 +549,10 @@ def _parse(path):
         elif role == "user":
             t = _text(content)
             if t.strip():
+                if c["opening_critic"] is None and not any(e["kind"] == "user" for e in c["events"]):
+                    crit = _sitting_critic(t)
+                    if crit is not None:
+                        c["opening_critic"] = {"ts": ts, "kind": "critic", "occasion": "sitting", "text": "", **crit}
                 ev = {"ts": ts, "kind": "user", "text": t[:2000]}
                 clock = summary_clock(t)  # the recovery summary can be longer than the displayed text
                 if clock:
@@ -997,13 +1033,15 @@ def stream(key, files):
         numbers = sitting_numbers(files)
         parts = [(f, len(ev), len(im)) for f, (ev, im) in zip(files, parsed)]
         generations = [_cache[f].get("generation", 0) for f in files]
+        opening_critics = [_cache[f].get("opening_critic") is not None for f in files]
         if st:
             old = st["parts"]
             same = (len(old) <= len(parts) and all(o[0] == n[0] for o, n in zip(old, parts))
                     and all(o == n for o, n in zip(old[:-1], parts))
                     and (not old or parts[len(old) - 1][1] >= old[-1][1] and parts[len(old) - 1][2] >= old[-1][2]))
             if (not same or st.get("generations", []) != generations[:len(old)]
-                    or st.get("sitting_numbers", []) != numbers[:len(old)]):
+                    or st.get("sitting_numbers", []) != numbers[:len(old)]
+                    or st.get("opening_critics", []) != opening_critics[:len(old)]):
                 st = {"epoch": st["epoch"] + 1, "parts": [], "events": [], "base": [], "chg": [], "updates": []}
         else:
             st = {"epoch": STREAM_EPOCH, "parts": [], "events": [], "base": [], "chg": [], "updates": []}
@@ -1013,6 +1051,12 @@ def stream(key, files):
             ev = parsed[k][0]
             seen = old[k][1] if k < len(old) else 0
             if seen == 0 and n and numbers[k] and not str(f).endswith("-easel-mcp.jsonl"):
+                crit = _cache[f].get("opening_critic")
+                prev_has_sitting_critic = k > 0 and any(
+                    e["kind"] == "critic" and e.get("occasion") == "sitting" for e in parsed[k - 1][0]
+                )
+                if crit and not prev_has_sitting_critic:
+                    st["events"].append(crit)
                 st["events"].append({"ts": ev[0]["ts"], "kind": "sitting", "n": numbers[k],
                                      "text": f"sitting {numbers[k]} · {_hhmm(ev[0]['ts'])}"})
             if k == len(st["base"]):
@@ -1032,6 +1076,7 @@ def stream(key, files):
         st["parts"] = parts
         st["generations"] = generations
         st["sitting_numbers"] = numbers
+        st["opening_critics"] = opening_critics
         st["sittings"] = max(numbers, default=0)
         return st
 

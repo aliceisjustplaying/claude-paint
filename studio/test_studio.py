@@ -1575,6 +1575,47 @@ def test_viewer_uses_private_council_order(home, server):
     assert event["out"] == "## Critic A · Opus\n\nKeep the ridge.\n\n## Critic B · Astra\n\nLift the sky."
 
 
+def test_pi_between_sitting_critic_from_custom_entry_and_opening_fallback(home, server):
+    _, studio, log = home
+    reply = "From the critic's visit at the end of a sitting:\n\n## Critic A\n\nGround the figure.\n\n## Critic B\n\nSeat the reeds."
+    quoted = "\n".join("> " + ln if ln else ">" for ln in reply.splitlines())
+    s2_user = (
+        "You're back at the easel.\n\n## The critic's last visit\n\n"
+        "The critic's notes from its last visit (notes/critic.md), quoted as the critic wrote them.\n\n"
+        f"{quoted}\n\n## BRIEF.md\n\nPaint a picture."
+    )
+    # Sitting 1 with no custom entry + sitting 2 opening carrying the quoted review: fallback renders between sittings.
+    log.write_text(start(str(studio)) + call("p1", "canvas{}") + result("p1", "ok"))
+    log2 = log.with_name("2026-09-29T11-00-00-000Z.jsonl")
+    log2.write_text(
+        start(str(studio))
+        + line({"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": s2_user}]}})
+        + call("p2", "canvas{}") + result("p2", "ok")
+    )
+    status, body = server(f"/api/events?p={PAINTER}&since=0")
+    assert status == 200
+    evs = json.loads(body)["events"]
+    critics = [(i, e) for i, e in enumerate(evs) if e["kind"] == "critic"]
+    sittings = [(i, e) for i, e in enumerate(evs) if e["kind"] == "sitting"]
+    assert len(critics) == 1
+    assert critics[0][1]["occasion"] == "sitting"
+    assert "## Critic A\n\nGround the figure." in critics[0][1]["out"]
+    assert "## Critic B\n\nSeat the reeds." in critics[0][1]["out"]
+    assert sittings[0][0] < critics[0][0] < sittings[1][0]
+
+    # When sitting 1 ALSO recorded a claude-paint-critic custom entry with labels, it shows labeled and is not duplicated.
+    with log.open("a") as out:
+        out.write(line({"type": "custom", "customType": "claude-paint-critic",
+                        "data": {"occasion": "sitting", "notes": reply, "labels": ["Opus 5.6", "Astra 6.3"]}}))
+    status, body = server(f"/api/events?p={PAINTER}&since=0")
+    assert status == 200
+    evs = json.loads(body)["events"]
+    critics = [e for e in evs if e["kind"] == "critic"]
+    assert len(critics) == 1
+    assert "## Critic A · Opus 5.6\n\nGround the figure." in critics[0]["out"]
+    assert "## Critic B · Astra 6.3\n\nSeat the reeds." in critics[0]["out"]
+
+
 def atelier_work(root, sid, n, folder, manifest=None, card=None):
     """A work in the atelier fixture: its run record, manifest and, once it hangs, its card."""
     work = root / "works" / f"{sid}-{n:03d}"

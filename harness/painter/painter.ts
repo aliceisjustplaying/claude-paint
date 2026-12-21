@@ -39,7 +39,7 @@ import vision from "./vision.ts";
 import { imageHistory } from "./image-history.ts";
 import { requestTokens, retryablePerMinuteQuota, TokenPace, tokensPerMinuteFromEnv } from "./pace.ts";
 import { limitWaitFromEnv, limitWaitMs, usageLimit } from "./limits.ts";
-import { askCritic, CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visit } from "./visit.ts";
+import { askCritic, CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visitReport } from "./visit.ts";
 import { registerInbox } from "./inbox.ts";
 import { bindHostCancellation } from "./host-cancellation.ts";
 
@@ -217,8 +217,10 @@ export default function painter(pi: ExtensionAPI) {
 			// the end of the sitting: the critic's visit (not after a usage limit, which it would meet too)
 			if (critic) {
 				try {
-					await visit(studio, critic, "sitting", ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal);
+					const { notes, labels } = await visitReport(studio, critic, "sitting", ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal);
+					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", notes, ...(labels ? { labels } : {}) });
 				} catch (e) {
+					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", error: (e as Error).message });
 					console.error(`painter: ${(e as Error).message}`);
 				}
 			}

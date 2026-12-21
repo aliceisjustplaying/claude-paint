@@ -49,8 +49,10 @@ DEFAULT_IMAGE = {"url": SITE + "/img/og-card.jpg", "width": 1200, "height": 630}
 ATELIER = os.path.expanduser("~/src/a/stillwet-runs/atelier")
 # Keep the returned header's model names consistent with the interactive viewer.
 MODEL_NAMES = {
-    "claude-opus-5-5": "Claude Opus 5.5", "claude-fable-5-1": "Claude Fable 5.1",
+    "claude-opus-5-5": "Claude Opus 5.5", "claude-opus-5-6": "Claude Opus 5.6",
+    "claude-fable-5-1": "Claude Fable 5.1", "claude-fable-5-2": "Claude Fable 5.2",
     "claude-sonnet-5": "Claude Sonnet 5", "claude-sonnet-5-5": "Claude Sonnet 5.5",
+    "claude-sonnet-5-6": "Claude Sonnet 5.6",
     "gpt-6-astra": "GPT-6 Astra", "gpt-6-luna": "GPT-6 Luna", "gpt-6.1-sol": "GPT-6.1 Sol",
     "gemini-3.8-flash": "Gemini 3.8 Flash", "gemini-4-neon": "Gemini 4 Neon", "muse-spark-1.3": "Muse Spark 1.3", "muse-wonder-full-1.0": "Muse Wonder Full",
     "glm-5.3-flash": "GLM-5.3 Flash", "mimo-v2.6-pro": "MiMo v2.6 Pro",

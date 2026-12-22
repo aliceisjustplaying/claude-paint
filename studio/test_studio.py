@@ -1218,6 +1218,9 @@ def test_the_brief_names_the_artist_and_whose_paintings_the_reference_pictures_a
     ("I've left **Grainstack, Evening** as it was at day 415.", "Grainstack, Evening"),
     ("I'm leaving **Luncheonette, Four O'Clock** finished as it is.", "Luncheonette, Four O'Clock"),
     ('**"Self-Portrait with Palette"**\n\nA half-length figure.', "Self-Portrait with Palette"),
+    ("***Clearing the Lilies***\n\nWe look down from the footbridge.", "Clearing the Lilies"),
+    ("***The Lime Kiln, Evening*** is finished.\n\nA stone lime kiln stands on the shoulder.", "The Lime Kiln, Evening"),
+    ("I've called it ***Clearing the Lilies***.", "Clearing the Lilies"),
     ("I finished the sky, then **glazed** it.", None),
 ])
 def test_the_title_is_where_painters_put_it_in_their_closing_words(say, title):

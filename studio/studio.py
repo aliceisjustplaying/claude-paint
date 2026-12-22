@@ -878,18 +878,18 @@ def is_whole(look):
 
 
 # a closing reply that begins with the painting's title: "**The Silent Shore**", "### *Hünengrab im Abendlicht* (...)",
-# also after an opening kaomoji ("(ᵔᴥᵔ) **The Old Willow at Evening**")
-TITLE = re.compile(r"\s*(?:\([^)\n]{1,16}\)\S{0,3}\s+)?(?:#{1,6}\s*)?(\*\*?|__?)([^*_\n]{2,100}?)\1(?![*_\w])")
+# "***Clearing the Lilies***", also after an opening kaomoji ("(ᵔᴥᵔ) **The Old Willow at Evening**")
+TITLE = re.compile(r"\s*(?:\([^)\n]{1,16}\)\S{0,3}\s+)?(?:#{1,6}\s*)?(\*{1,3}|_{1,3})([^*_\n]{2,100}?)\1(?![*_\w])")
 # or one on a line of its own a little further down ("I'm stopping here. ...\n\n**Quinces, Raking Light**\n\n...")
-TITLE_LINE = re.compile(r"[ \t]*(?:#{1,6}[ \t]*)?(\*\*?|__?)([^*_\n]{2,100}?)\1[ \t]*")
+TITLE_LINE = re.compile(r"[ \t]*(?:#{1,6}[ \t]*)?(\*{1,3}|_{1,3})([^*_\n]{2,100}?)\1[ \t]*")
 
 
 # or named in the first line of its closing words: "I've called it **Grainstack, Evening**.", "I've finished
 # **Nymphéas, reflet du soir** (...)", "I'm leaving **Luncheonette, Four O'Clock** finished as it is."
 NAMED = re.compile(r"[^\n*_]{0,60}?\b(?:call(?:ed|ing)?|title(?:\s+is|[ds]?)|name(?:\s+is|[ds]?)|finish(?:ed|ing)?|left|leav(?:e|ing)"
-                   r"|complet(?:ed|e|ing))(?:\s+(?:it|this|(?:the|this|my)\s+(?:painting|picture|canvas)))?\s+(\*\*?|__?)([^*_\n]{2,100}?)\1(?![*_\w])")
+                   r"|complet(?:ed|e|ing))(?:\s+(?:it|this|(?:the|this|my)\s+(?:painting|picture|canvas)))?\s+(\*{1,3}|_{1,3})([^*_\n]{2,100}?)\1(?![*_\w])")
 LABELED_TITLE = re.compile(r"^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?Title:[ \t]*"
-                           r"(?:\*\*|__)?[ \t]*(?:\*\*?|__?)?([^*_\n]{2,100}?)(?:\*\*?|__?){0,2}[ \t]*$", re.M | re.I)
+                           r"(?:\*\*|__)?[ \t]*(?:\*{1,3}|_{1,3})?([^*_\n]{2,100}?)(?:\*{1,3}|_{1,3}){0,2}[ \t]*$", re.M | re.I)
 
 
 def clean_title(t):

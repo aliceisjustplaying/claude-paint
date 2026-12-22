@@ -189,7 +189,7 @@ print('Retain the mist.')
         tool = json.loads(SERVER.with_name("critic-tools.json").read_text())[0]
         self.assertEqual(tool["description"], expected)
 
-    async def test_recorded_sitting_end_visits_before_next_message_and_only_once(self):
+    async def test_recorded_sitting_end_visits_before_next_message_and_skips_after_finish(self):
         params = self.parameters()
         state = self.studio / "out/easel/sittings.json"
         state.parent.mkdir(parents=True)
@@ -208,22 +208,37 @@ print('Retain the mist.')
                 self.assertLess(text.index("The critic's notes"), text.index("You're back at the easel."))
                 self.assertIn("Sitting 5", text)
                 await session.call_tool("look", {})
-                await session.call_tool("look", {"crop": "0,0,1,1"})
-                complete = await session.call_tool("end_sitting", {})
-                self.assertIn("The painting is complete.", complete.content[0].text)
+                complete = await session.call_tool("finish_painting", {})
+                self.assertFalse(complete.isError, complete.content)
+                self.assertIn("The painting is finished.", complete.content[0].text)
                 await session.call_tool("end_sitting", {})
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 complete = await session.call_tool("end_sitting", {})
-                self.assertIn("The painting is complete.", complete.content[0].text)
+                self.assertIn("The painting is finished.", complete.content[0].text)
         calls = self.calls()
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["state"]["sitting"], 4)
         self.assertIsNotNone(calls[0]["state"]["due"])
-        self.assertTrue(calls[1]["state"]["complete"])
-        self.assertEqual(json.loads(state.read_text())["critic_sitting"], 5)
-        self.assertEqual(len(list(self.critic.glob("*-sitting.md"))), 2)
+        self.assertEqual(json.loads(state.read_text())["critic_sitting"], 4)
+        self.assertEqual(len(list(self.critic.glob("*-sitting.md"))), 1)
+
+    async def test_end_sitting_skips_redundant_visit_when_canvas_unchanged_after_ask_critic(self):
+        params = self.parameters()
+        canvas = self.studio / "out/easel/painting/committed.lua"
+        canvas.parent.mkdir(parents=True, exist_ok=True)
+        canvas.write_text("--@ chunk 1\ncanvas{}\n")
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                asked = await session.call_tool("ask_critic", {})
+                self.assertFalse(asked.isError, asked.content)
+                ended = await session.call_tool("end_sitting", {})
+                self.assertFalse(ended.isError, ended.content)
+                self.assertIn("Sitting 2", ended.content[0].text)
+                self.assertIn("> Lift the sky.", ended.content[0].text)
+        self.assertEqual(len(self.calls()), 1)
 
     async def test_failed_visit_keeps_recorded_end_for_retry(self):
         params = self.parameters()

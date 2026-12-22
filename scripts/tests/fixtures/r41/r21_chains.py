@@ -52,7 +52,7 @@ SESS = HOME / ".pi/agent/sessions"
 WATCHDOG_MIN = 30
 
 # the painter's tools (harness/painter/easel-tools.ts): the easel and reading the studio; no shell
-TOOLS = "paint,look,note,status,log,read"
+TOOLS = "paint,look,note,status,log,read,finish_painting"
 HARNESS = ["--no-extensions", "-e", str(H / "painter.ts"), "-e", str(H / "compaction.ts"),
            "--system-prompt", str(H / "system_prompt.md"), "--tools", TOOLS,
            "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-approve"]
@@ -62,80 +62,165 @@ PAINTER_MSG = ("Your brief is in BRIEF.md in this folder. Your last message is y
                "that the whole picture reads. After each campaign, choose the next one from what the whole picture needs. "
                "When the whole reads, it usually serves the picture to end the sitting there and come back with fresh "
                "eyes, rather than carry every passage to finished detail now. If the picture comes right in one direct "
-               "campaign, painting it that way is yours to choose. At the end of each sitting, leave a handoff in your "
-               "journal and last reply. In the journal, say what you think the picture needs next and why. Then list the "
+               "campaign, painting it that way is yours to choose; whenever you judge the painting finished, take a "
+               "whole-canvas look in normal color since your last marks, record your reflections in your journal and "
+               "call `finish_painting`. At the end of a sitting you're continuing later, leave a handoff in your journal "
+               "and last reply. In the journal, say what you think the picture needs next and why. Then list the "
                "passages still open under a line reading `Open passages:`, one passage to a line starting with `- `, "
                "saying where it is and what it still needs, or write `Open passages: none` when nothing is open; the next "
-               "sitting shows you that list. Add the practical lessons to carry forward, from what you observed and from "
-               "recipes that failed. Before retrying a failed recipe, identify what has changed and why that could "
-               "address the observed failure. Carry forward the conditions of material trials and repairs: substrate and "
-               "wetness, recipe ratios, medium or thinner, load, coverage and viewed result; label broader rules as "
-               "hypotheses. Record what you observed and what remains uncertain.")
+               "sitting shows you that list. Add concrete material and handling notes to carry forward, from what you "
+               "observed and from recipes that failed (substrate and wetness, drying, recipe ratios, medium or thinner, "
+               "brush load, coverage and viewed result — never general behavioral rules or inspection checklists for "
+               "yourself; label broader material claims as hypotheses). Before retrying a failed recipe, identify what "
+               "has changed and why that could address the observed failure. Record what you observed and what remains "
+               "uncertain.")
 SITTING_MESSAGE = ("You're back at the easel. The painting is as you left it. Your brief is in BRIEF.md and your journal in "
-                   "notes/journal.md. Read your journal handoff and apply its practical lessons before acting. Then look at "
-                   "the whole canvas in normal color with fresh eyes, before you turn to your open passages or any critic's "
-                   "notes, and choose the work the picture needs now. That might be laying in again where the whole doesn't "
-                   "read yet. It might be working up a form, a space, the light or the character of the place that is still "
-                   "unresolved. It might be integrating the whole: what the eye finds first and which edges are sharp, soft "
-                   "or lost. Say in your journal what you've chosen and why, and choose again after each campaign from what "
-                   "you see. You can repeat a kind of work or go back to an earlier one. A large change is yours to make in "
-                   "any sitting, and no sitting requires one. Your open passages and any critic's notes, quoted below, are "
-                   "candidates for that work, not its order. When taking up a passage would do the most for the picture, look "
-                   "at it in an appropriate detail crop in normal color, then improve it or accept it as it is, and say which "
-                   "in your journal, with your reason. A passage you've resolved or accepted comes off the list. You may "
-                   "finish with imperfections you deliberately accept. A fresh look at the whole canvas and detail crops in "
-                   "normal color can show passages the list doesn't have yet; add them to it. Continue one campaign at a "
-                   "time, inspecting the whole picture and relevant detail before writing the next campaign's code. Let the "
-                   "result inform your next action and check local repairs against the whole picture; reconsider the "
-                   "composition or method if a repair repeats the problem. Judge unfamiliar mixtures and marks through small "
-                   "laid trials on the intended substrate after the intended treatment. Carry forward the observed material "
-                   "conditions and treat broader rules as hypotheses. Before retrying a failed recipe, identify what has "
-                   "changed and why that could address the observed failure. Record what you observed and what remains "
-                   "uncertain. You can keep working for hours if you like, and the painting's simulated time is yours to use, "
-                   "whether that means days or years. Enjoy it. At the end of the sitting, record an updated handoff in your "
-                   "journal and last reply: what you think the picture needs next and why, the `Open passages:` list as it "
-                   "now stands (`Open passages: none` when nothing is open) and the practical lessons that still apply. The "
-                   "painting is finished when you end a sitting in which you made no marks on the painting and looked at the "
-                   "whole canvas and at a detail crop in normal color, even if the list still names passages. Record your "
-                   "reflections in your journal before you end that sitting.")
+                   "notes/journal.md. Read your journal handoff and use its material and handling notes (drying, mixtures, "
+                   "brushes, marks). Then look at the whole canvas in normal color with fresh eyes, before you turn to your "
+                   "open passages or any critic's notes, and choose the work the picture needs now. That might be laying in "
+                   "again where the whole doesn't read yet. It might be working up a form, a space, the light or the "
+                   "character of the place that is still unresolved. It might be integrating the whole: what the eye finds "
+                   "first and which edges are sharp, soft or lost. Say in your journal what you've chosen and why, and "
+                   "choose again after each campaign from what you see. You can repeat a kind of work or go back to an "
+                   "earlier one. A large change is yours to make in any sitting, and no sitting requires one. Your open "
+                   "passages and any critic's notes, quoted below, are candidates for that work, not its order. When taking "
+                   "up a passage would do the most for the picture, look at it in an appropriate detail crop in normal "
+                   "color, then improve it or accept it as it is, and say which in your journal, with your reason. A "
+                   "passage you've resolved or accepted comes off the list. You may finish with imperfections you "
+                   "deliberately accept. If a fresh look shows something that still weakens the whole picture at viewing "
+                   "distance, add it to the list. Once you deliberately accept a passage — or decide a flaw only shows in "
+                   "close crops — let that decision stand unless a later change genuinely breaks the whole. Continue one "
+                   "campaign at a time, inspecting the whole picture and relevant detail before writing the next campaign's "
+                   "code. Let the result inform your next action and check local repairs against the whole picture. If a "
+                   "repair repeats a problem that weakens the whole picture, reconsider the composition or method; if the "
+                   "remaining roughness only shows in close crops, leaving it alone is fine. Judge unfamiliar mixtures and "
+                   "marks through small laid trials on the intended substrate after the intended treatment. Carry forward "
+                   "the observed material conditions (not behavioral rules or checklists) and treat broader material claims "
+                   "as hypotheses. Before retrying a failed recipe, identify what has changed and why that could address "
+                   "the observed failure. Record what you observed and what remains uncertain. At the end of a sitting "
+                   "you're continuing later, record an updated handoff in your journal and last reply: what you think the "
+                   "picture needs next and why, the `Open passages:` list as it now stands (`Open passages: none` when "
+                   "nothing is open) and the material and handling notes that still apply. Whenever you judge the painting "
+                   "finished, take a whole-canvas look in normal color since your last marks, record your reflections in "
+                   "your journal and call `finish_painting`.")
 
 
 FINISHING_MESSAGE = ("You're back at the easel. The painting is as you left it. "
                      "Your brief is in BRIEF.md and your journal in notes/journal.md. "
                      "The critic looked at the painting after your last sitting and thinks it is finished; "
-                     "its notes are below. Look at the whole canvas and a detail crop in normal color and "
-                     "decide whether you agree. If you do, make no marks: record your reflections in your "
-                     "journal, with `Open passages: none` or the passages you accept as they are, and end the "
-                     "sitting. That finishes the painting. If you don't, say in your journal what you would "
-                     "still change and why, then paint it one campaign at a time, and end the sitting with an "
-                     "updated handoff as usual.")
+                     "its notes are below. Look at the whole canvas in normal color with fresh eyes and "
+                     "decide whether you agree. If you do, record your reflections in your journal and call "
+                     "`finish_painting`. If something still genuinely weakens the whole picture at viewing "
+                     "distance, say in your journal what you would change and why, then paint it one campaign "
+                     "at a time and end with an updated handoff (or call `finish_painting` once you're "
+                     "satisfied and have looked at the whole canvas).")
+FINISHING_MESSAGE_COUNCIL = ("You're back at the easel. The painting is as you left it. "
+                             "Your brief is in BRIEF.md and your journal in notes/journal.md. "
+                             "Both critics looked at the painting after your last sitting and judged it finished; "
+                             "their notes are below. Look at the whole canvas in normal color with fresh eyes and "
+                             "decide whether you agree. If you do, record your reflections in your journal and call "
+                             "`finish_painting`. If something still genuinely weakens the whole picture at viewing "
+                             "distance, say in your journal what you would change and why, then paint it one campaign "
+                             "at a time and end with an updated handoff (or call `finish_painting` once you're "
+                             "satisfied and have looked at the whole canvas).")
+FINISHING_MESSAGE_SELF = ("You're back at the easel. The painting is as you left it. "
+                          "Your brief is in BRIEF.md and your journal in notes/journal.md. "
+                          "You left no open passages at the end of your last sitting. "
+                          "Look at the whole canvas in normal color with fresh eyes. If the picture holds as a whole, "
+                          "record your reflections in your journal and call `finish_painting`. If something still "
+                          "genuinely weakens the whole picture at viewing distance, say what and why in your journal, "
+                          "then paint it one campaign at a time and end with an updated handoff (or call "
+                          "`finish_painting` once you're satisfied and have looked at the whole canvas).")
+FINISHING_MESSAGES = (FINISHING_MESSAGE, FINISHING_MESSAGE_COUNCIL, FINISHING_MESSAGE_SELF)
 CRITIC_SITTING_HEADER = "From the critic's visit at the end of a sitting:"
+CRITIC_ASKED_HEADER = "From the critic's visit you asked for:"
+COUNCIL_SPLIT = re.compile(r"^##\s+Critic\s+[AB]\s*$", re.M)
 VERDICT = re.compile(r"verdict\s*:\s*(finished|not\s+finished)", re.I)
+JOURNAL_STAMP = re.compile(r"^- day \d+, (?:[01]\d|2[0-3]):[0-5]\d: ?")
+OPEN_PASSAGES_HEADING = re.compile(r"^[#*_\s]*open passages\s*[*_]*:(.*)$", re.I)
 
 
-def critic_verdict(d, since):
-    """The verdict line opening the critic's end-of-sitting notes (notes/critic.md) written since `since`:
-    "finished", "not finished" or None (no such notes, an asked visit, or no verdict line first). The line may
-    carry markdown emphasis or backticks, surrounding whitespace and trailing punctuation."""
+def critic_verdicts(d, since):
+    """Verdicts from fresh notes/critic.md written since `since`: list of
+    'finished' | 'not finished' | None (one per critic in single or council format),
+    or None if missing, stale, failed, or without a recognized visit header."""
+    if (d / "out/easel/critic-visit.failed").exists():
+        return None
     f = d / "notes/critic.md"
     if not f.exists() or f.stat().st_mtime < since:
         return None
     text = f.read_text(errors="replace")
-    if not text.startswith(CRITIC_SITTING_HEADER):
+    header = next((h for h in (CRITIC_SITTING_HEADER, CRITIC_ASKED_HEADER) if text.startswith(h)), None)
+    if header is None:
         return None
-    first = next((line for line in text[len(CRITIC_SITTING_HEADER):].splitlines() if line.strip()), "")
-    m = VERDICT.fullmatch(re.sub(r"[*_`]", "", first).strip().rstrip(".!?;:,").strip())
-    return " ".join(m[1].lower().split()) if m else None
+    body = text[len(header):]
+    sections = COUNCIL_SPLIT.split(body)[1:] if COUNCIL_SPLIT.search(body) else [body]
+    verdicts = []
+    for sec in sections:
+        first = next((line for line in sec.splitlines() if line.strip()), "")
+        clean = re.sub(r"[*_`]", "", first).strip().rstrip(".!?;:,").strip()
+        m = VERDICT.fullmatch(clean)
+        verdicts.append(" ".join(m[1].lower().split()) if m else None)
+    return verdicts or None
+
+
+def critic_verdict(d, since):
+    """Summary verdict from fresh notes/critic.md written since `since`:
+    'finished' only when every critic section opens with Verdict: finished,
+    'not finished' if any opens with Verdict: not finished, else None."""
+    verdicts = critic_verdicts(d, since)
+    if not verdicts:
+        return None
+    if all(v == "finished" for v in verdicts):
+        return "finished"
+    if any(v == "not finished" for v in verdicts):
+        return "not finished"
+    return None
+
+
+def journal_open_passages_none(d):
+    """Whether the latest `Open passages:` entry in notes/journal.md reads `none`."""
+    f = d / "notes/journal.md"
+    if not f.exists():
+        return False
+    lines = f.read_text(errors="replace").splitlines()
+    last = None
+    for i, line in enumerate(lines):
+        m = OPEN_PASSAGES_HEADING.match(JOURNAL_STAMP.sub("", line))
+        if m:
+            last = (i, m.group(1))
+    if last is None:
+        return False
+    idx, rest = last
+    rest_clean = re.sub(r"[*_`]", "", rest).strip().rstrip(".").strip().lower()
+    if rest_clean == "none":
+        return True
+    if rest_clean:
+        return False
+    for line in lines[idx + 1:]:
+        if JOURNAL_STAMP.match(line):
+            break
+        if not line.strip():
+            continue
+        return re.sub(r"[*_`]", "", line).strip().rstrip(".").strip().lower() == "none"
+    return False
 
 
 def return_message(sittings):
-    """Carry painter-owned observations verbatim; do not infer lessons from prose. After a sitting that added
-    painting and that the critic's end-of-sitting visit called finished, the sitting opens with FINISHING_MESSAGE."""
+    """Carry painter-owned observations verbatim on ordinary sittings; do not infer lessons from prose.
+    Open with a concise finishing message when critics unanimously judged the latest completed painted
+    sitting finished, or when a no-critic run ended with `Open passages: none` (or a completed sitting
+    added no marks without calling `finish_painting`). Omit the previous reply on finishing sittings."""
     latest = next((s for s in reversed(sittings)
                    if s.get("status") == "completed" or added_painting(s)), {})
-    finishing = (latest.get("status") == "completed" and added_painting(latest)
-                 and latest.get("critic_verdict") == "finished")
-    message = FINISHING_MESSAGE if finishing else SITTING_MESSAGE
+    if latest.get("status") == "completed" and added_painting(latest) and latest.get("critic_verdict") == "finished":
+        return FINISHING_MESSAGE_COUNCIL if (latest.get("critic_count") or 1) >= 2 else FINISHING_MESSAGE
+    if (latest.get("status") == "completed"
+            and latest.get("critic_verdict") is None
+            and (latest.get("open_passages_none")
+                 or (latest.get("finished") is False and not added_painting(latest)))):
+        return FINISHING_MESSAGE_SELF
+    message = SITTING_MESSAGE
     final = next((s.get("final") for s in reversed(sittings)
                   if s.get("status") == "completed" and s.get("final")), None)
     if final:
@@ -555,11 +640,11 @@ def painter_cmd(m, message=PAINTER_MSG, session=None):
 
 
 def painter_env(m, message):
-    """The painter's environment: a later sitting (SITTING_MESSAGE or FINISHING_MESSAGE) gets PAINTER_SITTING_RECOVERY=1,
+    """The painter's environment: a later sitting (SITTING_MESSAGE or FINISHING_MESSAGES) gets PAINTER_SITTING_RECOVERY=1,
     so painter.ts opens it with what a compaction summary holds (brief, journal, globals, clock)
     and a fresh look at the canvas, and PAINTER_OPEN_PASSAGES=1, so the open passages and critic notes follow the runner message."""
     later = {"PAINTER_SITTING_RECOVERY": "1", "PAINTER_OPEN_PASSAGES": "1"}
-    return {**(m["env"] or {}), **(later if message.startswith((SITTING_MESSAGE, FINISHING_MESSAGE)) else {})}
+    return {**(m["env"] or {}), **(later if message.startswith((SITTING_MESSAGE, *FINISHING_MESSAGES)) else {})}
 
 
 def probe_cmd(m):
@@ -608,10 +693,21 @@ def crash_counts(sittings):
     return stalled, total
 
 
+def is_finished(d):
+    """Whether the painter explicitly finished the painting with `finish_painting`."""
+    return (d / "out/easel/finished.json").is_file()
+
+
 def final_review(sittings):
-    """A later interruption or mark leaves any earlier review out of date."""
+    """A completed sitting finishes the painting when the painter called `finish_painting`
+    (`finished=True`). Legacy sitting records without a `finished` key fall back to the
+    older zero-mark review rule so historical runs remain resumable."""
     last = sittings[-1] if sittings else {}
-    if last.get("status") == "completed" and last.get("reviewed") and not added_painting(last):
+    if last.get("status") != "completed":
+        return None
+    if "finished" in last:
+        return last if last["finished"] else None
+    if last.get("reviewed") and not added_painting(last):
         return last
     return None
 
@@ -623,8 +719,7 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     sittings: the records so far, in order ({'sitting', 'effects_before', 'effects_after',
     'chunks_before', 'chunks_after', 'status', 'worked'}); a continued sitting's later parts
     repeat its number and carry its effects_before, so a record's counts cover the whole sitting.
-    The painter finishes after a sitting it ended itself (status 'completed') that added no painting
-    effects and reviewed whole and detail views. There is no sitting-count cap.
+    The painter finishes by calling `finish_painting` (there is no sitting-count cap).
     Sittings cut off by a usage limit ('limited') or the runner stopping ('interrupted') count for
     nothing; if the painter had worked in one (a reply that wasn't an error: 'worked'), its session
     carries on (a limited one once the limit lifts); otherwise a fresh sitting follows. After
@@ -634,7 +729,10 @@ def next_step(sittings, max_crashes=MAX_CRASHES):
     if not sittings:
         return ("new", 1)
     if review := final_review(sittings):
-        return (None, f"the painter is done: sitting {review['sitting']} reviewed whole and detail views and added no painting")
+        why = (f"the painter is done: sitting {review['sitting']} called finish_painting"
+               if review.get("finished")
+               else f"the painter is done: sitting {review['sitting']} reviewed whole and detail views and added no painting")
+        return (None, why)
     stalled, total = crash_counts(sittings)
     if stalled >= max_crashes or total >= 2 * max_crashes:
         return (None, f"NOT FINISHED: {stalled} crashes without new marks, {total} in total (MAX_CRASHES)")
@@ -1037,8 +1135,8 @@ def paint(name, n, d, rd):
                 msg += (f"\n\nThe previous sitting was interrupted. The easel now holds {before} saved chunks. "
                         "Check the end of `log` and the current canvas before repeating any action. "
                         "Trust what is on the easel if your journal is behind. Pick up the most important open passage. "
-                        "If the painting already holds, review the whole canvas and a detail in normal color, "
-                        "record your judgment and finish without adding marks.")
+                        "If the painting already holds, take a whole-canvas look in normal color, "
+                        "record your reflections in your journal and call `finish_painting`.")
         stem = f"p{n}_s{k}" + (f"_part{part}" if part > 1 else "")
         known = set(session_dir(d).glob("*.jsonl"))
         rec = dict(sitting=k, part=part, status="running", start=time.strftime("%F %T"), end=None,
@@ -1067,17 +1165,21 @@ def paint(name, n, d, rd):
                    sessions=[str(f) for f in new], error=why[-4000:] if crashed else None,
                    worked=session_worked(new), final=final_reply)
         rec["reviewed"] = session_reviewed(new, painted=added_painting(rec))
+        rec["finished"] = is_finished(d) if rec["status"] == "completed" else False
+        verdicts = critic_verdicts(d, t0) if rec["status"] == "completed" else None
+        rec["critic_verdict"] = critic_verdict(d, t0) if rec["status"] == "completed" else None
+        rec["critic_count"] = len(verdicts) if verdicts else None
+        rec["open_passages_none"] = journal_open_passages_none(d) if rec["status"] == "completed" else False
         if rec["status"] == "crashed":
             stalled, total = crash_counts(sittings)
             if next_step(sittings)[0] is not None:
                 rec["retry_at"] = time.time() + crash_wait(max(1, stalled), why + "\n" + err_text)
-        rec["critic_verdict"] = critic_verdict(d, t0) if rec["status"] == "completed" else None
         save_sittings(rd, n, sittings)
         log(f"{tag}: sitting {k} ended (exit {rc}{', USAGE LIMIT' if limited else ', CRASHED' if crashed else ''}) after {(time.time() - t0) / 60:.0f} min: "
             f"chunks {rec['chunks_before']} -> {rec['chunks_after']} "
             f"(painting {rec['effects_before']} -> {rec['effects_after']}), {len(new)} session file(s)")
-        if not crashed and not added_painting(rec) and not rec["reviewed"]:
-            log(f"{tag}: completion not established: missing successful whole-canvas or detail review")
+        if not crashed and not rec["finished"] and not added_painting(rec):
+            log(f"{tag}: sitting {k} ended with no new marks and without calling finish_painting; starting a fresh sitting")
         if limited:
             log(f"{tag}: sitting {k} ended on a usage limit ({gist(why)}): not a crash; the painter waits it out")
         elif crashed:
@@ -1443,8 +1545,8 @@ def chain(name):
                       f"BRIEF.md as briefs/{as_brief}.md with this studio's path)", export_cmd(t["profile"], d), BASE, env)
             show(tag, f"open the easel ({d / 'bin/easel'} open); it stays open across sittings", [str(d / "bin/easel"), "open"], d)
             show(tag, "sitting 1 (painter)", painter_cmd(t["model"]), d, t["model"]["env"])
-            show(tag, f"after each sitting: count painting chunks;\n"
-                      "    more sittings until one reviews whole and detail views and adds no painting chunks (no sitting cap; a usage limit continues its session),\n"
+            show(tag, f"after each sitting: check finish_painting (out/easel/finished.json);\n"
+                      "    more sittings until the painter calls finish_painting (no sitting cap; a usage limit continues its session),\n"
                       f"    at the same open easel (reopened, replaying the log, only if its server is gone); closed after the last",
                  painter_cmd(t["model"], SITTING_MESSAGE), d, painter_env(t["model"], SITTING_MESSAGE))
             show(tag, "check (background, after the last sitting; result in the log)", check_cmd(d, name, n), RUN)

@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { Type } from "@earendil-works/pi-ai";
 import { createReadToolDefinition, defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { JOURNAL, reviseJournal } from "./journal.ts";
+import { isFinished, markFinished } from "./finish.ts";
 import { notePath } from "./note-publication.ts";
 import { writeNotebook } from "./notebook.ts";
 import { reference, referenceList } from "./references.ts";
@@ -33,8 +34,13 @@ const on = (p: { scratch?: boolean }) => (p.scratch ? ["--scratch"] : []);
 const label = (scratch?: boolean) => (scratch ? "[scratch canvas]" : "[painting]");
 const tag = (p: { scratch?: boolean }, t: string) => `${label(p.scratch)}\n${t}`;
 
+export const FINISH_PAINTING_DESCRIPTION =
+	"Finish the painting and end work on it. Can be called in any sitting once you have taken a whole-canvas look in normal color since your last marks on the painting. " +
+	"After calling finish_painting, give the painting's title (if you give it one) and a few sentences about the picture in your final reply.";
+
 export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: PruneLimits): void {
 	const read = createReadToolDefinition(studio);
+	let wholeLook = false;
 	pi.registerTool({
 		...defineTool({
 			name: "reference_list",
@@ -79,8 +85,11 @@ export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: Pru
 			}),
 			async execute(_id, p, signal) {
 				if (p.new_scratch && !p.scratch) throw new Error("paint: new_scratch goes with scratch: true");
+				if (!p.scratch && isFinished(studio)) throw new Error("paint: the painting is already finished");
 				try {
-					return text(tag(p, paintReply(await atEasel(studio, ["do", "-", ...on(p), ...(p.new_scratch ? ["--new"] : [])], p.lua, signal))));
+					const reply = text(tag(p, paintReply(await atEasel(studio, ["do", "-", ...on(p), ...(p.new_scratch ? ["--new"] : [])], p.lua, signal))));
+					if (!p.scratch) wholeLook = false;
+					return reply;
 				} catch (e) {
 					throw new Error(hideCounters((e as Error).message));
 				}
@@ -89,7 +98,27 @@ export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: Pru
 		executionMode: "sequential",
 	});
 
-	registerLook(pi, studio, limits);
+	registerLook(pi, studio, limits, undefined, () => { wholeLook = true; });
+
+	pi.registerTool({
+		...defineTool({
+			name: "finish_painting",
+			label: "finish_painting",
+			description: FINISH_PAINTING_DESCRIPTION,
+			parameters: Type.Object({}, { additionalProperties: false, required: [] }),
+			async execute() {
+				if (isFinished(studio)) {
+					return text("The painting is finished. Give the painting's title (if you give it one) and a few sentences about the picture in your final reply.");
+				}
+				if (!wholeLook) {
+					throw new Error("finish_painting: take a whole-canvas look in normal color since your last marks before finishing");
+				}
+				markFinished(studio);
+				return text("The painting is finished. Give the painting's title (if you give it one) and a few sentences about the picture in your final reply.");
+			},
+		}),
+		executionMode: "sequential",
+	});
 
 	pi.registerTool({
 		...defineTool({
@@ -190,7 +219,7 @@ export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: Pru
 }
 
 /** `look`, as the painter has it; the critic's session (critic.ts) has the same tool. */
-export function registerLook(pi: ExtensionAPI, studio: string, limits: PruneLimits, critic?: { resolve: (path: string) => string; description: string }): void {
+export function registerLook(pi: ExtensionAPI, studio: string, limits: PruneLimits, critic?: { resolve: (path: string) => string; description: string }, onWholeLook?: () => void): void {
 	const read = createReadToolDefinition(studio);
 	const viewOptions = ["crop", "mode", "light", "size", "grid", "survey", "compare"] as const;
 	const tool = defineTool({
@@ -259,6 +288,9 @@ export function registerLook(pi: ExtensionAPI, studio: string, limits: PruneLimi
 			const reads = [];
 			for (const path of paths) reads.push(await read.execute(id, { path: critic ? critic.resolve(path) : path }, signal, onUpdate, ctx));
 			const images = reads.flatMap((r) => r.content.filter((c) => c.type === "image"));
+			if (!onScratch && !p.crop && !p.palette && !p.hold && !p.survey && (!p.mode || p.mode === "color") && images.length > 0) {
+				onWholeLook?.();
+			}
 			if (p.survey) return { ...reads[0], ...surveyReply(said, paths, images, limits) };
 			return { ...reads[0], content: [{ type: "text" as const, text: said }, ...images] };
 		},

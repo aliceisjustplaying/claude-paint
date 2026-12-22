@@ -203,9 +203,16 @@ class RollTests(unittest.TestCase):
         self.assertFalse((self.studio / "notes/concepts.md").exists())
         self.assertEqual((self.run / "concepts.md").read_text(), GOOD)
         self.assertEqual((REPO / "harness/easel_mcp/launch-message.txt").read_text().strip(), LAUNCH)
-        sitting_msg = next(ast.literal_eval(node.value) for node in ast.parse((HOUSE / "r21_chains.py").read_text()).body
-                           if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "SITTING_MESSAGE" for target in node.targets))
-        self.assertEqual((REPO / "harness/easel_mcp/sitting-message.txt").read_text().strip(), sitting_msg)
+        tree = ast.parse((HOUSE / "r21_chains.py").read_text())
+        for var, filename in (
+            ("SITTING_MESSAGE", "sitting-message.txt"),
+            ("FINISHING_MESSAGE", "finishing-message.txt"),
+            ("FINISHING_MESSAGE_COUNCIL", "finishing-message-council.txt"),
+            ("FINISHING_MESSAGE_SELF", "finishing-message-self.txt"),
+        ):
+            expected = next(ast.literal_eval(node.value) for node in tree.body
+                            if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == var for target in node.targets))
+            self.assertEqual((REPO / "harness/easel_mcp" / filename).read_text().strip(), expected)
         config = json.loads((self.studio / ".agents/mcp_config.json").read_text())
         self.assertIn("--sittings", config["mcpServers"]["easel"]["args"])
         self.assertNotIn("--concepts-only", config["mcpServers"]["easel"]["args"])

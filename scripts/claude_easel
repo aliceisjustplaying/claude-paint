@@ -89,14 +89,14 @@ def launch(args, parser, studio, harness, run):
         if not (run / "die_roll.json").is_file():
             parser.error("choose the picture first with --concepts and --cut")
         tools = ["read", "paint", "look", "note", "status", "log", "reference", "reference_list",
-                 "probe", "ask_critic", "end_sitting"]
+                 "probe", "ask_critic", "end_sitting", "finish_painting"]
         env["PAINTER_CRITIC_CLI"] = str(harness / "painter/visit-cli.ts")
         env["PAINTER_CRITIC"] = json.dumps(council(studio, harness, run / "critic", args.model, args.effort, args.astra))
         system = (harness / "painter/system_prompt.md").read_text() + """
 
 Use the easel MCP tools. The studio has already rolled for your picture; you make every decision from there, and the picture can develop wherever the painting takes it.
 
-A sitting ends when you call `end_sitting`. Use sittings consciously: once a coherent stage of the work reads—such as a provisional whole or a focused round of building or integration—call `end_sitting` to step back and return with fresh eyes rather than trying to carry the entire painting to finish in one sitting. If the painting feels complete, confirm it in a fresh sitting with a whole look and a detail crop in normal color without adding paint, then call `end_sitting`. When the easel says the painting is complete, give your title and a few sentences about the painting and stop."""
+A sitting ends when you call `end_sitting`. Use sittings consciously: once a coherent stage of the work reads—such as a provisional whole or a focused round of building or integration—call `end_sitting` to step back and return with fresh eyes rather than trying to carry the entire painting to finish in one sitting. Whenever you judge the painting finished (in this sitting or after returning with fresh eyes), take a whole-canvas look in normal color since your last marks, record your reflections in your journal and call `finish_painting`. When the easel says the painting is finished, give your title and a few sentences about the painting and stop."""
         pick = json.loads((run / "die_roll.json").read_text())["pick"]
         launch_msg = (harness / "easel_mcp/launch-message.txt").read_text().strip()
         prompt = f"Your picture from the die roll: {pick['text']}\n\n{launch_msg}"

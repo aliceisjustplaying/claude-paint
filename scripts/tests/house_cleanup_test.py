@@ -97,32 +97,48 @@ class HouseCleanupTests(unittest.TestCase):
 
     def test_finishing_requires_the_latest_completed_sitting_to_paint_and_be_called_finished(self):
         for path in self.runners:
-            if path == RUNNERS[-1]:
-                continue
             with self.subTest(runner=str(path)):
                 runner = self.runner(path)
                 painted = dict(sitting=1, status="completed", effects_before=1, effects_after=2,
-                               critic_verdict="finished", final="The light holds.")
-                finishing = runner.FINISHING_MESSAGE + "\n\nYour previous sitting's reply:\nThe light holds."
-                self.assertEqual(runner.return_message([painted]), finishing)
-                self.assertEqual(runner.return_message([painted, dict(status="crashed")]), finishing)
+                               critic_verdict="finished", critic_count=1, final="The light holds.")
+                council_painted = dict(painted, critic_count=2)
+                self.assertEqual(runner.return_message([painted]), runner.FINISHING_MESSAGE)
+                self.assertEqual(runner.return_message([painted, dict(status="crashed")]), runner.FINISHING_MESSAGE)
+                self.assertEqual(runner.return_message([council_painted]), runner.FINISHING_MESSAGE_COUNCIL)
+                self.assertNotIn("The light holds.", runner.return_message([painted]))
+                self.assertNotIn("The light holds.", runner.return_message([council_painted]))
+                no_critic = dict(sitting=1, status="completed", effects_before=1, effects_after=2,
+                                 critic_verdict=None, open_passages_none=True, final="Quiet.")
+                self.assertEqual(runner.return_message([no_critic]), runner.FINISHING_MESSAGE_SELF)
                 self.assertEqual(runner.next_step([painted]), ("new", 2))
-                for changed in (dict(critic_verdict="not finished"), dict(critic_verdict=None),
-                                dict(effects_after=1)):
+                for changed in (dict(critic_verdict="not finished"), dict(critic_verdict=None, open_passages_none=False),
+                                dict(effects_after=1, critic_verdict="finished")):
                     ordinary = dict(painted, **changed)
                     self.assertTrue(runner.return_message([ordinary]).startswith(runner.SITTING_MESSAGE))
                     self.assertTrue(runner.return_message([painted, ordinary]).startswith(runner.SITTING_MESSAGE))
                 self.assertEqual(runner.return_message([]), runner.SITTING_MESSAGE)
                 model = dict(env={"CUSTOM": "kept"})
-                for message in (runner.SITTING_MESSAGE, finishing):
+                for message in (runner.SITTING_MESSAGE, runner.FINISHING_MESSAGE,
+                                runner.FINISHING_MESSAGE_COUNCIL, runner.FINISHING_MESSAGE_SELF):
                     self.assertEqual(runner.painter_env(model, message),
                                      dict(CUSTOM="kept", PAINTER_SITTING_RECOVERY="1", PAINTER_OPEN_PASSAGES="1"))
                 self.assertEqual(runner.painter_env(model, runner.PAINTER_MSG), dict(CUSTOM="kept"))
 
+    def test_explicit_finish_painting_finishes_in_any_sitting_and_zero_marks_alone_does_not(self):
+        for path in self.runners:
+            with self.subTest(runner=str(path)):
+                runner = self.runner(path)
+                painted_and_finished = dict(sitting=1, status="completed", effects_before=0, effects_after=5, finished=True)
+                step, why = runner.next_step([painted_and_finished])
+                self.assertIsNone(step)
+                self.assertIn("finish_painting", why)
+                zero_marks_not_finished = dict(sitting=2, status="completed", effects_before=5, effects_after=5,
+                                               reviewed=True, finished=False, critic_verdict=None)
+                self.assertEqual(runner.next_step([zero_marks_not_finished]), ("new", 3))
+                self.assertEqual(runner.return_message([zero_marks_not_finished]), runner.FINISHING_MESSAGE_SELF)
+
     def test_painting_after_a_finished_verdict_invalidates_it_even_when_the_sitting_crashes(self):
         for path in self.runners:
-            if path == RUNNERS[-1]:
-                continue
             with self.subTest(runner=str(path)):
                 runner = self.runner(path)
                 painted = dict(sitting=1, status="completed", effects_before=1, effects_after=2,
@@ -136,17 +152,17 @@ class HouseCleanupTests(unittest.TestCase):
                     self.assertEqual(runner.return_message(history),
                                      runner.SITTING_MESSAGE + "\n\nYour previous sitting's reply:\nThe light holds.")
                     fresh = dict(painted, sitting=4, effects_before=3, effects_after=4)
-                    self.assertTrue(runner.return_message([*history, fresh]).startswith(runner.FINISHING_MESSAGE))
+                    self.assertEqual(runner.return_message([*history, fresh]), runner.FINISHING_MESSAGE)
 
-    def test_critic_verdict_requires_fresh_end_of_sitting_notes_with_a_verdict_first(self):
+    def test_critic_verdict_parses_single_and_council_notes_and_rejects_failed_or_stale(self):
         notes = self.studio / "notes/critic.md"
         notes.parent.mkdir(parents=True)
+        failed = self.studio / "out/easel/critic-visit.failed"
         for path in self.runners:
-            if path == RUNNERS[-1]:
-                continue
             with self.subTest(runner=str(path)):
                 runner = self.runner(path)
                 notes.unlink(missing_ok=True)
+                failed.unlink(missing_ok=True)
                 self.assertIsNone(runner.critic_verdict(self.studio, 100))
                 for line, expected in (("Verdict: finished", "finished"),
                                        (" **VERDICT: NOT   FINISHED**. ", "not finished"),
@@ -157,8 +173,27 @@ class HouseCleanupTests(unittest.TestCase):
                     os.utime(notes, (200, 200))
                     self.assertEqual(runner.critic_verdict(self.studio, 200), expected)
                     self.assertIsNone(runner.critic_verdict(self.studio, 201))
-                notes.write_text("From the critic's visit you asked for:\n\nVerdict: finished")
-                self.assertIsNone(runner.critic_verdict(self.studio, 0))
+                # Two-critic council format: unanimous finished, split, and partial/unavailable
+                notes.write_text(runner.CRITIC_SITTING_HEADER + "\n\nTwo independent readings.\n\n## Critic A\n\nVerdict: finished\nGood.\n\n## Critic B\n\n**Verdict: finished.**\nStrong.\n")
+                os.utime(notes, (200, 200))
+                self.assertEqual(runner.critic_verdicts(self.studio, 200), ["finished", "finished"])
+                self.assertEqual(runner.critic_verdict(self.studio, 200), "finished")
+                notes.write_text(runner.CRITIC_SITTING_HEADER + "\n\nTwo independent readings.\n\n## Critic A\n\nVerdict: finished\nGood.\n\n## Critic B\n\nVerdict: not finished\nFix sky.\n")
+                os.utime(notes, (200, 200))
+                self.assertEqual(runner.critic_verdicts(self.studio, 200), ["finished", "not finished"])
+                self.assertEqual(runner.critic_verdict(self.studio, 200), "not finished")
+                notes.write_text(runner.CRITIC_SITTING_HEADER + "\n\nOnly one.\n\n## Critic A\n\nVerdict: finished\nGood.\n\n## Critic B\n\nVisit unavailable.\n")
+                os.utime(notes, (200, 200))
+                self.assertEqual(runner.critic_verdicts(self.studio, 200), ["finished", None])
+                self.assertIsNone(runner.critic_verdict(self.studio, 200))
+                # Fresh asked visit counts when no visit failure marker exists (supports H3 unchanged-canvas skip)
+                notes.write_text(runner.CRITIC_ASKED_HEADER + "\n\nVerdict: finished\n")
+                os.utime(notes, (200, 200))
+                self.assertEqual(runner.critic_verdict(self.studio, 200), "finished")
+                failed.parent.mkdir(parents=True, exist_ok=True)
+                failed.write_text("")
+                self.assertIsNone(runner.critic_verdict(self.studio, 200))
+                failed.unlink()
 
     def test_round29_close_failure_keeps_server_and_retries_only_finalization(self):
         for i, path in enumerate(self.runners):
@@ -601,10 +636,14 @@ class HouseCleanupTests(unittest.TestCase):
                     self.assertIn("2 saved chunks", cmd[-1])
                     self.assertEqual(runner.count_painting(cwd), 8)
                     self.review_session([("look", {}), ("look", {"crop": "0,0,100,100"})])
+                    marker = cwd / "out/easel/finished.json"
+                    marker.parent.mkdir(parents=True, exist_ok=True)
+                    marker.write_text('{"at": "2026-01-01T00:00:00Z"}\n')
                     out.write_text("Finished")
                     err.write_text("")
                     return 0
 
+                (self.studio / "out/easel/finished.json").unlink(missing_ok=True)
                 with patch.object(runner, "log"), \
                      patch.object(runner, "LANES", {"OPUS": {"model": runner.OPUS}}), \
                      patch.object(runner, "open_easel", return_value=True), \
@@ -645,10 +684,14 @@ class HouseCleanupTests(unittest.TestCase):
                         ("paint", {"code": "print(clock())"}),
                     ])
                     self.effects(runner, chunks + ['print(clock())'], [1, 0, 0])
+                    marker = cwd / "out/easel/finished.json"
+                    marker.parent.mkdir(parents=True, exist_ok=True)
+                    marker.write_text('{"at": "2026-01-01T00:00:00Z"}\n')
                     out.write_text("Finished")
                     err.write_text("")
                     return 0
 
+                (self.studio / "out/easel/finished.json").unlink(missing_ok=True)
                 with patch.object(runner, "log"), \
                      patch.object(runner, "LANES", {"OPUS": {"model": runner.OPUS}}), \
                      patch.object(runner, "open_easel", return_value=True), \

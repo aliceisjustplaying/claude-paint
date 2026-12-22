@@ -1,7 +1,12 @@
 [
   {
     "name": "end_sitting",
-    "description": "End this sitting. If it added no paint to the painting and had a whole-canvas look and a detail crop in normal color, the painting is complete. Otherwise the next sitting starts after the break, when one is set, and this returns the message for the new sitting, its number, the painting's clock, your journal and a look at the whole canvas.",
+    "description": "End this sitting and step back to return with fresh eyes (use finish_painting to finish the painting). The next sitting starts after the break, when one is set, and this returns the message for the new sitting, its number, the painting's clock, your journal and a look at the whole canvas.",
+    "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
+  },
+  {
+    "name": "finish_painting",
+    "description": "Finish the painting and end work on it. Can be called in any sitting once you have taken a whole-canvas look in normal color since your last marks on the painting. After calling finish_painting, give the painting's title (if you give it one) and a few sentences about the picture in your final reply.",
     "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
   },
   {

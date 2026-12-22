@@ -60,7 +60,7 @@ class CriticPrepareTests(unittest.TestCase):
             self.assertEqual((self.studio / name).read_bytes(), text)
         self.assertEqual(
             {path.name for path in (self.studio / "bin/mcp").iterdir()},
-            {"server.py", "remote.py", "references.py", "tools.json", "sittings.py", "sitting-tools.json", "sitting-message.txt", "painting_chunks.py", "critic.py", "critic-tools.json"},
+            {"server.py", "remote.py", "references.py", "tools.json", "sittings.py", "sitting-tools.json", "sitting-message.txt", "finishing-message.txt", "finishing-message-council.txt", "finishing-message-self.txt", "painting_chunks.py", "critic.py", "critic-tools.json"},
         )
         for path in (self.studio / "bin/mcp").iterdir():
             self.assertEqual(path.read_bytes(), (REPO / "harness/easel_mcp" / path.name).read_bytes())

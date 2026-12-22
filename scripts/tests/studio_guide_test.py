@@ -25,10 +25,10 @@ class StudioGuideTests(unittest.TestCase):
                            'from pathlib import Path\nimport sys\nPath(sys.argv[-1]).write_text("[]\\n")\n')
         return fixture
 
-    def test_committed_oil_guide_names_the_nine_plain_studio_tools(self):
+    def test_committed_oil_guide_names_the_plain_studio_tools(self):
         table = OIL.split("| tool | what it does |\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(re.findall(r"^\| `([^`]+)` \|", table, re.MULTILINE),
-                         ["paint", "look", "probe", "note", "status", "log", "read", "reference", "reference_list"])
+                         ["paint", "look", "probe", "note", "status", "log", "read", "reference", "reference_list", "finish_painting"])
         self.assertNotIn("| `ref: ", OIL)
 
     def test_plain_export_equals_committed_guide_byte_for_byte(self):

@@ -96,16 +96,22 @@ class AgyTests(unittest.IsolatedAsyncioTestCase):
                 await session.call_tool("look", {"crop": "0,0,1,1"})
                 not_done = await session.call_tool("end_sitting", {})
                 self.assertIn("Sitting 3", not_done.content[0].text)
-                await session.call_tool("look", {})
+                # finish_painting requires a whole-canvas look in normal color since last marks
+                too_early = await session.call_tool("finish_painting", {})
+                self.assertTrue(too_early.isError)
                 await session.call_tool("look", {"crop": "0,0,1,1", "mode": "value"})
-                await session.call_tool("look", {"scratch": True, "crop": "0,0,1,1"})
-                state = json.loads((self.studio / "out/easel/sittings.json").read_text())
-                self.assertFalse(state["detail"])
-                await session.call_tool("look", {"crop": "0,0,1,1"})
+                await session.call_tool("look", {"scratch": True})
+                still_early = await session.call_tool("finish_painting", {})
+                self.assertTrue(still_early.isError)
+                await session.call_tool("look", {})
                 await session.call_tool("paint", {"lua": "print(wait(0))"})
-                done = await session.call_tool("end_sitting", {})
-                self.assertIn("The painting is complete.", done.content[0].text)
+                done = await session.call_tool("finish_painting", {})
+                self.assertFalse(done.isError, done.content)
+                self.assertIn("The painting is finished.", done.content[0].text)
                 self.assertTrue(json.loads((self.studio / "out/easel/sittings.json").read_text())["complete"])
+                self.assertTrue((self.studio / "out/easel/finished.json").is_file())
+                blocked = await session.call_tool("paint", {"lua": "dab(b, 1, 1)"})
+                self.assertTrue(blocked.isError)
         events = [json.loads(line) for line in (self.studio / "out/easel/mcp/session.jsonl").read_text().splitlines()]
         results = [event["message"] for event in events if event.get("message", {}).get("role") == "toolResult"]
         self.assertTrue(any(any(item["type"] == "image" for item in result["content"]) for result in results))
@@ -205,17 +211,19 @@ class AgyTests(unittest.IsolatedAsyncioTestCase):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 names = [tool.name for tool in (await session.list_tools()).tools]
-                self.assertEqual(names, ["paint", "look", "note", "status", "log", "reference", "reference_list", "end_sitting", "read"])
+                self.assertEqual(names, ["paint", "look", "note", "status", "log", "reference", "reference_list", "end_sitting", "finish_painting", "read"])
 
                 async def sitting(lua):
                     self.assertFalse((await session.call_tool("paint", {"lua": lua})).isError)
                     await session.call_tool("look", {"mode": "color"})
-                    await session.call_tool("look", {"crop": "0,0,1,1"})
                     return (await session.call_tool("end_sitting", {})).content[0].text
 
                 self.assertIn("Painting clock: day 1, 09:00", await sitting("paper{}"))
                 self.assertIn("Sitting 3", await sitting("local b = brush{name='w'}\nb:wash{x=0, y=0, width=1, height=1}"))
-                self.assertIn("The painting is complete.", await sitting("print(clock())"))
+                await session.call_tool("look", {"mode": "color"})
+                finished = await session.call_tool("finish_painting", {})
+                self.assertFalse(finished.isError, finished.content)
+                self.assertIn("The painting is finished.", finished.content[0].text)
         self.assertNotIn("print(wait(0))", (self.studio / "sources.txt").read_text())
         repo = SERVER.parents[2]
         loader = importlib.machinery.SourceFileLoader("prepare_agy", str(repo / "scripts/prepare_agy_studio"))

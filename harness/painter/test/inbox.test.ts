@@ -29,21 +29,25 @@ function launch(at: ReturnType<typeof studio>, enabled = true, send = false, sit
 		.filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === "message").map((e) => e.message);
 }
 
-test("mid-sitting delivery is in the tool result and stays delivered across a process restart", () => {
+test("mid-sitting delivery arrives as a steered user message and stays delivered across a process restart", () => {
 	const at = studio();
 	const transcript = launch(at, true, true);
 	const result = transcript.find((m) => m.role === "toolResult");
-	assert.match(JSON.stringify(result.content), /A message from the person who runs this studio:/);
-	assert.match(JSON.stringify(result.content), /The mid-sitting message\./);
-	assert.match(JSON.stringify(result.content), /End of message\./);
+	assert.doesNotMatch(JSON.stringify(result.content), /A message from the person who runs this studio:/);
+	const users = transcript.filter((m) => m.role === "user");
+	assert.ok(users.length >= 2, `expected steered user message, got ${users.length} user message(s)`);
+	assert.match(JSON.stringify(users[1].content), /A message from the person who runs this studio:/);
+	assert.match(JSON.stringify(users[1].content), /The mid-sitting message\./);
+	assert.match(JSON.stringify(users[1].content), /End of message\./);
 	let log = JSON.parse(readFileSync(join(at.run, "painter-inbox.json"), "utf8"));
 	assert.equal(log[0].delivery.state, "delivered");
-	assert.equal(log[0].delivery.tool_call, "inbox-read");
+	assert.equal(log[0].delivery.tool_call, null);
+	assert.equal(log[0].delivery.channel, "steer");
 	assert.equal(log[0].delivery.sitting, "1");
 	execFileSync(TELL, [at.run, "The between-sittings message."]);
 	const after = launch(at, true, false, "2");
-	const users = after.filter((m) => m.role === "user");
-	assert.match(JSON.stringify(users.at(-1).content), /A message from the person who runs this studio.*The between-sittings message.*End of message.*Opening message/);
+	const afterUsers = after.filter((m) => m.role === "user");
+	assert.match(JSON.stringify(afterUsers.at(-1).content), /A message from the person who runs this studio.*The between-sittings message.*End of message.*Opening message/);
 	assert.equal(JSON.stringify(after).split("The mid-sitting message.").length - 1, 1);
 	log = JSON.parse(readFileSync(join(at.run, "painter-inbox.json"), "utf8"));
 	assert.equal(log[1].delivery.state, "delivered");

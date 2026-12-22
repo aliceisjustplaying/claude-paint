@@ -11,9 +11,9 @@
  * `{"args": [the model's pi arguments], "dir": a folder outside the studio}`. The folder keeps the
  * critic's sessions, a copy of every visit's notes and of every note the painter left, and its log.
  */
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { studioPath } from "./easel-client.ts";
 import { JOURNAL, OPEN_PASSAGES, openPassages } from "./journal.ts";
@@ -23,6 +23,64 @@ import { quote } from "./summary.ts";
 export const CRITIQUE = "notes/critic.md";
 export const TO_CRITIC = "notes/to_critic.md";
 const VISIT_FAILED = "out/easel/critic-visit.failed";
+const LAST_REVIEWED = "last-reviewed.json";
+const COUNCIL_SPLIT = /^##\s+Critic\s+[AB]\s*$/m;
+const VERDICT_LINE = /^verdict\s*:\s*(finished|not\s+finished)$/i;
+
+/** SHA-256 of the painting's committed Lua log (or painting.lua), or undefined if neither exists yet. */
+export function canvasHash(studio: string): string | undefined {
+	for (const rel of ["out/easel/painting/committed.lua", "paintings/lua/painting.lua"]) {
+		const path = join(studio, rel);
+		if (existsSync(path)) return createHash("sha256").update(readFileSync(path)).digest("hex");
+	}
+	return undefined;
+}
+
+/** Parse one verdict per critic section from a critic report (`"finished"`, `"not finished"`, or `null`). */
+export function parseVerdicts(notes: string): (string | null)[] {
+	const body = notes.replace(/^From the critic's visit[^\n]*\n+/, "");
+	const sections = COUNCIL_SPLIT.test(body) ? body.split(COUNCIL_SPLIT).slice(1) : [body];
+	return sections.map((sec) => {
+		const first = sec.split(/\r?\n/).find((line) => line.trim()) ?? "";
+		const clean = first.replace(/[*_`]/g, "").trim().replace(/[.!?;:,]+$/, "").trim();
+		const m = VERDICT_LINE.exec(clean);
+		return m ? m[1].toLowerCase().replace(/\s+/g, " ") : null;
+	});
+}
+
+/** True when a prior successful visit already covered this exact canvas state (no new marks since). */
+export function alreadyReviewed(studio: string, critic: Critic): boolean {
+	if (existsSync(join(studio, VISIT_FAILED)) || !existsSync(join(studio, CRITIQUE))) return false;
+	const statePath = join(critic.dir, LAST_REVIEWED);
+	if (!existsSync(statePath)) return false;
+	const current = canvasHash(studio);
+	if (!current) return false;
+	try {
+		const saved = JSON.parse(readFileSync(statePath, "utf8")) as { canvasSha256?: string };
+		return typeof saved.canvasSha256 === "string" && saved.canvasSha256 === current;
+	} catch {
+		return false;
+	}
+}
+
+export function visitCount(critic: Critic): number {
+	if (!existsSync(critic.dir)) return 0;
+	try {
+		return readdirSync(critic.dir).filter((f) => /-(?:asked|sitting)\.md$/.test(f)).length;
+	} catch {
+		return 0;
+	}
+}
+
+function recordReview(studio: string, critic: Critic, occasion: Occasion, at: string, notes: string): (string | null)[] {
+	const verdicts = parseVerdicts(notes);
+	const hash = canvasHash(studio);
+	const statePath = join(critic.dir, LAST_REVIEWED);
+	const tmp = `${statePath}.${process.pid}.${Date.now()}.tmp`;
+	writeFileSync(tmp, JSON.stringify({ canvasSha256: hash ?? null, occasion, at, verdicts }) + "\n");
+	renameSync(tmp, statePath);
+	return verdicts;
+}
 
 interface Member { label: string; args: string[]; host?: "claude-code" }
 
@@ -72,10 +130,13 @@ function journalPassages(studio: string): string | undefined {
 }
 
 /** The message that opens a visit. */
-export function visitMessage(studio: string, occasion: Occasion): string {
+export function visitMessage(studio: string, occasion: Occasion, visitNumber = 1): string {
 	const why = occasion === "sitting"
 		? "The painter has just ended a sitting at the easel, and you've come to see the painting."
 		: "The painter has asked you to visit while it works, and you've come to see the painting.";
+	const revisit = visitNumber > 1
+		? ` This is visit ${visitNumber} on this painting. After your first look, check the journal to see what has already been reworked or deliberately accepted before asking to reopen a settled passage.`
+		: "";
 	const read = existsSync(join(studio, TO_CRITIC))
 		? `read the painter's journal, ${JOURNAL}, and its note to you, ${TO_CRITIC}.`
 		: `read the painter's journal, ${JOURNAL}. The painter hasn't left you a note.`;
@@ -83,26 +144,27 @@ export function visitMessage(studio: string, occasion: Occasion): string {
 		? `It is saved in the studio as ${CRITIQUE}, and the painter gets it at the start of its next sitting.`
 		: `The painter reads it as soon as you finish, and it is saved in the studio as ${CRITIQUE}.`;
 	return [
-		why,
+		why + revisit,
 		"First use `look` on the whole canvas and form your own impression. Then " + read +
 			" Check the latest `Open passages:` in the journal if present, and look beyond it.",
 		"Open your reply with exactly `Verdict: finished` or `Verdict: not finished`. " +
 			"Judge the picture as it stands now; a picture can be finished early, even after its first sitting. " +
 			"Before calling it finished, check the entire painting at full detail with `look` and `survey: true`. " +
-			"The painting ends when the painter ends a sitting without marks, so each point you give keeps it at the easel for at least another sitting. " +
-			"Say what holds the picture together and what you would protect. If finished, stop there. " +
-			"Otherwise lead with what matters most to the picture now: locate it, explain its effect on the whole " +
+			"Every point you give for `not finished` asks the painter to keep reworking the canvas before calling `finish_painting`. " +
+			"Say what holds the picture together and what you would protect. " +
+			"If finished, write one short paragraph (2-4 sentences) and stop without adding caveats or optional tweaks. " +
+			"Otherwise keep the report to 2-3 short paragraphs: lead with the single most important whole-picture weakness, locate it, explain its effect on the whole " +
 			"and offer a method only as one way to try. The painter knows the code, masks and mixtures and decides how to proceed. " +
-			"Add another concern only if it matters independently. " +
+			"Add at most one or two genuinely independent concerns. " +
 			"Leave your report unsigned and omit model names. Your last message is your report. " + gets,
 	].join("\n\n");
 }
 
 /** pi's arguments for a visit; sessions is the visit's own session folder, here is this folder. */
-export function criticArgs(studio: string, critic: Critic, occasion: Occasion, sessions: string, here = import.meta.dirname): string[] {
+export function criticArgs(studio: string, critic: Critic, occasion: Occasion, sessions: string, here = import.meta.dirname, visitNumber = 1): string[] {
 	return ["--print", "--no-extensions", "-e", join(here, "critic.ts"), "--system-prompt", join(here, "critic_system_prompt.md"),
 		"--tools", "look,read", "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-approve", "--no-mcp",
-		"--session-dir", sessions, ...critic.args, visitMessage(studio, occasion)];
+		"--session-dir", sessions, ...critic.args, visitMessage(studio, occasion, visitNumber)];
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
@@ -147,8 +209,8 @@ export function leaveNote(studio: string, critic: Critic, note: string): void {
 	]);
 }
 
-async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, host?: Member["host"]) {
-	const attempt = (dir: string) => runReview(studio, critic, occasion, signal, pi, dir, host);
+async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number, host?: Member["host"]) {
+	const attempt = (dir: string) => runReview(studio, critic, occasion, signal, pi, dir, visitNumber, host);
 	try {
 		return await attempt(sessions);
 	} catch (error) {
@@ -166,13 +228,13 @@ async function review(studio: string, critic: Critic, occasion: Occasion, signal
 	}
 }
 
-async function runReview(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, host?: Member["host"]) {
+async function runReview(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number, host?: Member["host"]) {
 	if (signal?.aborted) throw new Error("Operation aborted");
 	let timedOut = false;
 	const { code, out, err, reply } = await new Promise<{ code: number | null; out: string; err: string }>((done, fail) => {
 		const command = host === "claude-code"
-			? ["claude", ...critic.args, visitMessage(studio, occasion)]
-			: [pi, ...criticArgs(studio, critic, occasion, sessions)];
+			? ["claude", ...critic.args, visitMessage(studio, occasion, visitNumber)]
+			: [pi, ...criticArgs(studio, critic, occasion, sessions, import.meta.dirname, visitNumber)];
 		const p = spawn("node", [join(import.meta.dirname, "visit-process.ts"), ...command],
 			{ cwd: studio, stdio: ["pipe", "pipe", "pipe"], detached: true });
 		const kill = () => p.stdin.end();
@@ -203,8 +265,8 @@ async function runReview(studio: string, critic: Critic, occasion: Occasion, sig
 	return { reply, err, chars: out.trim().length };
 }
 
-async function reports(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string) {
-	if (!critic.council) return { ...await review(studio, critic, occasion, signal, pi, sessions), labels: undefined };
+async function reports(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number) {
+	if (!critic.council) return { ...await review(studio, critic, occasion, signal, pi, sessions, visitNumber), labels: undefined };
 	// ask_critic is sequential. Each reader gets its own session, and neither
 	// report is published until both have returned.
 	const canvas = join(studio, "out/easel/painting/committed.lua");
@@ -212,7 +274,7 @@ async function reports(studio: string, critic: Critic, occasion: Occasion, signa
 	// The letters belong to this visit only. Keep attribution out of all studio files.
 	const members = randomInt(2) ? critic.council : [...critic.council].reverse();
 	const results = await Promise.allSettled(members.map((member, i) =>
-		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)), member.host)));
+		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)), visitNumber, member.host)));
 	if (signal?.aborted) throw new Error("Operation aborted");
 	if (!before.equals(readFileSync(canvas))) throw new Error("Canvas changed during review. Ask again on the current painting.");
 	const err = results.map((r, i) => members[i].label + ": " + (r.status === "fulfilled" ? r.value.err || "ok" : String(r.reason))).join("\n");
@@ -245,18 +307,20 @@ export async function visit(studio: string, critic: Critic, occasion: Occasion, 
 export async function visitReport(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi = "pi") {
 	if (signal?.aborted) throw new Error("Operation aborted");
 	mkdirSync(critic.dir, { recursive: true });
+	const visitNumber = visitCount(critic) + 1;
 	const started = stamp();
 	const sessions = join(critic.dir, "sessions", started);
 	try {
-		const { reply, err, labels, chars } = await reports(studio, critic, occasion, signal, pi, sessions);
+		const { reply, err, labels, chars } = await reports(studio, critic, occasion, signal, pi, sessions, visitNumber);
 		const notes = `${HEADER[occasion]}\n\n${reply}\n`;
 		rmSync(notePath(studio, VISIT_FAILED, "ask_critic"), { force: true });
 		publishNotes(studio, "critic", "ask_critic", [
 			{ path: join(studio, CRITIQUE), slot: "current", text: notes },
 			{ path: join(critic.dir, `${started}-${occasion}.md`), root: critic.dir, slot: `${started}-${occasion}.md`, text: notes, independent: true },
 		], signal);
+		const verdicts = recordReview(studio, critic, occasion, started, notes);
 		appendFileSync(join(critic.dir, "visits.log"), `${started} ${occasion}: exit 0, ${chars} characters\n${err}`);
-		return { notes, labels };
+		return { notes, labels, verdicts };
 	} catch (error) {
 		appendFileSync(join(critic.dir, "visits.log"), `${started} ${occasion}: failed: ${(error as Error).cause ?? (error as Error).message}\n`);
 		const path = notePath(studio, VISIT_FAILED, "ask_critic");
@@ -270,24 +334,35 @@ export async function visitReport(studio: string, critic: Critic, occasion: Occa
  * What opens a later sitting with PAINTER_OPEN_PASSAGES=1 (the house runner from r41), after the runner's
  * message: the journal's latest list of open passages and, with a critic, its latest notes.
  */
-export function passagesToTakeUp(studio: string, critic: boolean): string {
+export function passagesToTakeUp(studio: string, critic: boolean | number): string {
+	const count = typeof critic === "number" ? critic : (critic ? 1 : 0);
 	const passages = journalPassages(studio);
 	const parts = ["## Passages you left open"];
 	parts.push(passages
 		? `Your open passages, from your journal handoff (${JOURNAL}), quoted as you wrote them. They are what you noted last time, not the order of work: weigh each against the picture as a whole.\n\n${quote(passages)}`
 		: `Your journal has no \`${OPEN_PASSAGES}\` list yet. Any passages your last handoff left open are in your journal, quoted below under "Your journal".`);
 	const path = join(studio, CRITIQUE);
-	const failed = critic && existsSync(join(studio, VISIT_FAILED));
-	if (critic && existsSync(path)) {
-		parts.push("## The critic's last visit", (failed
-			? `The critic's last visit failed, so it left no new notes. Its notes from an earlier visit (${CRITIQUE}) are below, quoted as the critic wrote them. They don't cover anything you've painted since that visit. `
-			: `The critic's notes from its last visit (${CRITIQUE}), quoted as the critic wrote them. `) + "They are its view of the " +
-			"picture, not your list. Weigh each point against what you see, take up the ones that would make the picture better, and say in your " +
-			"journal which you leave and why. A point isn't first just because it is named: it competes with whatever would do most for the picture now. It doesn't see your code, masks or mixtures, so a method it suggests is one way to try, at the " +
-			"passage's real scale. When it says the picture is finished and you agree, end this sitting without marks." +
-			`\n\n${quote(readFileSync(path, "utf8").trimEnd())}`);
+	const failed = count > 0 && existsSync(join(studio, VISIT_FAILED));
+	if (count > 0 && existsSync(path)) {
+		const isCouncil = count >= 2;
+		const heading = isCouncil ? "## The critics' last visit" : "## The critic's last visit";
+		const lead = isCouncil
+			? (failed
+				? `The critics' last visit failed, so they left no new notes. Notes from an earlier visit (${CRITIQUE}) are below, quoted as they wrote them. They don't cover anything you've painted since that visit. `
+				: `The critics' notes from their last visit (${CRITIQUE}), quoted as they wrote them. `) +
+				"They are two independent readings, not your list and not a vote you need to satisfy unanimously. Weigh each point against what you see, take up only what would clearly make the whole picture better, and say in your journal which you leave and why. " +
+				"A point isn't first just because it is named: it competes with whatever would do most for the picture now. They don't see your code, masks or mixtures, so a method either suggests is one way to try, at the passage's real scale. " +
+				"If one or both call the picture finished and you agree — or if you judge a remaining concern minor or speculative — take a whole-canvas look in normal color and call `finish_painting`."
+			: (failed
+				? `The critic's last visit failed, so it left no new notes. Its notes from an earlier visit (${CRITIQUE}) are below, quoted as the critic wrote them. They don't cover anything you've painted since that visit. `
+				: `The critic's notes from its last visit (${CRITIQUE}), quoted as the critic wrote them. `) +
+				"They are its view of the picture, not your list. Weigh each point against what you see, take up only what would clearly make the whole picture better, and say in your journal which you leave and why. " +
+				"A point isn't first just because it is named: it competes with whatever would do most for the picture now. It doesn't see your code, masks or mixtures, so a method it suggests is one way to try, at the passage's real scale. " +
+				"When it says the picture is finished and you agree — or if you judge a remaining concern minor or speculative — take a whole-canvas look in normal color and call `finish_painting`.";
+		parts.push(heading, `${lead}\n\n${quote(readFileSync(path, "utf8").trimEnd())}`);
 	} else if (failed) {
-		parts.push("## The critic's last visit", "The critic's last visit failed, so it left no notes.");
+		parts.push(count >= 2 ? "## The critics' last visit" : "## The critic's last visit",
+			count >= 2 ? "The critics' last visit failed, so they left no notes." : "The critic's last visit failed, so it left no notes.");
 	}
 	return parts.join("\n\n");
 }

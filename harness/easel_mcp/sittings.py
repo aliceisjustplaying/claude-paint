@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from datetime import datetime, timezone
 import io
 import json
 import math
@@ -99,6 +100,32 @@ class CriticEasel(ReadingEasel):
 
 
 MAX_ASK_CRITIC_PER_SITTING = 3
+JOURNAL_STAMP = re.compile(r"^- day \d+, (?:[01]\d|2[0-3]):[0-5]\d: ?")
+OPEN_PASSAGES_HEADING = re.compile(r"^[#*_\s]*open passages\s*[*_]*:(.*)$", re.I)
+
+
+def journal_open_passages_none(journal):
+    lines = journal.splitlines()
+    last = None
+    for i, line in enumerate(lines):
+        m = OPEN_PASSAGES_HEADING.match(JOURNAL_STAMP.sub("", line))
+        if m:
+            last = (i, m.group(1))
+    if last is None:
+        return False
+    idx, rest = last
+    rest_clean = re.sub(r"[*_`]", "", rest).strip().rstrip(".").strip().lower()
+    if rest_clean == "none":
+        return True
+    if rest_clean:
+        return False
+    for line in lines[idx + 1:]:
+        if JOURNAL_STAMP.match(line):
+            break
+        if not line.strip():
+            continue
+        return re.sub(r"[*_`]", "", line).strip().rstrip(".").strip().lower() == "none"
+    return False
 
 
 class SittingEasel(ReadingEasel):
@@ -108,10 +135,13 @@ class SittingEasel(ReadingEasel):
         self.break_seconds = break_seconds
         self.sitting_seconds = sitting_seconds
         self.state_path = self.studio / "out/easel/sittings.json"
+        self.finished_path = self.studio / "out/easel/finished.json"
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {
             "sitting": 1, "started": time.time(), "painting_before": 0 if self.watercolor else self.painting_count(),
             "whole": False, "detail": False, "due": None, "complete": False,
         }
+        if self.finished_path.exists() and not self.state.get("complete"):
+            self.state["complete"] = True
         self.save()
 
     def painting_count(self):
@@ -126,17 +156,36 @@ class SittingEasel(ReadingEasel):
         tmp.write_text(json.dumps(self.state) + "\n")
         tmp.replace(self.state_path)
 
+    def mark_finished(self):
+        self.finished_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.finished_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat()}) + "\n")
+        tmp.replace(self.finished_path)
+
+    def next_sitting_message(self, journal, painted):
+        has_critic = bool(critic_cli(self.studio))
+        verdicts = self.state.get("critic_verdicts") if has_critic else None
+        if painted and verdicts and all(v == "finished" for v in verdicts):
+            name = "finishing-message-council.txt" if len(verdicts) >= 2 else "finishing-message.txt"
+            return Path(__file__).with_name(name).read_text().strip()
+        if not has_critic and (journal_open_passages_none(journal) or not painted):
+            return Path(__file__).with_name("finishing-message-self.txt").read_text().strip()
+        return Path(__file__).with_name("sitting-message.txt").read_text().strip()
+
     async def call(self, name, params):
+        if name == "finish_painting":
+            if self.state["complete"]:
+                return self.completion()
+            if not self.state["whole"]:
+                raise ValueError("finish_painting: take a whole-canvas look in normal color since your last marks before finishing")
+            self.state["complete"] = True
+            self.save()
+            self.mark_finished()
+            return self.completion()
         if name == "end_sitting":
             if self.state["complete"]:
-                await self.visit_critic()
                 return self.completion()
             if self.state["due"] is None:
-                if self.painting_count() == self.state["painting_before"] and self.state["whole"] and self.state["detail"]:
-                    self.state["complete"] = True
-                    self.save()
-                    await self.visit_critic()
-                    return self.completion()
                 self.state["due"] = time.time() + self.break_seconds
                 self.save()
             await self.visit_critic()
@@ -144,17 +193,18 @@ class SittingEasel(ReadingEasel):
             said = await self.at(["status"]) if self.watercolor else (await super().call("paint", {"lua": "print(wait(0))"}))[0].text
             clock = re.findall(r"^day \d+, \d\d:\d\d$", said, re.MULTILINE)[-1]
             look = await super().call("look", {})
+            painted = self.painting_count() > self.state["painting_before"]
             self.state.update(sitting=self.state["sitting"] + 1, started=time.time(),
                               painting_before=self.painting_count(), whole=False, detail=False, due=None, asks=0)
             self.save()
             journal = self.journal()
-            message = Path(__file__).with_name("sitting-message.txt").read_text().strip()
+            message = self.next_sitting_message(journal, painted)
             if critic_cli(self.studio) and self.state.get("critic_opening"):
                 message = self.state["critic_opening"] + "\n\n" + message
             text = f"{message}\n\nSitting {self.state['sitting']}\nPainting clock: {clock}\n\nYour journal (notes/journal.md):\n{journal}"
             return [types.TextContent(type="text", text=self.reply(text)), *look]
-        if name == "paint" and (self.state["due"] is not None or self.state["complete"]):
-            raise ValueError("paint: the painting is complete" if self.state["complete"] else "paint: this sitting has ended; end_sitting starts the next one")
+        if name == "paint" and not params.get("scratch") and (self.state["due"] is not None or self.state["complete"]):
+            raise ValueError("paint: the painting is already finished" if self.state["complete"] else "paint: this sitting has ended; end_sitting starts the next one")
         if name == "ask_critic" and self.state.get("asks", 0) >= MAX_ASK_CRITIC_PER_SITTING:
             raise ValueError(
                 f"ask_critic: you have already asked the critic {MAX_ASK_CRITIC_PER_SITTING} times in sitting {self.state['sitting']}; "
@@ -172,7 +222,7 @@ class SittingEasel(ReadingEasel):
         if before is not None and self.painting_count() > before:
             self.state.update(whole=False, detail=False)
             self.save()
-        if name == "look" and not any(params.get(key) for key in ("scratch", "palette")) and params.get("mode") in (None, "", "color"):
+        if name == "look" and not any(params.get(key) for key in ("scratch", "palette", "hold", "survey")) and params.get("mode") in (None, "", "color"):
             if any(item.type == "image" for item in result):
                 self.state["detail" if params.get("crop") else "whole"] = True
                 self.save()
@@ -187,15 +237,20 @@ class SittingEasel(ReadingEasel):
         return result
 
     async def visit_critic(self):
-        if not critic_cli(self.studio):
+        if not critic_cli(self.studio) or self.state.get("complete"):
             return
         from critic import visit
         if self.state.get("critic_sitting") == self.state["sitting"]:
             return
         result = await visit(self.studio, "sitting")
         if result is not None:
-            self.viewer_review = result
-            self.state.update(critic_sitting=self.state["sitting"], critic_opening=result["opening"])
+            if not result.get("skipped"):
+                self.viewer_review = result
+            self.state.update(
+                critic_sitting=self.state["sitting"],
+                critic_opening=result["opening"],
+                critic_verdicts=result.get("verdicts"),
+            )
             self.save()
 
     def reply(self, text):
@@ -213,4 +268,4 @@ class SittingEasel(ReadingEasel):
         return path.read_text() if path.exists() else ""
 
     def completion(self):
-        return [types.TextContent(type="text", text=self.reply(f"The painting is complete. Sitting {self.state['sitting']} added no paint and had a whole-canvas look and a detail crop in normal color.\n\nYour journal (notes/journal.md):\n{self.journal()}"))]
+        return [types.TextContent(type="text", text=self.reply(f"The painting is finished. Give the painting's title (if you give it one) and a few sentences about the picture in your final reply.\n\nYour journal (notes/journal.md):\n{self.journal()}"))]

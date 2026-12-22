@@ -520,7 +520,7 @@ def tool_definitions(studio, sittings=False, agy=False, concepts_only=False):
             if name in AGY_DESCRIPTIONS:
                 definition["description"] = AGY_DESCRIPTIONS[name]
                 definition["inputSchema"]["properties"]["page"] = {"type": "integer", "minimum": 1, "description": AGY_PAGE_PARAMS[name]}
-            elif name in ("paint", "end_sitting"):
+            elif name in ("paint", "end_sitting", "finish_painting"):
                 definition["description"] = definition["description"].rstrip() + SAVED
     return definitions
 

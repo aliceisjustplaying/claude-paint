@@ -39,7 +39,8 @@ import vision from "./vision.ts";
 import { imageHistory } from "./image-history.ts";
 import { requestTokens, retryablePerMinuteQuota, TokenPace, tokensPerMinuteFromEnv } from "./pace.ts";
 import { limitWaitFromEnv, limitWaitMs, usageLimit } from "./limits.ts";
-import { askCritic, CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visitReport } from "./visit.ts";
+import { alreadyReviewed, askCritic, CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visitReport } from "./visit.ts";
+import { isFinished } from "./finish.ts";
 import { registerInbox } from "./inbox.ts";
 import { bindHostCancellation } from "./host-cancellation.ts";
 
@@ -136,7 +137,7 @@ export default function painter(pi: ExtensionAPI) {
 			const images = view ? await viewImages(view, ctx, signal) : [];
 			if (signal.aborted) return { action: "handled" as const };
 			let text = passagesMode === "1"
-				? `${event.text}\n\n${passagesToTakeUp(studio, critic !== undefined)}\n\n${summary}`
+				? `${event.text}\n\n${passagesToTakeUp(studio, critic ? (critic.council ? 2 : 1) : 0)}\n\n${summary}`
 				: `${event.text}\n\n${summary}${critic ? sittingCritique(studio) : ""}`;
 			if (view && !images.length) text += `\n\n${unavailableView(view)}`;
 			return { action: "transform" as const, text, images: [...(event.images ?? []), ...(images as never[])] };
@@ -214,14 +215,21 @@ export default function painter(pi: ExtensionAPI) {
 	// keeps it), so the next request is the conversation as it was before the limit
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (!pendingLimit || !limited) {
-			// the end of the sitting: the critic's visit (not after a usage limit, which it would meet too)
+			// the end of the sitting: the critic's visit (not after a usage limit, after finish_painting,
+			// or when the canvas has not changed since the last completed visit)
 			if (critic) {
-				try {
-					const { notes, labels } = await visitReport(studio, critic, "sitting", ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal);
-					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", notes, ...(labels ? { labels } : {}) });
-				} catch (e) {
-					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", error: (e as Error).message });
-					console.error(`painter: ${(e as Error).message}`);
+				if (isFinished(studio)) {
+					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", skipped: "painting-finished" });
+				} else if (alreadyReviewed(studio, critic)) {
+					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", skipped: "canvas-unchanged" });
+				} else {
+					try {
+						const { notes, labels } = await visitReport(studio, critic, "sitting", ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal);
+						pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", notes, ...(labels ? { labels } : {}) });
+					} catch (e) {
+						pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", error: (e as Error).message });
+						console.error(`painter: ${(e as Error).message}`);
+					}
 				}
 			}
 			return undefined;

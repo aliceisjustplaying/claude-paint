@@ -63,7 +63,7 @@ class FriedrichModelTests(unittest.TestCase):
         self.assertEqual(check["first_sitting_cmd"], ["pi", "--print", "--no-extensions",
             "-e", str(harness / "painter.ts"), "-e", str(harness / "compaction.ts"),
             "--system-prompt", str(harness / "system_prompt.md"), "--tools",
-            "paint,look,probe,note,status,log,read,reference,reference_list,ask_critic",
+            "paint,look,probe,note,status,log,read,reference,reference_list,finish_painting,ask_critic",
             "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-approve", *OPUS, message])
         self.assertTrue(check["model"]["black"])
         self.assertEqual(json.loads(check["first_sitting_env"]["PAINTER_CRITIC"])["args"], OPUS)

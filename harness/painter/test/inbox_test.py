@@ -202,6 +202,16 @@ def paint(name, n, studio, rd):
         self.assertIn("time", records[0]["delivery"])
         self.assertNotIn("delivery", records[1])
 
+    def test_steer_delivery_witnesses_user_message_without_opening_suffix(self):
+        inbox.send(self.run, "Mid-sitting steer.")
+        messages = inbox.receive(self.run, {**self.target(None), "channel": "steer"})
+        self.session.write_text(json.dumps({"message": {"role": "user", "content": [{"type": "text", "text": inbox.framed(messages)}]}}) + "\n")
+        self.assertEqual(inbox.settle(self.run, {"pid": os.getpid()}), [])
+        record = self.records()[0]
+        self.assertEqual(record["delivery"]["state"], "delivered")
+        self.assertEqual(record["delivery"]["channel"], "steer")
+        self.assertIsNone(record["delivery"]["tool_call"])
+
     def test_concurrent_senders_preserve_all_messages(self):
         processes = [multiprocessing.get_context("fork").Process(target=inbox.send, args=(self.run, str(i))) for i in range(8)]
         for process in processes:

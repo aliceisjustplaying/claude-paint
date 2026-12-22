@@ -106,7 +106,7 @@ def test_briefs_are_the_texts_as_section_5_renders_them(tmp_path, monkeypatch):
 
 def test_the_house_runner_matches_the_pinned_recovery_revision():
     source = (Path(__file__).with_name("house") / "r21_chains.py").read_bytes()
-    assert hashlib.sha256(source).hexdigest() == "a19e16a8a2cb8fe855305ccde68c6e47fe520a13537745237effeaebff07cd00"
+    assert hashlib.sha256(source).hexdigest() == "67a7336394d0d7ed69ddae78c341406e2a6afb88383913a139bc9ea1876e69fc"
 
 
 def test_the_studios_come_from_studios_json():
@@ -273,7 +273,7 @@ def test_run_configures_the_house_loop_with_the_atelier_texts(world, monkeypatch
     assert "PAINTER_COMPACTION_NOTES" not in R.os.environ
     assert (house.PAINTER_MSG, house.SITTING_MESSAGE, house.CONTINUE_MESSAGE) == tuple(A.text(f"{m}_message.md") for m in ("launch", "sitting", "continue"))
     assert house.HARNESS[house.HARNESS.index("--system-prompt") + 1] == str(A.TEXTS / "system_prompt.md")
-    assert house.HARNESS[house.HARNESS.index("--tools") + 1] == "paint,look,note,status,log,read,notebook"
+    assert house.HARNESS[house.HARNESS.index("--tools") + 1] == "paint,look,note,status,log,read,notebook,finish_painting"
     model = house.LANES["OPUS"]["model"]
     assert model["args"] == ["--provider", "anthropic", "--model", "claude-opus-5-5", "--thinking", "xhigh"] and model["black"]
     assert house.painter_cmd(model, house.PAINTER_MSG)[-1] == A.text("launch_message.md")

@@ -35,6 +35,7 @@ done. Its tools:
 | `read` | reads a file in this folder, such as your brief or your notes; on a folder, lists what is in it |
 | `reference` | searches the reference library or reads from it: `query: "<words>"` gives the `id` and title of each entry that holds all the words, in any case; `id: "<id>"` gives that entry's text a page at a time, with `page` to choose one and `next_page` naming the next (null on the last) |
 | `reference_list` | lists the reference library: each entry's `id` and title |
+| `finish_painting` | finishes the painting and ends work on it; callable in any sitting after a whole-canvas `look` in normal color since your last marks |
 
 The first chunk is `canvas{}` (see [The canvas](#the-canvas)). `read` reads the files in this folder: your brief and
 your notes. `read` on a folder lists what is in it.

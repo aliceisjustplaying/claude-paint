@@ -22,8 +22,9 @@ A restart waits only for the time remaining, including any longer provider hint.
 Six failures without new marks or twelve total stop a run unfinished. Only an
 increase in recorded painting effects clears the stall count. A journal edit,
 a query or a missing effects file cannot reset it. A critic's verdict alone
-cannot end a painting. The painter still needs a clean whole and detail review
-without adding marks.
+cannot end a painting. The painter finishes explicitly by calling
+`finish_painting` after a whole-canvas look in normal color since its last
+marks.
 
 Keep the latest `Open passages:` list short and complete. The harness quotes it
 before the brief when a sitting resumes or the conversation is condensed, even
@@ -58,11 +59,12 @@ sitting. The command appends timestamped plain text from the studio operator to
 journals or critic notes. Anyone with write access to that directory can
 write messages; this is a local channel, not an authenticated remote service.
 
-After each top-level tool call, the harness appends waiting messages to that
-tool's result. If the painter thinks for a long time without calling a tool,
-messages wait for the next tool call. Messages left when a sitting ends go
-at the top of the next sitting's opening message, before its recovery text.
-Each message has this framing, with its text unchanged:
+After each top-level tool call (or at the end of a tool-less turn), the harness
+delivers waiting messages as a `role: "user"` steering message via
+`pi.sendUserMessage(..., { deliverAs: "steer" })`, so the painter receives them
+on the user channel rather than inside tool output. Messages left when a sitting
+ends go at the top of the next sitting's opening user message, before its
+recovery text. Each message has this framing, with its text unchanged:
 
 ```text
 A message from the person who runs this studio:
@@ -74,9 +76,9 @@ End of message.
 
 `painter-inbox.json` is both the inbox and its delivery log. Every entry has
 an `id`, `timestamp` and `text`. A committed `delivery` records `time`,
-`sitting`, `session`, `tool_call` and `tool`; the last two are null for an
-opening message. The session transcript contains the text too. Tool-result
-details list the message IDs as `painterInbox`.
+`sitting`, `session`, `channel` (`"opening"` or `"steer"`), `tool_call` and
+`tool` (both null for user-message deliveries). The session transcript contains
+the text too.
 
 Writers share a file lock and atomically replace the inbox/log. An
 `attaching` delivery reserves the message while pi writes its transcript.

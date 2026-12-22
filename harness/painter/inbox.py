@@ -132,7 +132,7 @@ def receive(run, target=None):
             if not delivery["process_start"]:
                 raise ValueError("inbox receiver is no longer running")
             if target["tool_call"] is None:
-                opening = framed(pending) + "\n\n"
+                opening = framed(pending)
                 delivery["opening_hash"] = hashlib.sha256(opening.encode()).hexdigest()
                 delivery["opening_chars"] = len(opening)
             for message in pending:

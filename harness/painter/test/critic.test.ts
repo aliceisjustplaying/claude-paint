@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { askCritic, criticArgs, criticFromEnv, criticReadable, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
+import { alreadyReviewed, askCritic, criticArgs, criticFromEnv, criticReadable, parseVerdicts, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
 
 const HERE = join(import.meta.dirname, "..");
 
@@ -66,10 +66,33 @@ test("a later sitting's passages to take up: the open passages, then the critic'
 	assert.equal(passagesToTakeUp(s, false), "## Passages you left open\n\nYour open passages, from your journal handoff (notes/journal.md), quoted as you wrote them. They are what you noted last time, not the order of work: weigh each against the picture as a whole.\n\n> Open passages:\n> - the far shore: flat");
 	assert.equal(passagesToTakeUp(s, true), passagesToTakeUp(s, false) +
 		"\n\n## The critic's last visit\n\nThe critic's notes from its last visit (notes/critic.md), quoted as the critic wrote them. They are its view of the picture, not your list. " +
-		"Weigh each point against what you see, take up the ones that would make the picture better, and say in your journal which you leave and why. " +
+		"Weigh each point against what you see, take up only what would clearly make the whole picture better, and say in your journal which you leave and why. " +
 		"A point isn't first just because it is named: it competes with whatever would do most for the picture now. " +
 		"It doesn't see your code, masks or mixtures, so a method it suggests is one way to try, at the passage's real scale. " +
-		"When it says the picture is finished and you agree, end this sitting without marks.\n\n> From the critic's visit at the end of a sitting:\n>\n> Lift the sky.");
+		"When it says the picture is finished and you agree — or if you judge a remaining concern minor or speculative — take a whole-canvas look in normal color and call `finish_painting`.\n\n> From the critic's visit at the end of a sitting:\n>\n> Lift the sky.");
+	assert.match(passagesToTakeUp(s, 2), /## The critics' last visit[\s\S]*two independent readings, not your list and not a vote you need to satisfy unanimously[\s\S]*finish_painting/);
+});
+
+test("revisit continuity, brevity guidance, verdict parsing, and unchanged-canvas skip", async () => {
+	const s = studio();
+	assert.doesNotMatch(visitMessage(s, "sitting", 1), /This is visit/);
+	const v2 = visitMessage(s, "sitting", 2);
+	assert.match(v2, /This is visit 2 on this painting\. After your first look, check the journal/);
+	assert.match(v2, /one short paragraph \(2-4 sentences\)/);
+	assert.match(v2, /2-3 short paragraphs/);
+	assert.deepEqual(parseVerdicts("From the critic's visit at the end of a sitting:\n\nVerdict: finished\nGreat."), ["finished"]);
+	assert.deepEqual(parseVerdicts("From the critic's visit at the end of a sitting:\n\nTwo independent readings.\n\n## Critic A\n\nVerdict: finished\nOk.\n\n## Critic B\n\nVerdict: not finished\nFix sky."), ["finished", "not finished"]);
+	assert.deepEqual(parseVerdicts("From the critic's visit at the end of a sitting:\n\nOnly one.\n\n## Critic A\n\nVerdict: finished\n\n## Critic B\n\nVisit unavailable."), ["finished", null]);
+	const dir = scratch("critic-skip-");
+	const good = join(dir, "good-pi");
+	writeFileSync(good, "#!/bin/sh\necho 'Verdict: finished'\necho 'Holds well.'\n", { mode: 0o755 });
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "--@ chunk 1\ncanvas{}\n");
+	const c = { args: [], dir };
+	assert.equal(alreadyReviewed(s, c), false);
+	await visit(s, c, "asked", undefined, good);
+	assert.equal(alreadyReviewed(s, c), true);
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "--@ chunk 1\ncanvas{}\n--@ chunk 2\nmark()\n");
+	assert.equal(alreadyReviewed(s, c), false);
 });
 
 test("a visit writes the critic's notes to the studio and keeps a copy; a failed one changes nothing", async () => {

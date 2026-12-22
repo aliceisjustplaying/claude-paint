@@ -77,6 +77,17 @@ impl GpuSimulation {
         Self::from_state(&Simulation::new(width, height, kind, seed)).await
     }
 
+    pub async fn adapter_info_string() -> Result<String, String> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
+            .ok_or("Watercolor Lab needs a hardware GPU adapter")?;
+        let info = adapter.get_info();
+        Ok(format!("{} ({:?})", info.name, info.backend))
+    }
+
     pub async fn from_state(state: &Simulation) -> Result<Self, String> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let adapter = instance

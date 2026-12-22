@@ -304,3 +304,59 @@ fn off_edge_soft_drop_keeps_requested_water_on_gpu() {
     assert!((water - 1.0).abs() < 0.001, "released water: {water}");
     fs::remove_dir_all(p).unwrap();
 }
+
+#[test]
+fn lab_binary_sidecar_legacy_upgrade_and_scratch_new_stay_compact() {
+    let p = root();
+    let start = "paper{width=128,height=64,seed=19}; b=brush{name='b',width=16}; b:load{water=4,pigments={['french-ultramarine']=0.1}}; b:wash{x=8,y=8,width=90,height=24,pressure=0.5}";
+    let state = studio::run(&p, start).unwrap();
+    // 1. Compact JSON metadata + binary sidecar
+    let json_len = fs::metadata(p.join("checkpoint.json")).unwrap().len();
+    assert!(json_len < 64 * 1024, "checkpoint.json unexpectedly large: {json_len}");
+    let meta = studio::load_meta(&p).unwrap();
+    let sidecar = meta.lab_sidecar.as_ref().expect("expected lab_sidecar");
+    assert!(p.join(sidecar).is_file());
+    assert_eq!(studio::load(&p).unwrap(), state);
+
+    // 2. Legacy inline Lab checkpoint.json still loads and upgrades on next run
+    let legacy = root();
+    let mut inline_state = state.clone();
+    inline_state.lab_sidecar = None;
+    fs::write(
+        legacy.join("checkpoint.json"),
+        serde_json::to_vec(&inline_state).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(studio::load(&legacy).unwrap(), state);
+    let next = studio::run(&legacy, "wait(0.0625)").unwrap();
+    let upgraded_meta = studio::load_meta(&legacy).unwrap();
+    assert!(upgraded_meta.lab_sidecar.is_some());
+    assert!(fs::metadata(legacy.join("checkpoint.json")).unwrap().len() < 64 * 1024);
+    assert_eq!(studio::load(&legacy).unwrap(), next);
+
+    // 3. --scratch --new writes scratch-1.lua without archiving a huge scratch-1.json
+    let script = p.join("sc.lua");
+    fs::write(&script, "drop{x=40,y=20,water=1,radius=8}").unwrap();
+    for extra in [&[][..], &["--new"][..]] {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_watercolor-studio"));
+        cmd.args(["--box", "watercolor", "run"])
+            .arg(&p)
+            .arg(&script)
+            .arg("--scratch")
+            .args(extra);
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    assert!(p.join("paintings/lua/scratch-1.lua").is_file());
+    assert!(!p.join("paintings/lua/scratch-1.json").exists());
+    assert!(
+        fs::metadata(p.join("out/watercolor/scratch/checkpoint.json"))
+            .unwrap()
+            .len()
+            < 64 * 1024
+    );
+
+    for dir in [p, legacy] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

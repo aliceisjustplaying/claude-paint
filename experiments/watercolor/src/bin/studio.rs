@@ -15,7 +15,7 @@ fn main() {
         let mut work = root.to_path_buf();
         let mut writer = None;
         if args.iter().any(|s| s == "--scratch") {
-            let main = studio::load(root)?;
+            let main = studio::load_meta(root)?;
             let paper = main.canvas.as_ref().ok_or_else(|| {
                 mlua::Error::external("scratch paper takes its size, kind and seed from the painting's paper, which doesn't exist yet; make it first with paper{} in a paint chunk without scratch: true")
             })?;
@@ -38,19 +38,15 @@ fn main() {
                 let logs = root.join("paintings/lua");
                 fs::create_dir_all(&logs).map_err(mlua::Error::external)?;
                 let n = (1..)
-                    .find(|n| !logs.join(format!("scratch-{n}.json")).exists())
+                    .find(|n| !logs.join(format!("scratch-{n}.lua")).exists())
                     .unwrap();
-                let old = studio::load(&work)?;
+                let old = studio::load_meta(&work)?;
                 fs::write(
                     logs.join(format!("scratch-{n}.lua")),
                     old.applied_sources.join("\n\n"),
                 )
                 .map_err(mlua::Error::external)?;
-                fs::rename(
-                    work.join("checkpoint.json"),
-                    logs.join(format!("scratch-{n}.json")),
-                )
-                .map_err(mlua::Error::external)?;
+                studio::remove_checkpoint(&work);
             }
             if !work.join("checkpoint.json").exists() {
                 let mut fresh = studio::Session::default();
@@ -75,11 +71,7 @@ fn main() {
                         .map_err(mlua::Error::external)?,
                     lab.simulation.paper_seed
                 ));
-                fs::write(
-                    work.join("checkpoint.json"),
-                    serde_json::to_vec(&fresh).map_err(mlua::Error::external)?,
-                )
-                .map_err(mlua::Error::external)?;
+                studio::write_checkpoint(&work, &mut fresh)?;
             }
         } else if args.iter().any(|s| s == "--new") {
             return Err(mlua::Error::external("new_scratch needs scratch: true"));
@@ -247,13 +239,14 @@ fn main() {
                 println!("{}", path.strip_prefix(root).unwrap_or(&path).display());
             }
             "status" => {
-                let mut state = studio::load(&work)?;
-                if let Some(canvas) = &mut state.canvas {
-                    let adapter = if let Some(lab) = &mut canvas.lab {
+                let state = studio::load_meta(&work)?;
+                if let Some(canvas) = &state.canvas {
+                    let adapter = if canvas.lab.is_some() {
                         if canvas.schema == 5 {
-                            lab.require_gpu().map_err(mlua::Error::external)?
+                            watercolor_pilot::lab_gpu_adapter_name()
+                                .map_err(mlua::Error::external)?
                         } else {
-                            lab.require_gpu()
+                            watercolor_pilot::lab_gpu_adapter_name()
                                 .unwrap_or_else(|_| "Lab CPU fallback".into())
                         }
                     } else {
@@ -270,9 +263,9 @@ fn main() {
                 }
                 println!("{}\npainting time: {:.4}s", stamp(&state), clock(&state));
             }
-            "log" => println!("{}", studio::load(&work)?.applied_sources.join("\n\n")),
+            "log" => println!("{}", studio::load_meta(&work)?.applied_sources.join("\n\n")),
             "note" if args.len() == 5 && args[4] == "-" => {
-                let state = studio::load(root)?;
+                let state = studio::load_meta(root)?;
                 let mut text = String::new();
                 io::stdin()
                     .read_to_string(&mut text)

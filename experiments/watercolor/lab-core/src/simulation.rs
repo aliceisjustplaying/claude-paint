@@ -200,6 +200,31 @@ impl Simulation {
             self.reset();
         }
     }
+    pub fn clear_color() -> Pixel {
+        let paper = crate::km::PAPER_REFLECTANCE;
+        quantize([paper[0], paper[1], paper[2], 0.0])
+    }
+
+    pub fn clear_scratch_buffers(&mut self) {
+        let n = self.width * self.height;
+        for p in [
+            &mut self.flow,
+            &mut self.flux,
+            &mut self.sus_k,
+            &mut self.sus_s,
+            &mut self.sus_p,
+            &mut self.dep_k,
+            &mut self.dep_s,
+            &mut self.cap,
+        ] {
+            p.write.resize(n, [0.0; 4]);
+            p.write.fill([0.0; 4]);
+        }
+        let clear = Self::clear_color();
+        self.dried.write.resize(n, clear);
+        self.dried.write.fill(clear);
+    }
+
     // src/engine/simulation.ts:254-264 at a19bfa2a026856a98ceb400a8eec41f091f04a11.
     pub fn reset(&mut self) {
         for p in [

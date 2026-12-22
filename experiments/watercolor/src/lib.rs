@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 mod fiber_paper;
 mod lab_adapter;
+pub use lab_adapter::gpu_adapter_name as lab_gpu_adapter_name;
 mod rng;
 pub mod studio;
 

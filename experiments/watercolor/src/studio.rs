@@ -63,6 +63,8 @@ pub struct Session {
     pub format: String,
     #[serde(default = "legacy_engine_version")]
     pub engine_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lab_sidecar: Option<String>,
     pub canvas: Option<Watercolor>,
     pub brushes: BTreeMap<String, Brush>,
     pub water_supplied: f64,
@@ -81,6 +83,7 @@ impl Default for Session {
         Self {
             format: "experimental-watercolor-studio-1".into(),
             engine_version: 2,
+            lab_sidecar: None,
             canvas: None,
             brushes: BTreeMap::new(),
             water_supplied: 0.0,
@@ -93,14 +96,16 @@ impl Default for Session {
 }
 
 impl Session {
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let state: Self = serde_json::from_slice(bytes).map_err(error)?;
-        if state.format != "experimental-watercolor-studio-1"
-            || !(1..=2).contains(&state.engine_version)
+    fn validate_header(&self) -> Result<()> {
+        if self.format != "experimental-watercolor-studio-1"
+            || !(1..=2).contains(&self.engine_version)
         {
             return Err(error("unsupported studio checkpoint"));
         }
-        if let Some(canvas) = &state.canvas {
+        if let Some(sidecar) = &self.lab_sidecar {
+            basename(sidecar)?;
+        }
+        if let Some(canvas) = &self.canvas {
             if canvas.glazes.len() > 12
                 || canvas.tick > 1_000_000_000_000
                 || canvas.width.checked_mul(canvas.height).is_none_or(|n| {
@@ -113,12 +118,11 @@ impl Session {
             {
                 return Err(error("checkpoint exceeds experimental layer/clock limits"));
             }
-            canvas.validate().map_err(error)?;
         }
-        for (name, brush) in &state.brushes {
+        for (name, brush) in &self.brushes {
             basename(name)?;
             if !brush.width.is_finite()
-                || !(0.1..=if state.canvas.as_ref().is_some_and(|s| s.schema == 5) {
+                || !(0.1..=if self.canvas.as_ref().is_some_and(|s| s.schema == 5) {
                     2400.0
                 } else {
                     20.0
@@ -134,6 +138,18 @@ impl Session {
             {
                 return Err(error("invalid brush checkpoint"));
             }
+        }
+        Ok(())
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let state: Self = serde_json::from_slice(bytes).map_err(error)?;
+        state.validate_header()?;
+        if state.lab_sidecar.is_some() {
+            return Err(error("checkpoint requires its binary lab sidecar; use studio::load"));
+        }
+        if let Some(canvas) = &state.canvas {
+            canvas.validate().map_err(error)?;
         }
         state.check_balance()?;
         Ok(state)
@@ -1294,10 +1310,180 @@ impl Writer {
     }
 }
 
+const LAB_SIDECAR_MAGIC: &[u8; 8] = b"WCLAB01\0";
+
 fn write_state(path: &Path, state: &Session) -> Result<()> {
     let mut writer = BufWriter::new(fs::File::create(path).map_err(error)?);
     serde_json::to_writer(&mut writer, state).map_err(error)?;
     writer.flush().map_err(error)
+}
+
+fn write_lab_sidecar(path: &Path, sim: &watercolor_lab_core::simulation::Simulation) -> Result<()> {
+    let clear = watercolor_lab_core::simulation::Simulation::clear_color();
+    let fields: [(&[[f32; 4]], [f32; 4]); 10] = [
+        (&sim.flow.read, [0.0; 4]),
+        (&sim.flux.read, [0.0; 4]),
+        (&sim.sus_k.read, [0.0; 4]),
+        (&sim.sus_s.read, [0.0; 4]),
+        (&sim.sus_p.read, [0.0; 4]),
+        (&sim.dep_k.read, [0.0; 4]),
+        (&sim.dep_s.read, [0.0; 4]),
+        (&sim.cap.read, [0.0; 4]),
+        (&sim.dried.read, clear),
+        (&sim.blur_w, [0.0; 4]),
+    ];
+    let mut mask: u16 = 0;
+    for (i, (data, default_px)) in fields.iter().enumerate() {
+        if data.iter().any(|px| *px != *default_px) {
+            mask |= 1 << i;
+        }
+    }
+    let mut writer = BufWriter::new(fs::File::create(path).map_err(error)?);
+    writer.write_all(LAB_SIDECAR_MAGIC).map_err(error)?;
+    writer.write_all(&(sim.width as u32).to_le_bytes()).map_err(error)?;
+    writer.write_all(&(sim.height as u32).to_le_bytes()).map_err(error)?;
+    writer.write_all(&mask.to_le_bytes()).map_err(error)?;
+    for (i, (data, _)) in fields.iter().enumerate() {
+        if (mask & (1 << i)) != 0 {
+            let mut buf = Vec::with_capacity(data.len() * 16);
+            for px in *data {
+                for v in px {
+                    buf.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            writer.write_all(&buf).map_err(error)?;
+        }
+    }
+    writer.flush().map_err(error)
+}
+
+fn read_lab_sidecar(path: &Path, sim: &mut watercolor_lab_core::simulation::Simulation) -> Result<()> {
+    let bytes = fs::read(path).map_err(error)?;
+    if bytes.len() < 18 || &bytes[0..8] != LAB_SIDECAR_MAGIC {
+        return Err(error("invalid lab checkpoint sidecar header"));
+    }
+    let w = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let h = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let mask = u16::from_le_bytes(bytes[16..18].try_into().unwrap());
+    if w != sim.width || h != sim.height {
+        return Err(error("lab checkpoint sidecar dimensions mismatch"));
+    }
+    let n = w.checked_mul(h).ok_or_else(|| error("dimension overflow"))?;
+    let expected_len = 18 + (mask.count_ones() as usize) * n * 16;
+    if bytes.len() != expected_len {
+        return Err(error("truncated or oversized lab checkpoint sidecar"));
+    }
+    let clear = watercolor_lab_core::simulation::Simulation::clear_color();
+    let mut offset = 18usize;
+    let mut decode_field = |bit: usize, default_px: [f32; 4]| -> Vec<[f32; 4]> {
+        if (mask & (1 << bit)) == 0 {
+            return vec![default_px; n];
+        }
+        let mut out = Vec::with_capacity(n);
+        for chunk in bytes[offset..offset + n * 16].chunks_exact(16) {
+            out.push([
+                f32::from_le_bytes(chunk[0..4].try_into().unwrap()),
+                f32::from_le_bytes(chunk[4..8].try_into().unwrap()),
+                f32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                f32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+            ]);
+        }
+        offset += n * 16;
+        out
+    };
+    sim.flow.read = decode_field(0, [0.0; 4]);
+    sim.flux.read = decode_field(1, [0.0; 4]);
+    sim.sus_k.read = decode_field(2, [0.0; 4]);
+    sim.sus_s.read = decode_field(3, [0.0; 4]);
+    sim.sus_p.read = decode_field(4, [0.0; 4]);
+    sim.dep_k.read = decode_field(5, [0.0; 4]);
+    sim.dep_s.read = decode_field(6, [0.0; 4]);
+    sim.cap.read = decode_field(7, [0.0; 4]);
+    sim.dried.read = decode_field(8, clear);
+    sim.blur_w = decode_field(9, [0.0; 4]);
+    sim.clear_scratch_buffers();
+    sim.set_paper(sim.paper_kind, false, sim.paper_seed);
+    Ok(())
+}
+
+fn stripped_meta_session(state: &Session, sidecar_name: String) -> Session {
+    let mut meta = Session {
+        format: state.format.clone(),
+        engine_version: state.engine_version,
+        lab_sidecar: Some(sidecar_name),
+        canvas: state.canvas.as_ref().map(|c| {
+            let mut cc = c.clone();
+            if let Some(lab) = &mut cc.lab {
+                let s = &mut lab.simulation;
+                for p in [
+                    &mut s.flow, &mut s.flux, &mut s.sus_k, &mut s.sus_s, &mut s.sus_p,
+                    &mut s.dep_k, &mut s.dep_s, &mut s.cap, &mut s.dried,
+                ] {
+                    p.read = Vec::new();
+                    p.write = Vec::new();
+                }
+                s.blur_w = Vec::new();
+                s.paper = Vec::new();
+            }
+            cc
+        }),
+        brushes: state.brushes.clone(),
+        water_supplied: state.water_supplied,
+        pigment_supplied: state.pigment_supplied,
+        blotted_water: state.blotted_water,
+        blotted_pigment: state.blotted_pigment,
+        applied_sources: state.applied_sources.clone(),
+    };
+    if let Some(c) = &mut meta.canvas {
+        c.lab.as_mut().map(|l| l.gpu = Default::default());
+    }
+    meta
+}
+
+fn stage_checkpoint(dir: &Path, state: &mut Session) -> Result<Option<String>> {
+    if let Some(canvas) = &mut state.canvas {
+        if let Some(lab) = &mut canvas.lab {
+            lab.simulation.clear_scratch_buffers();
+            let sidecar = format!("checkpoint.lab.{}.bin", state.applied_sources.len());
+            write_lab_sidecar(&dir.join(&sidecar), &lab.simulation)?;
+            let meta = stripped_meta_session(state, sidecar.clone());
+            write_state(&dir.join("checkpoint.json"), &meta)?;
+            return Ok(Some(sidecar));
+        }
+    }
+    state.lab_sidecar = None;
+    write_state(&dir.join("checkpoint.json"), state)?;
+    Ok(None)
+}
+
+pub fn write_checkpoint(root: &Path, state: &mut Session) -> Result<()> {
+    let old_sidecar = load_meta_optional(root).ok().and_then(|s| s.lab_sidecar);
+    let stage = root.join(format!(".ckpt-{}", std::process::id()));
+    fs::create_dir_all(&stage).map_err(error)?;
+    let res = (|| {
+        let new_sidecar = stage_checkpoint(&stage, state)?;
+        if let Some(ref sc) = new_sidecar {
+            fs::rename(stage.join(sc), root.join(sc)).map_err(error)?;
+        }
+        fs::rename(stage.join("checkpoint.json"), root.join("checkpoint.json")).map_err(error)?;
+        if let Some(old) = old_sidecar {
+            if new_sidecar.as_deref() != Some(old.as_str()) {
+                let _ = fs::remove_file(root.join(old));
+            }
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    res
+}
+
+pub fn remove_checkpoint(root: &Path) {
+    if let Ok(meta) = load_meta_optional(root) {
+        if let Some(sc) = meta.lab_sidecar {
+            let _ = fs::remove_file(root.join(sc));
+        }
+    }
+    let _ = fs::remove_file(root.join("checkpoint.json"));
 }
 
 pub fn init(root: &Path) -> Result<()> {
@@ -1308,15 +1494,43 @@ pub fn init(root: &Path) -> Result<()> {
     fs::write(root.join("box"), "watercolor\n").map_err(error)
 }
 
-pub fn load(root: &Path) -> Result<Session> {
+fn load_meta_optional(root: &Path) -> Result<Session> {
     if fs::read_to_string(root.join("box")).map_err(error)?.trim() != "watercolor" {
         return Err(error("not an experimental watercolor studio"));
     }
     if root.join("checkpoint.json").exists() {
-        Session::decode(&fs::read(root.join("checkpoint.json")).map_err(error)?)
+        let state: Session =
+            serde_json::from_slice(&fs::read(root.join("checkpoint.json")).map_err(error)?)
+                .map_err(error)?;
+        state.validate_header()?;
+        Ok(state)
     } else {
         Ok(Session::default())
     }
+}
+
+pub fn load_meta(root: &Path) -> Result<Session> {
+    load_meta_optional(root)
+}
+
+pub fn load(root: &Path) -> Result<Session> {
+    let mut state = load_meta_optional(root)?;
+    if let Some(sidecar) = state.lab_sidecar.take() {
+        let canvas = state
+            .canvas
+            .as_mut()
+            .ok_or_else(|| error("lab sidecar without canvas"))?;
+        let lab = canvas
+            .lab
+            .as_mut()
+            .ok_or_else(|| error("lab sidecar without lab sheet"))?;
+        read_lab_sidecar(&root.join(&sidecar), &mut lab.simulation)?;
+    }
+    if let Some(canvas) = &state.canvas {
+        canvas.validate().map_err(error)?;
+    }
+    state.check_balance()?;
+    Ok(state)
 }
 
 pub fn restore(root: &Path, name: &str) -> Result<()> {
@@ -1325,28 +1539,9 @@ pub fn restore(root: &Path, name: &str) -> Result<()> {
         return Err(error("checkpoint filename must end .json"));
     }
     let _guard = Writer::open(root)?;
-    load(root)?;
-    let state = Session::decode(&fs::read(root.join(name)).map_err(error)?)?;
-    let temp = root.join(format!(".restore-{}", std::process::id()));
-    if temp.exists() {
-        return Err(error(
-            "an interrupted restore file exists; inspect it before retrying",
-        ));
-    }
-    let result = (|| {
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .map_err(error)?;
-        let mut writer = BufWriter::new(file);
-        serde_json::to_writer(&mut writer, &state).map_err(error)?;
-        writer.flush().map_err(error)?;
-        writer.get_ref().sync_all().map_err(error)?;
-        fs::rename(&temp, root.join("checkpoint.json")).map_err(error)
-    })();
-    let _ = fs::remove_file(temp);
-    result
+    load_meta(root)?;
+    let mut state = Session::decode(&fs::read(root.join(name)).map_err(error)?)?;
+    write_checkpoint(root, &mut state)
 }
 
 pub fn run(root: &Path, source: &str) -> Result<Session> {
@@ -1356,6 +1551,7 @@ pub fn run(root: &Path, source: &str) -> Result<Session> {
 impl Writer {
     pub fn run(&self, source: &str) -> Result<Session> {
         let root = &self.root;
+        let old_sidecar = load_meta_optional(root).ok().and_then(|s| s.lab_sidecar);
         let mut state = load(root)?;
         if state.applied_sources.iter().any(|s| s == source) {
             return Err(error(
@@ -1422,7 +1618,7 @@ impl Writer {
             let mut c = ctx.borrow_mut();
             c.state.check_balance()?;
             c.state.applied_sources.push(source.to_owned());
-            write_state(&stage.join("checkpoint.json"), &c.state)?;
+            let new_sidecar = stage_checkpoint(&stage, &mut c.state)?;
             for entry in fs::read_dir(&stage).map_err(error)? {
                 let entry = entry.map_err(error)?;
                 if entry.file_name() != "checkpoint.json" {
@@ -1431,6 +1627,11 @@ impl Writer {
             }
             fs::rename(stage.join("checkpoint.json"), root.join("checkpoint.json"))
                 .map_err(error)?;
+            if let Some(old) = &old_sidecar {
+                if new_sidecar.as_deref() != Some(old.as_str()) {
+                    let _ = fs::remove_file(root.join(old));
+                }
+            }
             Ok(())
         })();
         let _ = fs::remove_dir_all(stage);

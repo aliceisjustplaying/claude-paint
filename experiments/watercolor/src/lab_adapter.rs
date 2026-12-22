@@ -31,6 +31,10 @@ impl PartialEq for GpuCache {
     }
 }
 
+pub fn gpu_adapter_name() -> Result<String, String> {
+    pollster::block_on(GpuSimulation::adapter_info_string())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LabSheet {
     pub simulation: Simulation,

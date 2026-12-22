@@ -75,13 +75,13 @@ export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: Pru
 			name: "paint",
 			label: "paint",
 			description:
-				"Run a chunk of Lua at the easel (notes/easel_guide.md). The reply is what the chunk printed, the painting's current clock, then `ok`. " +
+				"Run a chunk of Lua at the easel (notes/easel_guide.md). The reply is what the chunk printed, the painting's current clock (and live palette count/names when piles are on the board), then `ok`. " +
 				"A chunk that stops with an error changes nothing, with one exception: new_scratch replaces the scratch canvas before its chunk runs, so the old trial stays put aside even when the chunk fails. " +
 				"In `work`, `coverage` counts layers of strokes over each point, except for the `glaze` and `scumble` hands, where it is the share of the mask their thin film reaches (1: all of it).",
 			parameters: Type.Object({
 				lua: Type.String({ description: "the chunk" }),
 				scratch,
-				new_scratch: Type.Optional(Type.Boolean({ description: "with scratch: put the scratch canvas aside and start a fresh one before this chunk, even if the chunk then stops with an error" })),
+				new_scratch: Type.Optional(Type.Boolean({ description: "with scratch: put the scratch canvas aside and start a fresh one already set up from the painting's canvas{} before this chunk (do not call canvas{} again), even if the chunk then stops with an error" })),
 			}),
 			async execute(_id, p, signal) {
 				if (p.new_scratch && !p.scratch) throw new Error("paint: new_scratch goes with scratch: true");

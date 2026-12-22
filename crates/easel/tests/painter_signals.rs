@@ -268,3 +268,28 @@ fn a_reopen_answers_status_with_its_replay_and_requests_wait_for_it() {
     assert!(ok(&with(&["status"])).starts_with("4 chunks"));
     ok(&with(&["close"]));
 }
+
+#[test]
+fn palette_state_is_reported_in_do_status_globals_and_single_pile_work_works() {
+    let s = "palinfo";
+    let with = |a: &[&'static str]| [&["-s", s][..], a].concat();
+    let _closing = support::Closing(root().join("out/easel").join(s));
+    ok(&["open", s]);
+    let c = ok(&with(&["do", CANVAS]));
+    assert!(!c.contains("palette:"), "zero-pile chunk omits palette line: {c}");
+    assert!(!ok(&with(&["status"])).contains("palette"));
+
+    let r = ok(&with(&["do", r#"a = pile{{"lead white", 3}, {"smalt", 1}, name="sky"}; b = pile{{"yellow ochre", 1}}"#]));
+    assert!(r.contains("\npalette: 2/16 (\"sky\", \"pile 2\")\n"), "{r}");
+    assert!(ok(&with(&["status"])).contains(" · palette 2/16"));
+
+    let r = ok(&with(&["do", r#"palette{scrape={a}} work(rect(100, 100, 120, 80), {hand="body", piles={{b, 1}}, coverage=0.5})"#]));
+    assert!(r.contains("\npalette: 1/16 (\"pile 2\")\n"), "{r}");
+    let g = ok(&with(&["globals"]));
+    assert!(g.contains("\ta\t") && g.contains("[scraped]"), "scraped pile marked in globals: {g}");
+    assert!(g.contains("\tb\t") && g.contains("[on palette as \"pile 2\"]"), "live pile named in globals: {g}");
+
+    let e = fails(&with(&["do", r#"work(rect(100, 100, 120, 80), {hand="body", piles={}})"#]));
+    assert!(e.contains("needs at least one pile"), "{e}");
+    ok(&with(&["close"]));
+}

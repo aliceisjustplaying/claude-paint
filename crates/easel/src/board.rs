@@ -189,7 +189,7 @@ impl Board {
 
     pub fn describe(&self, tubes: &Palette) -> String {
         let mut s = format!(
-            "palette: {} heap(s); dirty {}{}\n",
+            "palette: {} heap(s) (of {LIVE}); dirty {}{}\n",
             self.live().len(), self.dirty,
             self.set_out.as_ref().map_or_else(String::new, |v| format!("; set out: {}", v.iter().map(|&i| tubes.tubes[i].name).collect::<Vec<_>>().join(", ")))
         );
@@ -199,6 +199,14 @@ impl Board {
             s += &format!("  {}. {}{med}: {}{dirt}\n", n + 1, label(h), recipe(h, tubes));
         }
         s
+    }
+
+    pub fn summary(&self) -> Option<String> {
+        let live = self.live();
+        if live.is_empty() { return None; }
+        let names: Vec<String> = live.iter().map(|h| format!("{:?}", label(h))).collect();
+        let full = if live.len() >= LIVE { " (full)" } else { "" };
+        Some(format!("palette: {}/{LIVE}{full} ({})", live.len(), names.join(", ")))
     }
 
     pub fn full(&self, tubes: &Palette, what: &str) -> String {

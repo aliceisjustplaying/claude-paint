@@ -26,7 +26,7 @@ done. Its tools:
 
 | tool | what it does |
 |---|---|
-| `paint` | runs a chunk of Lua. The reply is what the chunk printed, the painting's current clock, then `ok` |
+| `paint` | runs a chunk of Lua. The reply is what the chunk printed, the painting's current clock (and live palette count/names when piles are on the board), then `ok` |
 | `look` | shows you the canvas as it is now, or your palette (see [Looking](#looking)) |
 | `probe` | gives the paint at a point (`at: "x,y"`) or averaged over an area (`crop: "x0,y0,x1,y1"`) in numbers: its color and value from 0 to 255 without the gallery's light, the color as a look without a mode shows it; the same two in the gallery's light, the color as mode `gallery` shows it and the value as mode `value` shows it; and whether it is open, setting, tacky or dry; it can't tell which piles the paint came from |
 | `note` | adds an entry to your journal (see [The journal](#the-journal)) |
@@ -132,6 +132,10 @@ print(p)                         -- pile(<tube> <parts>, <tube> <parts>; medium 
 print(table.concat(tubes(), ", "))   -- the names in the box
 ```
 
+Put tube parts and options (`medium`, `turps`, `thinner`, `blot`, `oil`, `name`)
+in that same single table: `pile{{"<tube>", <parts>}, ..., turps=<0..0.9>, name="<label>"}`
+— not two arguments.
+
 A pile is parts by volume of named tubes, plus `medium`: the share of oil
 medium mixed in (0, as from the tube, to 0.95). Only the parts'
 proportions count: `{{"<tube A>", 4}, {"<tube B>", 1}}` and
@@ -194,8 +198,9 @@ line, the paper draws the full share.) A pile takes either medium or blot.
   area seep into each new heap, so the heaps drift toward each other through
   a sitting. `palette{clean=true}` scrapes the mixing area and skims the
   heaps. 0, the default, is a clean board: every heap stays as knifed.
-- `palette()` returns a line about each heap: its recipe now, and how much of
-  it is other paint.
+- `palette()` returns a single formatted string (not a table; use `print(palette())`)
+  listing the live heap count out of 16 and a line about each heap: its recipe now,
+  and how much of it is other paint.
 
 The tube box:
 
@@ -965,7 +970,8 @@ with `scratch: true`; without it they work on the painting.
   pass for the painting, and the painting's time doesn't pass for it.
 - To use what worked, paint it on the painting: the same pile, the same handling.
 - `new_scratch: true` (with `scratch: true`) puts the scratch canvas aside and starts a
-  fresh one before the chunk runs. The old log stays, as `paintings/lua/scratch-1.lua`, and so on.
+  fresh one before the chunk runs. The fresh scratch canvas is already set up from the
+  painting's `canvas{}` (do not call `canvas{}` again). The old log stays, as `paintings/lua/scratch-1.lua`, and so on.
   The fresh canvas stays even if the chunk stops with an error: the old trial's marks,
   variables and clock don't come back, though its log is still there to read.
 - A scratch canvas the easel can't reopen is put aside the same way the first time it is

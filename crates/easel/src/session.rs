@@ -545,8 +545,9 @@ impl Session {
     pub fn globals(&self) -> String {
         let mut g: Vec<_> = self.globals.iter().filter(|(k, (_, c))| *c > 0 && is_name(k)).collect();
         g.sort_by_key(|(k, (_, c))| (*c, *k));
+        let st = self.st.borrow();
         let mut s = String::new();
-        for (k, (v, c)) in g { let _ = writeln!(s, "{c}\t{k}\t{}", describe(v)); }
+        for (k, (v, c)) in g { let _ = writeln!(s, "{c}\t{k}\t{}", describe_with_board(v, &st.board)); }
         s
     }
 
@@ -597,7 +598,11 @@ impl Session {
 
     pub fn status(&self) -> String {
         let s = self.st.borrow();
-        format!("{} chunks · {}px · {}", self.log.len(), s.width, s.setup.as_deref().unwrap_or("no canvas yet"))
+        let pal = match s.board.live().len() {
+            0 => String::new(),
+            n => format!(" · palette {n}/{}", crate::board::LIVE),
+        };
+        format!("{} chunks · {}px · {}{pal}", self.log.len(), s.width, s.setup.as_deref().unwrap_or("no canvas yet"))
     }
 }
 
@@ -628,6 +633,18 @@ fn same(a: &Value, b: &Value) -> bool {
 fn is_name(k: &str) -> bool {
     let mut c = k.chars();
     c.next().is_some_and(|f| f == '_' || f.is_ascii_alphabetic()) && c.all(|c| c == '_' || c.is_ascii_alphanumeric())
+}
+
+fn describe_with_board(v: &Value, board: &crate::board::Board) -> String {
+    let base = describe(v);
+    if let Value::UserData(u) = v && let Ok(p) = u.borrow::<api::PileU>() && let Some(h) = board.heap(p.heap) {
+        return if h.scraped {
+            format!("{base} [scraped]")
+        } else {
+            format!("{base} [on palette as {:?}]", crate::board::label(h))
+        };
+    }
+    base
 }
 
 fn describe(v: &Value) -> String {

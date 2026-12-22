@@ -977,7 +977,7 @@ fn work(st: &S, mask: Rc<Mask>, o: Table, preset: Option<&str>) -> Result<()> {
             if let Value::Number(n) = &w && !n.is_finite() { return err(format!("work piles: a weight is a number or function(x, y), not {n}")); }
             v.push((pass_pile(st, &e.get::<Value>(1)?, "work piles")?, w));
         }
-        if v.len() < 2 { return err("work: piles={{pile, weight}, {pile, weight}, ...} takes two or more piles"); }
+        if v.is_empty() { return err("work: piles={{pile, weight}, ...} needs at least one pile"); }
         Ok(v)
     }).transpose()?;
     let pile = match o.get::<Value>("pile")? {
@@ -1020,7 +1020,7 @@ fn work(st: &S, mask: Rc<Mask>, o: Table, preset: Option<&str>) -> Result<()> {
     if pile.is_none() && crate::legacy::on(st) { crate::legacy::work(st, &o, &mut h, &hand, blending, b)?; }
     opt_apply!(bool fill);
     if let Some(v) = o.get::<Option<Value>>("load_at")? { h.load_at = Some(scalar_field(st, &v, b, "load_at")?); }
-    if let Some(g) = &graded {
+    if let Some(g) = &graded && g.len() >= 2 {
         h.piles_at = Some(g.iter().map(|(p, w)| {
             if w.is_nil() { return err("work piles: each entry is {pile, weight} (a number or function(x, y))"); }
             Ok((p.mix.clone(), p.medium, p.thinner(), scalar_field(st, w, b, "work piles weight")?))

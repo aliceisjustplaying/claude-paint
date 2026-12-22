@@ -1509,7 +1509,14 @@ impl Server {
                     let n = self.s.log.len();
                     session::PROGRESS.keep(n);
                     out.push_str(&ran.out);
-                    out.push_str(&format!("{}\nok · chunk {n} ({:.2} s to compute)\n", time::time_of_day(self.s.st.borrow().clock), ran.secs));
+                    let (clock, pal) = {
+                        let st = self.s.st.borrow();
+                        (time::time_of_day(st.clock), st.board.summary())
+                    };
+                    out.push_str(&clock);
+                    out.push('\n');
+                    if let Some(p) = pal { out.push_str(&p); out.push('\n'); }
+                    out.push_str(&format!("ok · chunk {n} ({:.2} s to compute)\n", ran.secs));
                     if args.iter().any(|a| a == "--look") {
                         match self.look(&[]) { Ok(l) => out.push_str(&l), Err(e) => out.push_str(&format!("(no look: {e})\n")) }
                     }

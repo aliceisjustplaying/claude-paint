@@ -34,6 +34,40 @@ class HopperPainterCopy(unittest.TestCase):
         self.assertIn("almost painting white on white", " ".join(painter.split()))
         self.assertEqual(source.read_text(encoding="utf-8"), original)
 
+    def test_exported_artist_notes_have_no_dangling_source_refs_or_broken_citations(self):
+        import runpy
+        strip = runpy.run_path(str(REPO / "scripts/strip_sources"))["strip"]
+        notes = [
+            "alma_tadema_materials.md",
+            "cezanne_materials.md",
+            "every_materials.md",
+            "friedrich_materials.md",
+            "giverny_materials.md",
+            "hopper_materials.md",
+            "impressionist_materials.md",
+            "inness_materials.md",
+            "keegan_materials.md",
+            "keegan_paintings.md",
+            "keegan_process.md",
+            "oil_paint_physics.md",
+            "sargent_materials.md",
+            "seurat_materials.md",
+            "trees.md",
+            "wet_on_wet.md",
+        ]
+        for name in notes:
+            path = REPO / "notes/research" / name
+            if not path.is_file():
+                continue
+            with self.subTest(note=name):
+                stripped = strip(path.read_text(encoding="utf-8"))
+                self.assertNotIn("## Sources", stripped)
+                self.assertNotRegex(stripped, r"(?i)source keys?|sources section|sources are listed")
+                self.assertNotRegex(stripped, r"(?i)\b(?:this |the )?repository\b|\b(?:in |the )Drive\b")
+                self.assertNotRegex(stripped, r"\b(?:In|as discussed in),\s")
+                self.assertNotRegex(stripped, r"\bfrom and:")
+                self.assertNotRegex(stripped, r"\.\s+(?:is|also)\s+")
+
 
 if __name__ == "__main__":
     unittest.main()

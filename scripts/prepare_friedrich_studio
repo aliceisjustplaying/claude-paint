@@ -32,7 +32,7 @@ READING = (
 TOOLS = "paint,look,probe,note,status,log,read,reference,reference_list,finish_painting"
 DIE_ROLL_SECTION = (
     "## Choosing the picture\n"
-    "Before you paint, write sixteen different pictures you could make from this brief in notes/concepts.md, numbered 1 to 16, each in a sentence or two. After each one, write your estimate of how many painters out of a hundred given this brief would make that picture. The studio sets aside the ten with the highest estimates, rolls a die among the other six and tells you which one is yours. You make every decision from there, and the picture can develop wherever the painting takes it.\n\n"
+    "Before you paint, write sixteen different pictures you could make from this brief in notes/concepts.md, numbered 1 to 16, each in a sentence or two. After each one, write your estimate of how many painters out of a hundred given this brief would make that picture. The studio sets aside the ten with the highest estimates, rolls a die among the other six, archives notes/concepts.md and tells you which picture is yours when painting starts. You make every decision from there, and the picture can develop wherever the painting takes it.\n\n"
 )
 # --critic (harness/painter/visit.ts): a second painter visits as a critic
 CRITIC_READING = (

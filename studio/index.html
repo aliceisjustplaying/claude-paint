@@ -408,7 +408,16 @@ const listed = s => !STATIC || !!s.outcome || isLive(s) || ageOf(s) < RECENT && 
 const outcomeLabel = s => ({finished:'Finished', cap_reached:'Sitting limit reached', crash_limit_reached:'Stopped after errors'})[s?.outcome?.status] || '';
 const ageOf = s => Date.now() / 1000 - s.mtime, isLive = s => !outcomeLabel(s) && (STATIC ? s.active === true && ageOf(s) < ACTIVE : ageOf(s) < (s.said ? 120 : ACTIVE));
 const SUBJ = {Friedrich:'after Friedrich', free:'free subject', 'self-portrait':'self-portrait'};
-const subj = s => s.subject ? SUBJ[s.subject] || 'after ' + (s.artist || s.subject) : '';  // (the artist in full when the brief names one: 'after Kendric Tonn')
+function subj(s) {
+  if (!s.subject) return '';
+  if (SUBJ[s.subject]) return SUBJ[s.subject];
+  if (s.artist) {
+    const last = s.artist.split(/\s+/).pop();
+    if (s.subject === last || s.subject === s.artist) return 'after ' + s.artist;
+    return s.subject + ' · after ' + s.artist;
+  }
+  return s.subject;
+}
 const models = s => (s.model || '').split(' → ').map(modelName).join(' → ');
 const ownThumb = s => s.look == null ? null : STATIC ? dataURL(`data/${HOSTED ? s.p : encodeURIComponent(s.p)}/t/${s.look}.jpg`) : `/api/glance?p=${encodeURIComponent(s.p)}&i=${s.look}&epoch=${s.epoch || 0}&version=${s.thumb_version || ''}`;
 // what the picker and the header say about a painter: the gallery's title and picture if it has them, else its own

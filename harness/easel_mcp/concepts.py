@@ -8,7 +8,7 @@ from sittings import ReadingEasel
 
 TOOL = {
     "name": "write_concepts",
-    "description": "Replace notes/concepts.md with your sixteen numbered pictures and their estimates.",
+    "description": "Replace notes/concepts.md with your numbered pictures and their estimates, as described under Choosing the picture.",
     "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False},
 }
 

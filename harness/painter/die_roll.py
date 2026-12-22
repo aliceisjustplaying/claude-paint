@@ -6,15 +6,22 @@ import shutil
 
 SITTING_ZERO = (
     'Your brief is in BRIEF.md. This sitting is only for writing notes/concepts.md as described under Choosing the picture. '
+    'notes/concepts.md does not exist yet; use write_concepts to create it at once. '
     'Write each estimate on its own line after the picture as Estimate: N/100, where N is a whole number from 0 to 100. '
-    'Use plain text and put nothing else in the file. Use write_concepts to save the whole file at once. Each save replaces it.'
+    'Use plain text and put nothing else in the file. Each save replaces it.'
 )
-RETRY = (
-    "Your brief is in BRIEF.md. notes/concepts.md is missing or didn't parse. Replace it with sixteen entries as described under Choosing the picture, "
-    'numbered 1 to 16, each with a picture in a sentence or two '
-    'followed by its own line Estimate: N/100, where N is a whole number from 0 to 100. '
-    'Use plain text and put nothing else in the file. Use write_concepts to save the whole file at once. Each save replaces it.'
-)
+
+
+def retry_message(count=16):
+    return (
+        f"Your brief is in BRIEF.md. notes/concepts.md is missing or didn't parse. Replace it with {count} entries as described under Choosing the picture, "
+        f'numbered 1 to {count}, each with a picture in a sentence or two '
+        'followed by its own line Estimate: N/100, where N is a whole number from 0 to 100. '
+        'Use plain text and put nothing else in the file. Use write_concepts to save the whole file at once. Each save replaces it.'
+    )
+
+
+RETRY = retry_message(16)
 
 
 def parse_concepts(text, count=16):
@@ -43,24 +50,28 @@ def roll(concepts, cut=10):
 
 
 def opening(result):
-    return f'Your picture from the die roll: {result["pick"]["text"]}'
+    return (
+        'Your picture from the die roll '
+        '(choosing is done and the studio has archived notes/concepts.md): '
+        f'{result["pick"]["text"]}'
+    )
 
 
-def choose(runner, model, studio, run_dir):
+def choose(runner, model, studio, run_dir, count=16, cut=10):
     record = run_dir / "die_roll.json"
     if record.exists():
         try:
             result = json.loads(record.read_text())
             concepts = result["concepts"]
-            if not isinstance(concepts, list) or len(concepts) != 16:
+            if not isinstance(concepts, list) or len(concepts) != count:
                 raise ValueError
             if any(not isinstance(c, dict) or type(c.get("number")) is not int or type(c.get("estimate")) is not int
                    or not isinstance(c.get("text"), str) for c in concepts):
                 raise ValueError
             text = "\n\n".join(f'{c["number"]}. {c["text"]}\nEstimate: {c["estimate"]}/100' for c in concepts)
-            if parse_concepts(text) != concepts:
+            if parse_concepts(text, count=count) != concepts:
                 raise ValueError
-            dropped = sorted(concepts, key=lambda c: (-c["estimate"], c["number"]))[:10]
+            dropped = sorted(concepts, key=lambda c: (-c["estimate"], c["number"]))[:cut]
             if not isinstance(result["dropped"], list) or any(type(n) is not int for n in result["dropped"]):
                 raise ValueError
             pick = result["pick"]
@@ -69,7 +80,7 @@ def choose(runner, model, studio, run_dir):
             if result["dropped"] != [c["number"] for c in dropped] or result["pick"] not in [c for c in concepts if c not in dropped]:
                 raise ValueError
         except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"invalid saved die roll in {record}: it needs the sixteen concepts, the ten dropped numbers and a pick from the other six; no die was rolled again") from error
+            raise ValueError(f"invalid saved die roll in {record}: it needs {count} concepts, {cut} dropped numbers and a pick from the remaining {count - cut}; no die was rolled again") from error
         return opening(result)
     logs = [studio / "paintings/lua/painting.lua", studio / "out/easel/painting/committed.lua"]
     before = [p.read_bytes() if p.exists() else None for p in logs]
@@ -79,8 +90,9 @@ def choose(runner, model, studio, run_dir):
     attempts = json.loads(state.read_text()) if state.exists() else []
     if attempts and attempts[-1]["status"] != "invalid":
         raise RuntimeError("sitting 0 was interrupted or failed; refusing to guess or roll again")
+    retry = retry_message(count)
     for attempt in range(len(attempts), 2):
-        message = SITTING_ZERO if attempt == 0 else RETRY
+        message = SITTING_ZERO if attempt == 0 else retry
         attempts.append({"sitting": 0, "attempt": attempt + 1, "message": message, "status": "running"})
         state.write_text(json.dumps(attempts, indent=2) + "\n")
         cmd = runner.painter_cmd(model, message)
@@ -97,12 +109,12 @@ def choose(runner, model, studio, run_dir):
             state.write_text(json.dumps(attempts, indent=2) + "\n")
             raise RuntimeError(f"sitting 0 exited {rc}; see its stderr")
         try:
-            concepts = parse_concepts((studio / "notes/concepts.md").read_text())
+            concepts = parse_concepts((studio / "notes/concepts.md").read_text(), count=count)
         except (ValueError, FileNotFoundError) as error:
             attempts[-1].update(status="invalid", error=str(error))
             state.write_text(json.dumps(attempts, indent=2) + "\n")
             continue
-        result = roll(concepts)
+        result = roll(concepts, cut=cut)
         temporary = record.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(result, indent=2) + "\n")
         temporary.replace(record)

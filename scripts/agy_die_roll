@@ -34,7 +34,7 @@ class InvalidConcepts(ValueError):
         self.retry = retry
 
 
-def roll_studio(studio, run_dir):
+def roll_studio(studio, run_dir, count=16, cut=10):
     studio = studio.resolve(strict=True)
     run_dir.mkdir(parents=True, exist_ok=True)
     with (run_dir / ".die_roll.lock").open("a") as lock:
@@ -60,12 +60,12 @@ def roll_studio(studio, run_dir):
         if len(attempts) >= 2:
             raise ValueError("notes/concepts.md did not parse after two sitting-0 attempts; no die was rolled")
         try:
-            concepts = DIE["parse_concepts"]((studio / "notes/concepts.md").read_text())
+            concepts = DIE["parse_concepts"]((studio / "notes/concepts.md").read_text(), count=count)
         except (ValueError, FileNotFoundError) as error:
             attempts.append({"sitting": 0, "attempt": len(attempts) + 1, "status": "invalid", "error": str(error)})
             atomic_json(state, attempts)
             raise InvalidConcepts(str(error), retry=len(attempts) == 1) from error
-        result = DIE["roll"](concepts)
+        result = DIE["roll"](concepts, cut=cut)
         atomic_json(record, result)
         concepts_file = studio / "notes/concepts.md"
         if concepts_file.exists():
@@ -84,16 +84,18 @@ def main():
     roll = commands.add_parser("roll")
     roll.add_argument("studio", type=Path)
     roll.add_argument("--run-dir", type=Path, required=True)
+    roll.add_argument("--count", type=int, default=16)
+    roll.add_argument("--cut", type=int, default=10)
     args = parser.parse_args()
     if args.command == "message":
         print(DIE["SITTING_ZERO"])
         return
     try:
-        message = roll_studio(args.studio, args.run_dir.expanduser().resolve())
+        message = roll_studio(args.studio, args.run_dir.expanduser().resolve(), count=args.count, cut=args.cut)
     except InvalidConcepts as error:
         print(str(error), file=sys.stderr)
         if error.retry:
-            print(DIE["RETRY"])
+            print(DIE["retry_message"](args.count))
         else:
             print("notes/concepts.md did not parse after two sitting-0 attempts; no die was rolled", file=sys.stderr)
         raise SystemExit(1)

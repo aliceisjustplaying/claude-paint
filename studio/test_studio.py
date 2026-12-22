@@ -1242,6 +1242,25 @@ def test_brief_artist_can_have_a_period_qualifier_or_materials_instruction():
     assert S._subject_of("Then explore George Inness’s materials and paint handling.") == "Inness"
 
 
+def test_brief_subject_is_specific_and_reserves_free_for_yolo():
+    assert S._subject_of("# Paint a picture\n\nPaint whatever you most want to paint.\n") == "free"
+    assert S._subject_of("# Paint a picture\n\nPaint one picture of your choosing in oil, at the easel.\n") == "free"
+    assert S._subject_of("# Paint a picture\n\nPaint a cowboy blasting a zombie.\n") == "cowboy blasting a zombie"
+    assert S._artist_of("# Paint a picture\n\nPaint a cowboy blasting a zombie.\n") == ""
+    keegan = "# Paint a picture\n\nPaint a cowboy blasting a zombie in the style of Charles Keegan.\n"
+    assert (S._subject_of(keegan), S._artist_of(keegan)) == ("cowboy blasting a zombie", "Charles Keegan")
+    keegan_lower = "# Paint a picture\n\npaint a cowboy blasting a zombie in the style of charles keegan.\n"
+    assert (S._subject_of(keegan_lower), S._artist_of(keegan_lower)) == ("cowboy blasting a zombie", "Charles Keegan")
+    wet = "# Paint a picture\n\nCompose and paint one original landscape in the wet-on-wet oil technique at the easel.\n"
+    assert (S._subject_of(wet), S._artist_of(wet)) == ("wet-on-wet", "")
+    wc = "# Paint a picture\n\nPaint a watercolor of the photograph in reference/.\n"
+    assert (S._subject_of(wc), S._artist_of(wc)) == ("watercolor from photo", "")
+    monet = "# Paint a picture\n\nCompose and paint one original painting in the manner of Claude Monet at Giverny, at the easel.\n"
+    assert (S._subject_of(monet), S._artist_of(monet)) == ("Monet", "Claude Monet")
+    cezanne = "# Paint a picture\n\nCompose and paint one original picture in the manner of Paul Cézanne in his Impressionist period, at the easel.\n"
+    assert (S._subject_of(cezanne), S._artist_of(cezanne)) == ("Cézanne", "Paul Cézanne")
+
+
 @pytest.mark.parametrize("via", ["live server", "static export"])
 def test_runner_discovery_includes_non_gallery_runs_and_digit_ending_lanes(home, server, monkeypatch, via):
     tmp_path, studio, log = home

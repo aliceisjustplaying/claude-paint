@@ -180,7 +180,7 @@
     "id": "frost",
     "title": "Snow and frost on branches",
     "source": "notes/research/trees.md",
-    "sha256": "8f1c9f6e08e9c10403efd6c548757f0f77427c07fa89c60e4b96b1a7828a971c",
+    "sha256": "25a2ee85ce37975ae143c5586ce402e578f715fbdbe484af11297c31fc5cda45",
     "lines": [
       [
         97,
@@ -312,11 +312,11 @@
     "id": "optical-mixing",
     "title": "Optical mixing and simultaneous contrast",
     "source": "notes/research/seurat_materials.md",
-    "sha256": "2b1a816e2d62c7eddb977dd70ceeb311f268270f638900cbe409d7058ab17ea8",
+    "sha256": "29379e7f1c00f7c8ca66eb0d7d235428eb83b3bbdec84950e118cf38e215d94b",
     "lines": [
       [
-        158,
-        164
+        159,
+        165
       ]
     ],
     "keywords": [

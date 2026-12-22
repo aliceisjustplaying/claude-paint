@@ -1,10 +1,11 @@
 # Seurat: materials and method
 
-*A sourced technical report, researched 10 October 2026. [NG24] is the main
-technical evidence, not a pigment list inferred from reproductions. Source keys
-are listed below. “Interpretation” means a proposed reading or studio decision;
-“uncertain” means the evidence does not establish the claim. Research used text,
-not reference images.*
+*A sourced technical report, researched 10 October 2026. The National Gallery
+and Courtauld technical study [NG24] is the main technical evidence, not a
+pigment list inferred from reproductions. Source keys are listed below.
+“Interpretation” means a proposed reading or studio decision; “uncertain” means
+the evidence does not establish the claim. Research used text, not reference
+images.*
 
 ## What is documented, and for which works
 
@@ -23,8 +24,8 @@ findings into one palette used unchanged throughout his career.
   *Aman-Jean* is a finished drawing, not a preparation for a painting: not every
   drawing belongs to a mandatory painting sequence [MET-D].
 - **Croquetons.** The Met describes about seventy early small oil studies on
-  portable wooden panels, often held in the hand outdoors [MET-S]. In [NG24],
-  many are approximately 16 × 25 cm, on hardwood, sometimes tentatively called
+  portable wooden panels, often held in the hand outdoors [MET-S]. In the
+  National Gallery and Courtauld survey [NG24], many are approximately 16 × 25 cm, on hardwood, sometimes tentatively called
   mahogany. Many are unprimed; some have a thin white priming. These are studies
   of motif and arrangement, often with broad strokes and figures in two or three
   touches, not miniature fully dotted paintings [NG24 Table 1, pp.19–20, 27–28].
@@ -144,7 +145,7 @@ French translation 1881), which distinguishes pigment mixture from optical
 mixture. Charles Henry's ideas on directional line and mood enter after 1886
 [NG24 pp.10–16].
 
-In his August 1890 letter to Maurice Beaubourg, as discussed in [NG24], Seurat
+In his August 1890 letter to Maurice Beaubourg, as discussed in the technical study [NG24], Seurat
 described harmony through related and contrary tones, colors and lines. Treat
 this as his stated theory, not evidence for a geometrical algorithm hidden in
 every canvas. The present note relies on the technical study's discussion, not
@@ -175,7 +176,7 @@ yellow-green and orange touches have become ochre-like, olive green and reddish
 brown [BERNS]. Alteration was noticed as early as 1892. Spectroscopic work
 found Cr(III) and Cr(VI) dichromate in an altered sample; reconstructions under
 light, SO₂ and different humidity produced different altered species. “It all
-turns brown by one mechanism” is too simple [EELS; XANES]. [NG24 pp.24–25] also
+turns brown by one mechanism” is too simple [EELS; XANES]. The National Gallery study [NG24 pp.24–25] also
 documents altered zinc-yellow touches in *Bathers* and *Bridge*.
 
 Red lakes have a fading risk, chromate yellows an alteration risk, and the oil
@@ -187,7 +188,7 @@ do not imitate browned spots as his aesthetic signature.
 
 ## 9. Easel tube mapping
 
-This repository appendix maps §2's findings to the dedicated `seurat` box,
+This studio appendix maps §2's findings to the dedicated `seurat` box,
 not to additional historical pigment findings. Lead white → lead white;
 chrome yellow → chrome yellow; cadmium yellow → cadmium yellow;
 strontium yellow → strontium yellow; zinc yellow → zinc yellow;

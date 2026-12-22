@@ -29,6 +29,18 @@ INTRO = (
      "the sources are listed at the end. ", "A note on how trees grow, branch and taper, from documented sources. "),
 )
 
+INTRO_REGEXES = (
+    # Dangling source-key / Sources-section boilerplate left after ## Sources is stripped
+    (re.compile(r"[ \t]*Every\s+claim\s+(?:cites|carries)\s+a\s+source\s+key[^.*]*?\.[ \t]*\n?", re.I), " "),
+    (re.compile(r"[ \t]*Source\s+keys?\s+(?:are|below)[^.*]*?\.[ \t]*\n?", re.I), " "),
+    (re.compile(r"[ \t]*Keys\s+shared\s+with\s+the\s+materials\s+note\s+mean\s+the\s+same\s+source\.[ \t]*\n?", re.I), " "),
+    (re.compile(r"[ \t]*Sources\s+are\s+listed\s+at\s+the\s+end[^.*]*?\.[ \t]*\n?", re.I), " "),
+    # Repository / Drive storage notes that only concern the research repo, not the painter's studio
+    (re.compile(r"[ \t]*No\s+artwork\s+images?\s+(?:is|are)\s+stored\s+in\s+(?:this\s+|the\s+)?repository\s+or\s+(?:in\s+|the\s+)?Drive;\s*works\s+seen\s+online\s+are\s+described\s+in\s+words\.[ \t]*", re.I),
+     " Works seen online are described in words."),
+    (re.compile(r"[ \t]*No\s+artwork\s+images?\s+(?:is|are)\s+stored\s+in\s+(?:this\s+|the\s+)?repository\s+or\s+(?:in\s+|the\s+)?Drive\.[ \t]*\n?", re.I), " "),
+)
+
 
 def drop_empty_columns(lines):
     out, i = [], 0
@@ -66,10 +78,13 @@ def strip(text):
     text = re.sub(r"[ \t]*<!--.*?-->", "", text, flags=re.S)                # and inside a line
     for a, b in INTRO:
         text = text.replace(a, b)
+    for pattern, repl in INTRO_REGEXES:
+        text = pattern.sub(repl, text)
     text = KEY.sub("", text)
     text = re.sub(r"[ \t]+([.,;:)])", r"\1", text)      # "claim [KEY]." -> "claim."
     text = re.sub(r"\([ \t]*\)", "", text)               # a parenthesis that held only keys
     text = re.sub(r"\|[ \t]*[;,][ \t]*", "| ", text)       # a table cell that began with keys
+    text = re.sub(r"[ \t]+\*(?=\s|$)", "*", text)        # trailing space before closing italic *
     text = re.sub(r"[ \t]+\n", "\n", text)
     return "\n".join(drop_empty_columns(text.split("\n")))
 

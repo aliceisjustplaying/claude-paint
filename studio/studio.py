@@ -198,23 +198,83 @@ def lanes():
 _subjects = {}  # studio -> (BRIEF.md mtime, what its brief says: see about_brief)
 
 
+_GENERIC_SUBJECTS = {
+    "picture", "painting", "landscape", "portrait", "scene", "work",
+    "summer landscape", "winter landscape", "open-air scene",
+    "landscape on a june day", "scene of american city life",
+    "night scene of american city life",
+}
+_YOLO_RE = re.compile(
+    r"\b(?:whatever\s+you\s+(?:most\s+)?want|of\s+your\s+(?:own\s+)?choosing|invent\s+a\s+place)\b",
+    re.I,
+)
+
+
+def _opening_of(brief):
+    """The brief's opening paragraph (before the first ## heading, skipping the # title)."""
+    out = []
+    for line in brief.splitlines():
+        if line.startswith("## "):
+            break
+        if line.startswith("# ") or not line.strip():
+            continue
+        out.append(line.strip())
+    return " ".join(out)
+
+
 def _artist_of(brief):
     """The artist a brief names, in full ("in the manner of Kendric Tonn" -> "Kendric Tonn"), or ""."""
-    m = re.search(r"in\s+the\s+manner\s+of\s+(?:(?:early|later|late)\s+)?"
+    m = re.search(r"in\s+the\s+(?:manner|style)\s+of\s+(?:(?:early|later|late)\s+)?"
                   r"((?:[A-Z][\w.'-]*\s+)*[A-Z][\w.'-]*)", brief)
     if not m:
+        m = re.search(r"in\s+the\s+(?:manner|style)\s+of\s+(?:(?:early|later|late)\s+)?"
+                      r"([a-z][\w.'-]*(?:\s+[a-z][\w.'-]*){0,3})(?=[.,;:\n]|$)", brief)
+        if m:
+            return " ".join(w.capitalize() for w in m.group(1).split()).rstrip(".")
+    if not m:
         m = re.search(r"explore\s+((?:[A-Z][\w.-]*\s+)*[A-Z][\w.-]*)['’]s\s+materials", brief)
-    return " ".join(m.group(1).split()) if m else ""
+    return " ".join(m.group(1).split()).rstrip(".") if m else ""
+
+
+def _prompt_subject_of(opening):
+    """Extract a specific non-generic prompt subject from the opening sentence, or ""."""
+    first = re.split(r"(?<=[.!?])\s+", opening, maxsplit=1)[0].strip().rstrip(".!?")
+    if not first or _YOLO_RE.search(first):
+        return ""
+    m = re.match(
+        r"^(?:compose\s+and\s+)?paint\s+(?:one\s+original\s+|an\s+original\s+|one\s+|an?\s+|the\s+)?(.+)$",
+        first, re.I,
+    )
+    if not m:
+        return ""
+    s = m.group(1)
+    s = re.sub(r"(?:^|,?\s+)at\s+the\s+easel\b.*$", "", s, flags=re.I)
+    s = re.sub(r"(?:^|,?\s+)in\s+the\s+(?:manner|style)\s+of\b.*$", "", s, flags=re.I)
+    s = re.sub(r"(?:^|,?\s+)in\s+oils?\b.*$", "", s, flags=re.I)
+    s = s.strip(" ,;:-")
+    if not s or s.lower() in _GENERIC_SUBJECTS or _YOLO_RE.search(s):
+        return ""
+    return s[:63].rstrip() + "…" if len(s) > 64 else s
 
 
 def _subject_of(brief):
-    """The artist a brief names ("in the manner of Edward Hopper" -> "Hopper"; a surname like "Alma-Tadema"
-    whole), "self-portrait" for one, else "free"."""
-    artist = _artist_of(brief)
-    if artist:
-        return artist.split()[-1]
+    """Specific subject for the brief: artist surname for standard artist briefs ("Friedrich", "Hopper",
+    "Alma-Tadema"), "self-portrait", "wet-on-wet", "watercolor from photo"/"watercolor", a specific prompt
+    subject (e.g. "cowboy blasting a zombie"), or "free" only for open/YOLO briefs."""
+    opening = _opening_of(brief)
+    low = opening.lower()
     if "self-portrait" in brief.lower():
         return "self-portrait"
+    if "wet-on-wet" in low:
+        return "wet-on-wet"
+    if re.search(r"\bwatercolor\b", low):
+        return "watercolor from photo" if "reference/" in low else "watercolor"
+    artist = _artist_of(brief)
+    prompt = _prompt_subject_of(opening)
+    if prompt:
+        return prompt
+    if artist:
+        return artist.split()[-1]
     return "free"
 
 

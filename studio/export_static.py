@@ -202,8 +202,15 @@ def card_page(page, painter, homepage=False, root="/studio/"):
         name = painter.get("title") or ("Untitled, in progress" if active else "Untitled")
         model = " → ".join(MODEL_NAMES.get(m, m) for m in (painter.get("model") or "").split(" → "))
         subject = painter.get("subject")
-        subject = {"Friedrich": "after Friedrich", "free": "free subject", "self-portrait": "self-portrait"}.get(
-            subject, "after " + (painter.get("artist") or subject)) if subject else ""
+        artist = painter.get("artist") or ""
+        if not subject:
+            subject = ""
+        elif subject == "Friedrich":
+            subject = "after Friedrich"
+        elif subject == "free":
+            subject = "free subject"
+        elif artist:
+            subject = "after " + artist if subject in (artist.split()[-1], artist) else f"{subject} · after {artist}"
         header = f'{name} · {model}' + (f' · {subject}' if subject else '') + ': choose another painter'
         page = page.replace(b'title="choose another painter"', f'title="{esc(header)}"'.encode(), 1)
         page = page.replace(b'<span class="t">Choose a painter</span><span class="m"></span>',

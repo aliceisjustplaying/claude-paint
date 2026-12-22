@@ -44,7 +44,10 @@ class ParserTests(unittest.TestCase):
         concepts = D.parse_concepts(text)
         self.assertEqual(len(concepts), 16)
         self.assertEqual(concepts[0], {"number": 1, "text": "A cowboy.\nA zombie.", "estimate": 1})
-        self.assertEqual(D.opening({"pick": concepts[0]}), "Your picture from the die roll: A cowboy.\nA zombie.")
+        self.assertEqual(
+            D.opening({"pick": concepts[0]}),
+            "Your picture from the die roll (choosing is done and the studio has archived notes/concepts.md): A cowboy.\nA zombie.",
+        )
 
     def test_missing_estimate(self):
         with self.assertRaises(ValueError):
@@ -148,6 +151,18 @@ class SittingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid saved die roll"), patch.object(D.secrets, "choice", side_effect=AssertionError("rerolled")):
             D.choose(None, None, None, self.run)
         self.assertEqual(path.read_text(), "not JSON")
+
+    def test_custom_count_and_cut_parameterize_choose_and_resume(self):
+        ten = GOOD.split("\n\n11.")[0]
+        self.replies = ["bad", ten]
+        result = D.choose(self.runner, self.model, self.studio, self.run, count=10, cut=0)
+        record = json.loads((self.run / "die_roll.json").read_text())
+        self.assertEqual(len(record["concepts"]), 10)
+        self.assertEqual(record["dropped"], [])
+        self.assertEqual(result, D.opening(record))
+        self.assertEqual(self.messages, [D.SITTING_ZERO, D.retry_message(10)])
+        self.assertIn("10 entries", self.messages[1])
+        self.assertEqual(D.choose(self.runner, self.model, self.studio, self.run, count=10, cut=0), result)
 
     def test_retries_once(self):
         self.replies = ["bad", GOOD]

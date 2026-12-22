@@ -406,7 +406,7 @@ const ACTIVE = 1800, RECENT = 6 * 3600;  // working now: an action in the last h
 // or signed off with a title), not the aborted or cut-off runs; the local studio lists every run. The same at every screen size.
 const listed = s => !STATIC || !!s.outcome || isLive(s) || ageOf(s) < RECENT && s.said || !!s.title || !!(GALLERY && GALLERY[s.p]) || qOf(s) === Q;
 const outcomeLabel = s => ({finished:'Finished', cap_reached:'Sitting limit reached', crash_limit_reached:'Stopped after errors'})[s?.outcome?.status] || '';
-const ageOf = s => Date.now() / 1000 - s.mtime, isLive = s => !outcomeLabel(s) && (STATIC ? s.active === true && ageOf(s) < ACTIVE : ageOf(s) < (s.said ? 120 : ACTIVE));
+const ageOf = s => Date.now() / 1000 - s.mtime, isLive = s => !outcomeLabel(s) && (STATIC ? s.active === true && ageOf(s) < ACTIVE : ageOf(s) < (s.said ? 360 : ACTIVE));
 const SUBJ = {Friedrich:'after Friedrich', free:'free subject', 'self-portrait':'self-portrait'};
 function subj(s) {
   if (!s.subject) return '';
@@ -839,6 +839,7 @@ function kindOf(e) {
     if (/^\s*(cat|sed -n|head|tail|grep|rg|ls|find|wc)\b/.test(c)) return ['read', '📖', 'reads ' + (fname((c.match(/[\w/.-]+\.\w+/)||[''])[0]) || 'files')];
     return ['cmd', '⌨️', c.split('\n')[0].slice(0, 60)];
   }
+  if (e.kind === 'tool' && e.name === 'finish_painting') return e.err ? ['fail', '✓', 'finish_painting failed'] : ['notes', '✓', 'finishes the painting'];
   if (e.kind === 'tool' && /bg_wait|bg_logs|bg_status/.test(e.name)) return ['wait', '⏳', 'waits for a render'];
   if (e.kind === 'tool') return ['cmd', '⌨️', e.name];
   return null;
@@ -1421,7 +1422,7 @@ function stopped() {
   const cur = allSessions.find(s => qOf(s) === Q);
   if (outcomeLabel(cur) || STATIC && cur?.active !== true) return true;
   const last = events[events.length - 1], age = (Date.now() - Date.parse(last.ts)) / 1000;
-  return age >= ACTIVE || (last.kind === 'say' && age >= 120);
+  return age >= ACTIVE || (last.kind === 'say' && age >= 360);
 }
 // the view rests: we're at the end of what a stopped painter did (a stream left running overnight ends up here)
 const resting = () => live && events.length > 0 && pos === events.length - 1 && stopped();

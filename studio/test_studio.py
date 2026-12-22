@@ -1281,6 +1281,23 @@ def test_atomic_append_replace_preserves_epoch_while_rewrite_bumps_it(home, serv
     assert r3["epoch"] > r2["epoch"]
 
 
+def test_skipped_post_finish_critic_is_ignored_and_finished_marker_sets_outcome_and_title(home, server, monkeypatch):
+    tmp_path, studio, log = home
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(S, "_lanes", {"at": 0.0, "map": {}})
+    (studio / "out/easel").mkdir(parents=True, exist_ok=True)
+    (studio / "out/easel/finished.json").write_text('{"finished": true}\n')
+    skipped = line({"type": "custom", "customType": "claude-paint-critic", "timestamp": "2026-10-06T10:05:00Z",
+                    "data": {"occasion": "sitting", "skipped": "painting-finished"}})
+    log.write_text(start(str(studio)) + say("The painting is finished. Its title is **The Lime Kiln, White Horse Waiting**.") + skipped)
+    ev = json.loads(server(f"/api/events?p={PAINTER}&since=0")[1])
+    assert [e["kind"] for e in ev["events"]] == ["sitting", "start", "say"]
+    ss = json.loads(server("/api/sessions")[1])
+    p = next(s for s in ss if s.get("p") == PAINTER)
+    assert p["outcome"] == {"status": "finished", "reason": "finish_painting"}
+    assert p["title"] == "The Lime Kiln, White Horse Waiting"
+
+
 @pytest.mark.parametrize("via", ["live server", "static export"])
 def test_runner_discovery_includes_non_gallery_runs_and_digit_ending_lanes(home, server, monkeypatch, via):
     tmp_path, studio, log = home

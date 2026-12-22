@@ -365,6 +365,8 @@ def list_sessions():
                 if i["model"] and i["model"] not in models:
                     models.append(i["model"])
             rnd, lane, n, size, outcome, _ = lanes().get(name, ("", "", 0, 0, None, None))
+            if outcome is None and os.path.isfile(os.path.join(os.path.expanduser("~/src/a"), name, "out/easel/finished.json")):
+                outcome = {"status": "finished", "reason": "finish_painting"}
             out.append({"p": name, "folder": name, "painter": True, "model": " → ".join(models),
                         "sittings": max(numbers, default=0), "sitting_numbers": numbers,
                         "thinking": session_thinking(fs[-1]), **about_brief(name),
@@ -503,7 +505,7 @@ def _parse(path):
             continue
         if d.get("type") == "custom" and d.get("customType") == "claude-paint-critic":
             data = d.get("data")
-            if isinstance(data, dict):
+            if isinstance(data, dict) and not data.get("skipped"):
                 ev = {"ts": ts, "kind": "critic", "occasion": data.get("occasion") or "sitting", "text": ""}
                 if data.get("error"):
                     ev["err"] = True
@@ -884,7 +886,7 @@ TITLE_LINE = re.compile(r"[ \t]*(?:#{1,6}[ \t]*)?(\*\*?|__?)([^*_\n]{2,100}?)\1[
 
 # or named in the first line of its closing words: "I've called it **Grainstack, Evening**.", "I've finished
 # **Nymphéas, reflet du soir** (...)", "I'm leaving **Luncheonette, Four O'Clock** finished as it is."
-NAMED = re.compile(r"[^\n*_]{0,40}?\b(?:call(?:ed|ing)?|title[ds]?|name[ds]?|finish(?:ed|ing)?|left|leav(?:e|ing)"
+NAMED = re.compile(r"[^\n*_]{0,60}?\b(?:call(?:ed|ing)?|title(?:\s+is|[ds]?)|name(?:\s+is|[ds]?)|finish(?:ed|ing)?|left|leav(?:e|ing)"
                    r"|complet(?:ed|e|ing))(?:\s+(?:it|this|(?:the|this|my)\s+(?:painting|picture|canvas)))?\s+(\*\*?|__?)([^*_\n]{2,100}?)\1(?![*_\w])")
 LABELED_TITLE = re.compile(r"^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?Title:[ \t]*"
                            r"(?:\*\*|__)?[ \t]*(?:\*\*?|__?)?([^*_\n]{2,100}?)(?:\*\*?|__?){0,2}[ \t]*$", re.M | re.I)

@@ -1261,6 +1261,26 @@ def test_brief_subject_is_specific_and_reserves_free_for_yolo():
     assert (S._subject_of(cezanne), S._artist_of(cezanne)) == ("Cézanne", "Paul Cézanne")
 
 
+def test_atomic_append_replace_preserves_epoch_while_rewrite_bumps_it(home, server):
+    tmp_path, studio, log = home
+    initial_data = start(str(studio)) + call("c1", "canvas{}") + result("c1", "ok · chunk 1")
+    log.write_text(initial_data)
+    r1 = json.loads(server(f"/api/events?p={PAINTER}&since=0")[1])
+    # Simulate rsync: atomic write to a new inode with identical prefix + newly appended event
+    tmp_copy = log.with_suffix(".jsonl.tmp")
+    tmp_copy.write_text(initial_data + say("First pass down."))
+    os.replace(tmp_copy, log)
+    r2 = json.loads(server(f"/api/events?p={PAINTER}&since={r1['total']}&epoch={r1['epoch']}&u={r1['nupdates']}")[1])
+    assert r2["epoch"] == r1["epoch"]
+    assert [e["kind"] for e in r2["events"]] == ["say"]
+    # A genuine prefix rewrite on a new inode MUST still bump epoch and rebuild
+    tmp_rewrite = log.with_suffix(".jsonl.tmp")
+    tmp_rewrite.write_text(start(str(studio)) + call("c1", "canvas{size=2}") + result("c1", "ok · chunk 1") + say("Rewritten."))
+    os.replace(tmp_rewrite, log)
+    r3 = json.loads(server(f"/api/events?p={PAINTER}&since={r2['total']}&epoch={r2['epoch']}&u={r2['nupdates']}")[1])
+    assert r3["epoch"] > r2["epoch"]
+
+
 @pytest.mark.parametrize("via", ["live server", "static export"])
 def test_runner_discovery_includes_non_gallery_runs_and_digit_ending_lanes(home, server, monkeypatch, via):
     tmp_path, studio, log = home

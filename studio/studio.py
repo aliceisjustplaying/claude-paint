@@ -436,11 +436,11 @@ def _label_critic(txt, labels):
 
 def _sitting_critic(text):
     """Extract an end-of-sitting critic visit quoted in a Pi sitting-opening user message."""
-    m = re.search(r"(?m)^## The critic's (?:last visit|notes \(notes/critic\.md\))\n\n([\s\S]*?)(?=\n## |\Z)", text)
+    m = re.search(r"(?m)^## The (?:critic's|critics') (?:last visit|notes \(notes/critic\.md\))\n\n([\s\S]*?)(?=\n## |\Z)", text)
     if not m:
         return None
     body = m.group(1).strip()
-    if body.startswith("The critic's last visit failed"):
+    if body.startswith(("The critic's last visit failed", "The critics' last visit failed")):
         return {"err": True, "out": ""}
     quoted = [line for line in body.splitlines() if line.startswith(">")]
     if not quoted:
@@ -451,14 +451,34 @@ def _sitting_critic(text):
     return {"out": notes}
 
 
+def _prefix_sha(path, n):
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            left = n
+            while left > 0:
+                chunk = fh.read(min(left, 1 << 20))
+                if not chunk:
+                    return None
+                h.update(chunk)
+                left -= len(chunk)
+    except OSError:
+        return None
+    return h.digest()
+
+
 def _parse(path):
     # changed: indices of events whose result came in after them, in arrival order (see stream())
-    c = _cache.setdefault(path, {"offset": 0, "events": [], "images": [], "lights": {light: {} for light in DISPLAY_LIGHTS}, "display": {}, "calls": {}, "changed": [], "cwd": "", "opening_critic": None})
+    c = _cache.setdefault(path, {"offset": 0, "hasher": hashlib.sha256(), "events": [], "images": [], "lights": {light: {} for light in DISPLAY_LIGHTS}, "display": {}, "calls": {}, "changed": [], "cwd": "", "opening_critic": None})
     stat = os.stat(path)
     size = stat.st_size
     stamp = (stat.st_dev, stat.st_ino, stat.st_mtime_ns)
-    if size < c["offset"] or c.get("stamp") and (stamp[:2] != c["stamp"][:2] or size <= c.get("size", 0) and stamp != c["stamp"]):
-        c.update(offset=0, events=[], images=[], lights={light: {} for light in DISPLAY_LIGHTS}, display={}, calls={}, changed=[], cwd="", opening_critic=None)
+    replaced = bool(c.get("stamp")) and (stamp[:2] != c["stamp"][:2] or (size <= c.get("size", 0) and stamp != c["stamp"]))
+    if replaced and size >= c["offset"] and c["offset"] > 0:
+        if _prefix_sha(path, c["offset"]) == c["hasher"].digest():
+            replaced = False  # atomic copy (e.g. rsync) whose parsed prefix is byte-for-byte identical
+    if size < c["offset"] or replaced:
+        c.update(offset=0, hasher=hashlib.sha256(), events=[], images=[], lights={light: {} for light in DISPLAY_LIGHTS}, display={}, calls={}, changed=[], cwd="", opening_critic=None)
         c["generation"] = c.get("generation", 0) + 1
         c.pop("sig", None)
         c.pop("mcp", None)
@@ -640,6 +660,7 @@ def _parse(path):
 
 
 def session_lines(path, c):
+    h = c.setdefault("hasher", hashlib.sha256())
     with open(path, "rb") as fh:
         fh.seek(c["offset"])
         while True:
@@ -647,6 +668,7 @@ def session_lines(path, c):
             line = fh.readline()
             if not line.endswith(b"\n"):
                 return
+            h.update(line)
             c["offset"] = fh.tell()
             yield at, line
 

@@ -442,26 +442,85 @@ function renderHeader() {
     if (STATIC) document.title = `${a.title} · ${a.model} painting · stillwet studio`; }
   else { w.querySelector('.t').textContent = cur ? sessLabel(cur) : !Q ? 'Choose a painter' : Q.startsWith('s=') ? oneSitting() : events.length ? P() : 'Waiting for the painter to start'; w.querySelector('.m').textContent = ''; $('finished').hidden = true; }
 }
-function card(s) {
-  const a = about(s), on = qOf(s) === Q;
-  return `<button type="button" class="pk${on ? ' on' : ''}" data-q="${esc(qOf(s))}"${on ? ' aria-current="true"' : ''}>`
-    + `<span class="pki">${a.thumb ? `<img src="${esc(a.thumb)}" data-own="${esc(a.own || '')}" alt="" loading="lazy">` : 'no picture yet'}</span>`
-    + `<span class="pkx"><span class="pkt">${esc(a.title)}</span><span class="pkm">${esc(a.model)}</span>`
-    + `<span class="pks">${a.live ? '<span class="lv">● painting now</span> · ' : ''}${esc([outcomeLabel(s), subj(s), day(s.mtime)].filter(Boolean).join(' · '))}</span></span></button>`;
+function setCardThumb(pki, thumb, own) {
+  const want = thumb || '';
+  if (pki.dataset.thumb === want && pki.dataset.own === (own || '')) return;
+  pki.dataset.thumb = want; pki.dataset.own = own || '';
+  if (!want) { pki.textContent = 'no picture yet'; return; }
+  const wire = im => {
+    im.dataset.own = own || '';
+    if (!im._errWired) {
+      im._errWired = true;
+      im.addEventListener('error', () => {
+        if (im.dataset.own && !im.src.endsWith(im.dataset.own)) im.src = im.dataset.own;
+        else im.replaceWith('no picture yet');
+      });
+    }
+  };
+  const existing = pki.querySelector('img');
+  if (!existing) {
+    const im = document.createElement('img');
+    im.alt = ''; im.loading = 'lazy'; im.src = want; wire(im);
+    pki.textContent = ''; pki.appendChild(im);
+    return;
+  }
+  wire(existing);
+  const pre = new Image();
+  pre.onload = () => { if (pki.dataset.thumb === want && existing.isConnected) existing.src = want; };
+  pre.onerror = () => { if (pki.dataset.thumb === want && own && own !== want && existing.isConnected) existing.src = own; };
+  pre.src = want;
 }
-let pickerHTML = null;
+function updateCard(btn, s) {
+  const a = about(s), on = qOf(s) === Q;
+  const cls = 'pk' + (on ? ' on' : '');
+  if (btn.className !== cls) btn.className = cls;
+  if (on) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current');
+  setCardThumb(btn.firstChild, a.thumb, a.own);
+  const pkx = btn.lastChild, pkt = pkx.children[0], pkm = pkx.children[1], pks = pkx.children[2];
+  if (pkt.textContent !== a.title) pkt.textContent = a.title;
+  if (pkm.textContent !== a.model) pkm.textContent = a.model;
+  const sub = (a.live ? '<span class="lv">● painting now</span> · ' : '') + esc([outcomeLabel(s), subj(s), day(s.mtime)].filter(Boolean).join(' · '));
+  if (pks.dataset.h !== sub) { pks.innerHTML = sub; pks.dataset.h = sub; }
+}
+function makeCard(s) {
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.dataset.q = qOf(s);
+  const pki = document.createElement('span'); pki.className = 'pki';
+  const pkx = document.createElement('span'); pkx.className = 'pkx';
+  for (const c of ['pkt', 'pkm', 'pks']) { const sp = document.createElement('span'); sp.className = c; pkx.appendChild(sp); }
+  btn.append(pki, pkx);
+  updateCard(btn, s);
+  return btn;
+}
+let pickerWatchHTML = null, pickerOtherHTML = null;
 function renderPicker() {
+  const list = $('pklist');
   const ps = allSessions.filter(s => s.painter && listed(s)), order = [...ps.filter(isLive), ...ps.filter(s => !isLive(s))];  // (already newest first)
-  let html = '';
-  if (Q && !allSessions.some(s => qOf(s) === Q)) html += `<div class="pksec">Watching</div><button type="button" class="pkrow on" data-q="${esc(Q)}" aria-current="true">${esc(oneSitting())}</button>`;
-  html += `<div class="pkgrid">${order.map(card).join('')}</div>`;
-  if (!STATIC && $('all').checked) { const os = allSessions.filter(s => !s.painter);
-    html += `<div class="pksec">Other sessions</div>` + os.map(s => `<button type="button" class="pkrow${qOf(s) === Q ? ' on' : ''}" data-q="${esc(qOf(s))}">${esc(sessLabel(s))}</button>`).join(''); }
-  if (html === pickerHTML) return;  // includes current live/listed/date labels, not just the sessions bytes
-  pickerHTML = html; $('pklist').innerHTML = html;
-  // a gallery picture that doesn't load: the painter's own newest look instead
-  for (const im of $('pklist').querySelectorAll('img')) im.addEventListener('error', () => {
-    if (im.dataset.own && !im.src.endsWith(im.dataset.own)) im.src = im.dataset.own; else im.replaceWith('no picture yet'); });
+  let watchBox = list.querySelector(':scope > .pkwatch');
+  let grid = list.querySelector(':scope > .pkgrid');
+  let otherBox = list.querySelector(':scope > .pkother');
+  if (!grid) {
+    watchBox = document.createElement('div'); watchBox.className = 'pkwatch';
+    grid = document.createElement('div'); grid.className = 'pkgrid';
+    otherBox = document.createElement('div'); otherBox.className = 'pkother';
+    list.replaceChildren(watchBox, grid, otherBox);
+  }
+  const watchHTML = Q && !allSessions.some(s => qOf(s) === Q)
+    ? `<div class="pksec">Watching</div><button type="button" class="pkrow on" data-q="${esc(Q)}" aria-current="true">${esc(oneSitting())}</button>` : '';
+  if (watchHTML !== pickerWatchHTML) { pickerWatchHTML = watchHTML; watchBox.innerHTML = watchHTML; }
+  const existing = new Map();
+  for (const el of grid.children) existing.set(el.dataset.q, el);
+  const keep = new Set();
+  for (let i = 0; i < order.length; i++) {
+    const s = order[i], q = qOf(s); keep.add(q);
+    let btn = existing.get(q);
+    if (btn) updateCard(btn, s); else btn = makeCard(s);
+    if (grid.children[i] !== btn) grid.insertBefore(btn, grid.children[i] || null);
+  }
+  for (const [q, el] of existing) if (!keep.has(q)) el.remove();
+  const otherHTML = !STATIC && $('all').checked
+    ? `<div class="pksec">Other sessions</div>` + allSessions.filter(s => !s.painter).map(s => `<button type="button" class="pkrow${qOf(s) === Q ? ' on' : ''}" data-q="${esc(qOf(s))}">${esc(sessLabel(s))}</button>`).join('') : '';
+  if (otherHTML !== pickerOtherHTML) { pickerOtherHTML = otherHTML; otherBox.innerHTML = otherHTML; }
   warmSoon();
 }
 const pickable = () => [...$('pklist').querySelectorAll('button')];

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { alreadyReviewed, askCritic, criticArgs, criticFromEnv, criticReadable, parseVerdicts, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage } from "../visit.ts";
+import { alreadyReviewed, askCritic, criticArgs, criticFromEnv, criticReadable, parseVerdicts, passagesToTakeUp, sessionReply, sittingCritique, visit, visitMessage, visitReport } from "../visit.ts";
 
 const HERE = join(import.meta.dirname, "..");
 
@@ -185,6 +185,45 @@ esac
 	assert.match(readFileSync(join(dir, "visits.log"), "utf8"), /private-model/);
 	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), partial);
 	assert.doesNotMatch(sittingCritique(s), privateNames);
+});
+
+test("three critics are parsed, shuffled and lettered, with counts that match who reported", async () => {
+	const s = studio();
+	const dir = scratch("council3-");
+	const pi = join(dir, "pi");
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "unchanged");
+	writeFileSync(pi, `#!/bin/sh
+case "$*" in
+  *unavailable*) echo 'failed' >&2; exit 3 ;;
+  *ridge*) printf 'Verdict: finished\\n\\nKeep the ridge.\\n' ;;
+  *sky*) printf 'Verdict: not finished\\n\\nLift the sky.\\n' ;;
+  *) printf 'Verdict: finished\\n\\nSeat the reeds.\\n' ;;
+esac
+`, { mode: 0o755 });
+	const says: Record<string, string> = { Opus: "Keep the ridge.", Fable: "Lift the sky.", Astra: "Seat the reeds." };
+	const council = [{ label: "Opus", args: ["ridge"] }, { label: "Fable", args: ["sky"] }, { label: "Astra", args: ["reeds"] }];
+	const config = (c = council) => criticFromEnv({ PAINTER_CRITIC: JSON.stringify({ dir, args: [], council: c }) })!;
+	assert.throws(() => config([...council.slice(0, 2), { label: " Opus ", args: [] }]), /distinct critics/);
+	assert.throws(() => config(council.slice(0, 1)), /distinct critics/);
+	const leads = new Set<string>();
+	for (let i = 0; i < 40 && leads.size < 3; i++) {
+		const { notes, labels, verdicts } = await visitReport(s, config(), "asked", undefined, pi);
+		assert.match(notes, /Three independent readings in random order\./);
+		const sections = notes.split(/^## Critic [ABC]$/m).slice(1);
+		assert.deepEqual(notes.match(/^## Critic .$/gm), ["## Critic A", "## Critic B", "## Critic C"]);
+		assert.deepEqual([...labels!].sort(), ["Astra", "Fable", "Opus"]);
+		labels!.forEach((label, n) => assert.ok(sections[n].includes(says[label])));
+		assert.deepEqual(verdicts, labels!.map((label) => label === "Fable" ? "not finished" : "finished"));
+		leads.add(labels![0]);
+	}
+	assert.equal(leads.size, 3);
+	assert.match(passagesToTakeUp(s, 3), /They are three independent readings[\s\S]*any of them suggests[\s\S]*If the critics call the picture finished/);
+	council[0].args = ["unavailable"];
+	assert.match(await visit(s, config(), "sitting", undefined, pi), /2 of 3 critics returned a report\. The other gave no opinion\./);
+	council[1].args = ["unavailable"];
+	assert.match(await visit(s, config(), "sitting", undefined, pi), /Only one critic returned a report\. The others gave no opinion\./);
+	council[2].args = ["unavailable"];
+	await assert.rejects(visit(s, config(), "sitting", undefined, pi), { message: "None of the critics could visit." });
 });
 
 test("a visit's reply comes from its session when pi printed nothing", async () => {

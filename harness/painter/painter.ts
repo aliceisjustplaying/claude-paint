@@ -137,7 +137,7 @@ export default function painter(pi: ExtensionAPI) {
 			const images = view ? await viewImages(view, ctx, signal) : [];
 			if (signal.aborted) return { action: "handled" as const };
 			let text = passagesMode === "1"
-				? `${event.text}\n\n${passagesToTakeUp(studio, critic ? (critic.council ? 2 : 1) : 0)}\n\n${summary}`
+				? `${event.text}\n\n${passagesToTakeUp(studio, critic ? (critic.council ? critic.council.length : 1) : 0)}\n\n${summary}`
 				: `${event.text}\n\n${summary}${critic ? sittingCritique(studio) : ""}`;
 			if (view && !images.length) text += `\n\n${unavailableView(view)}`;
 			return { action: "transform" as const, text, images: [...(event.images ?? []), ...(images as never[])] };

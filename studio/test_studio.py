@@ -1634,6 +1634,18 @@ def test_viewer_uses_private_council_order(home, server):
     assert event["out"] == "## Critic A · Opus\n\nKeep the ridge.\n\n## Critic B · Astra\n\nLift the sky."
 
 
+def test_viewer_labels_three_critics(home, server):
+    _, studio, log = home
+    reply = "## Critic A\n\nKeep the ridge.\n\n## Critic B\n\nLift the sky.\n\n## Critic C\n\nSeat the reeds."
+    log.write_text(start(str(studio)) + line({"type": "custom", "customType": "claude-paint-critic",
+        "data": {"occasion": "sitting", "notes": reply, "labels": ["Astra 6.3", "Opus 5.6", "Fable 5.2"]}}))
+    status, body = server(f"/api/events?p={PAINTER}&since=0")
+    assert status == 200
+    event, = (e for e in json.loads(body)["events"] if e["kind"] == "critic")
+    assert event["out"] == ("## Critic A · Astra 6.3\n\nKeep the ridge.\n\n## Critic B · Opus 5.6\n\nLift the sky."
+                            "\n\n## Critic C · Fable 5.2\n\nSeat the reeds.")
+
+
 def test_pi_between_sitting_critic_from_custom_entry_and_opening_fallback(home, server):
     _, studio, log = home
     reply = "From the critic's visit at the end of a sitting:\n\n## Critic A\n\nGround the figure.\n\n## Critic B\n\nSeat the reeds."

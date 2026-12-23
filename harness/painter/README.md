@@ -34,12 +34,12 @@ list. The critic gets the journal through `read` after a first look at the canva
 
 ## Independent critiques
 
-For two readings, add a `council` array to `PAINTER_CRITIC` with two entries,
+For several readings, add a `council` array to `PAINTER_CRITIC` with two or more entries,
 each containing a distinct `label` and its pi `args`. Each critic sees the same
-canvas and reads the journal independently. The painter receives both replies
-as Critic A and Critic B, shuffled for each visit. The studio viewer takes
-the names from `ask_critic` tool metadata. The two lines after each successful
-visit in the runner's `visits.log` identify A and B in that order, including
+canvas and reads the journal independently. The painter receives all replies
+as Critic A, Critic B and so on, shuffled for each visit. The studio viewer takes
+the names from `ask_critic` tool metadata. The lines after each successful
+visit in the runner's `visits.log` identify them in letter order, including
 visits at the end of a sitting. Keep the log outside the studio.
 
 ## Direct messages

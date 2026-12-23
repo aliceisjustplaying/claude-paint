@@ -24,7 +24,7 @@ export const CRITIQUE = "notes/critic.md";
 export const TO_CRITIC = "notes/to_critic.md";
 const VISIT_FAILED = "out/easel/critic-visit.failed";
 const LAST_REVIEWED = "last-reviewed.json";
-const COUNCIL_SPLIT = /^##\s+Critic\s+[AB]\s*$/m;
+const COUNCIL_SPLIT = /^##\s+Critic\s+[A-Z]\s*$/m;
 const VERDICT_LINE = /^verdict\s*:\s*(finished|not\s+finished)$/i;
 
 /** SHA-256 of the painting's committed Lua log (or painting.lua), or undefined if neither exists yet. */
@@ -105,11 +105,11 @@ export function criticFromEnv(env: Record<string, string | undefined> = process.
 		throw new Error(`PAINTER_CRITIC: want {"args": [pi arguments], "dir": "a folder"}`);
 	}
 	if (c.council !== undefined) {
-		if (!Array.isArray(c.council) || c.council.length !== 2 ||
+		if (!Array.isArray(c.council) || c.council.length < 2 || c.council.length > 26 ||
 			c.council.some((m: Member) => !m || typeof m.label !== "string" || !m.label.trim() ||
 				(m.host !== undefined && m.host !== "claude-code") ||
 				!Array.isArray(m.args) || !m.args.every(a => typeof a === "string")) ||
-			c.council[0].label === c.council[1].label) throw new Error("Expected two distinct critics");
+			new Set(c.council.map((m: Member) => m.label.trim())).size !== c.council.length) throw new Error("Expected 2 to 26 distinct critics");
 		return { args: c.args, dir: c.dir, council: c.council };
 	}
 	return { args: c.args, dir: c.dir };
@@ -265,6 +265,11 @@ async function runReview(studio: string, critic: Critic, occasion: Occasion, sig
 	return { reply, err, chars: out.trim().length };
 }
 
+function countWord(n: number, capital = false): string {
+	const word = n === 2 ? "two" : n === 3 ? "three" : String(n);
+	return capital ? word[0].toUpperCase() + word.slice(1) : word;
+}
+
 async function reports(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number) {
 	if (!critic.council) return { ...await review(studio, critic, occasion, signal, pi, sessions, visitNumber), labels: undefined };
 	// ask_critic is sequential. Each reader gets its own session, and neither
@@ -272,19 +277,26 @@ async function reports(studio: string, critic: Critic, occasion: Occasion, signa
 	const canvas = join(studio, "out/easel/painting/committed.lua");
 	const before = readFileSync(canvas);
 	// The letters belong to this visit only. Keep attribution out of all studio files.
-	const members = randomInt(2) ? critic.council : [...critic.council].reverse();
+	const members = [...critic.council];
+	for (let i = members.length - 1; i > 0; i--) {
+		const j = randomInt(i + 1);
+		[members[i], members[j]] = [members[j], members[i]];
+	}
 	const results = await Promise.allSettled(members.map((member, i) =>
 		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)), visitNumber, member.host)));
 	if (signal?.aborted) throw new Error("Operation aborted");
 	if (!before.equals(readFileSync(canvas))) throw new Error("Canvas changed during review. Ask again on the current painting.");
 	const err = results.map((r, i) => members[i].label + ": " + (r.status === "fulfilled" ? r.value.err || "ok" : String(r.reason))).join("\n");
-	if (results.every(r => r.status === "rejected")) {
-		throw new Error("Neither critic could visit.", { cause: err });
+	const failed = results.filter(r => r.status === "rejected").length;
+	const succeeded = members.length - failed;
+	if (!succeeded) {
+		throw new Error(members.length === 2 ? "Neither critic could visit." : "None of the critics could visit.", { cause: err });
 	}
-	const intro = results.some(r => r.status === "rejected")
-		? "Only one critic returned a report. The other gave no opinion."
-		: "Two independent readings in random order. The letters apply only to this visit. You decide which observations matter.";
-	const sections = results.map((r, i) => "## Critic " + (i === 0 ? "A" : "B") + "\n\n" +
+	const others = failed === 1 ? "The other" : "The others";
+	const intro = failed
+		? `${succeeded === 1 ? "Only one critic" : `${succeeded} of ${members.length} critics`} returned a report. ${others} gave no opinion.`
+		: `${countWord(members.length, true)} independent readings in random order. The letters apply only to this visit. You decide which observations matter.`;
+	const sections = results.map((r, i) => `## Critic ${String.fromCharCode(65 + i)}\n\n` +
 		(r.status === "fulfilled" ? r.value.reply : "Visit unavailable. No verdict from this critic."));
 	const reply = [intro, ...sections].join("\n\n");
 	return { reply, err: err + "\n", labels: members.map(m => m.label), chars: reply.length };
@@ -350,9 +362,9 @@ export function passagesToTakeUp(studio: string, critic: boolean | number): stri
 			? (failed
 				? `The critics' last visit failed, so they left no new notes. Notes from an earlier visit (${CRITIQUE}) are below, quoted as they wrote them. They don't cover anything you've painted since that visit. `
 				: `The critics' notes from their last visit (${CRITIQUE}), quoted as they wrote them. `) +
-				"They are two independent readings, not your list and not a vote you need to satisfy unanimously. Weigh each point against what you see, take up only what would clearly make the whole picture better, and say in your journal which you leave and why. " +
-				"A point isn't first just because it is named: it competes with whatever would do most for the picture now. They don't see your code, masks or mixtures, so a method either suggests is one way to try, at the passage's real scale. " +
-				"If one or both call the picture finished and you agree — or if you judge a remaining concern minor or speculative — take a whole-canvas look in normal color and call `finish_painting`."
+				`They are ${countWord(count)} independent readings, not your list and not a vote you need to satisfy unanimously. Weigh each point against what you see, take up only what would clearly make the whole picture better, and say in your journal which you leave and why. ` +
+				"A point isn't first just because it is named: it competes with whatever would do most for the picture now. They don't see your code, masks or mixtures, so a method " + (count === 2 ? "either" : "any of them") + " suggests is one way to try, at the passage's real scale. " +
+				(count === 2 ? "If one or both call" : "If the critics call") + " the picture finished and you agree — or if you judge a remaining concern minor or speculative — take a whole-canvas look in normal color and call `finish_painting`."
 			: (failed
 				? `The critic's last visit failed, so it left no new notes. Its notes from an earlier visit (${CRITIQUE}) are below, quoted as the critic wrote them. They don't cover anything you've painted since that visit. `
 				: `The critic's notes from its last visit (${CRITIQUE}), quoted as the critic wrote them. `) +

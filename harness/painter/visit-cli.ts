@@ -15,7 +15,7 @@ try {
 	const critic = criticFromEnv();
 	if (!critic) throw new Error("PAINTER_CRITIC is not set");
 	const studio = process.cwd();
-	const count = critic.council ? 2 : 1;
+	const count = critic.council ? critic.council.length : 1;
 	if (occasion === "sitting" && (isFinished(studio) || alreadyReviewed(studio, critic))) {
 		const notes = isFinished(studio) ? "" : readFileSync(join(studio, CRITIQUE), "utf8");
 		const verdicts = notes ? parseVerdicts(notes) : [];

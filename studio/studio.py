@@ -429,8 +429,8 @@ def _mcp_boundary(state, message):
 
 
 def _label_critic(txt, labels):
-    if isinstance(labels, list) and len(labels) == 2 and all(isinstance(v, str) for v in labels):
-        for letter, label in zip("AB", labels):
+    if isinstance(labels, list) and 2 <= len(labels) <= 26 and all(isinstance(v, str) for v in labels):
+        for letter, label in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", labels):
             heading = f"## Critic {letter}"
             txt = txt.replace(heading + "\n", f"{heading} · {label}\n", 1)
     return txt

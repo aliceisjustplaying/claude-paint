@@ -1,5 +1,6 @@
 //! Simulated bristle brushes, touches, spatter, and painting knives.
 
+use crate::mixer::Model;
 use crate::canvas::{Canvas, ContactLevel};
 use crate::mask::Mask;
 use crate::path::densify;
@@ -150,7 +151,7 @@ pub struct Held {
     shows_oil: bool,
     shows_packing: bool,
     #[cfg_attr(feature = "replay-effects", serde(skip))]
-    volume_latent: bool,
+    model: Model,
     pub pastel_mg: f32,
 }
 
@@ -205,10 +206,10 @@ impl Held {
                 cure: 0.0, solvent: 0.0,
             }
         }).collect();
-        Held { tool, bristles, shows_solvent: false, shows_oil: false, shows_packing: false, volume_latent: false, pastel_mg: 0.0 }
+        Held { tool, bristles, shows_solvent: false, shows_oil: false, shows_packing: false, model: Model::Legacy, pastel_mg: 0.0 }
     }
 
-    pub fn with_engine(mut self, v: u32) -> Self { self.shows_solvent = v >= 3; self.shows_oil = v >= 4; self.volume_latent = v >= crate::PIGMENT_MIXER; self }
+    pub fn with_engine(mut self, v: u32) -> Self { self.shows_solvent = v >= 3; self.shows_oil = v >= 4; self.model = Model::of(v); self }
     pub fn with_packing(mut self, on: bool) -> Self { self.shows_packing = on; self }
     pub(crate) fn full(&self) -> f32 { self.tool.lay.max(0.3) * 2.0 * self.tool.hair_radius() * self.tool.run / (self.tool.hair * self.tool.hair) }
     pub(crate) fn holds_solvent(&self) -> bool { self.bristles.iter().any(|b| b.solvent > 0.0) }
@@ -216,7 +217,7 @@ impl Held {
     pub fn load(&mut self, paint: Paint, amount: f32) { self.load_part(paint, amount, &Part::ALL); }
 
     pub fn load_part(&mut self, paint: Paint, amount: f32, part: &Part) {
-        let paint = if self.volume_latent { paint.with_engine(crate::PIGMENT_MIXER) } else { paint };
+        let paint = if self.model.extensive() { paint.with_model(self.model) } else { paint };
         let (lat, full, prop, t) = (paint.latent(), self.full(), paint.prop(), paint.thinner);
         for (i, b) in self.bristles.iter_mut().enumerate() {
             let w = part.weight(b.rx, i);
@@ -324,7 +325,7 @@ pub(crate) struct Surf {
     pub(crate) solv: *mut f32, pub(crate) laid: *mut f32, pub(crate) laid_id: *mut u32,
     pub(crate) sweep_spacing: Option<f32>, pub(crate) adaptive_sweep: bool,
     pub(crate) film: Option<(f32, u32)>, pub(crate) receptive: *const f32,
-    pub(crate) skim: f32, pub(crate) e7: bool, pub(crate) volume_latent: bool,
+    pub(crate) skim: f32, pub(crate) e7: bool, pub(crate) model: Model,
     pub(crate) reach_end: bool, pub(crate) layers: bool,
 }
 unsafe impl Send for Surf {}
@@ -343,7 +344,7 @@ impl Surf {
         if v <= 0.0 { return; }
         unsafe {
             let (vol, l, hd) = (&mut *self.vol.add(i), &mut *self.lat.add(i), &mut *self.hide.add(i));
-            let (t, lat_len) = (*vol + v, if self.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE });
+            let (t, lat_len) = (*vol + v, self.model.latent_len());
             let a = v / t;
             l.blend_color(lat, a, lat_len);
             l.blend_parts(lat, a);
@@ -353,7 +354,7 @@ impl Surf {
             if !self.absorb.is_null() {
                 let scatter = hd[0];
                 *vol = if self.drain { ground_drain(&mut *self.absorb.add(i), t, hd) } else { ground_draw(&mut *self.absorb.add(i), v, t, hd) };
-                if self.volume_latent && scatter > 0.0 { l.concentrate(hd[0] / scatter); }
+                if self.model.extensive() && scatter > 0.0 { l.concentrate(hd[0] / scatter); }
             }
         }
     }
@@ -516,7 +517,7 @@ impl Canvas {
             sweep_spacing: None, adaptive_sweep, film: self.film_pass,
             receptive: self.receptive.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()),
             skim: if brush_skim { BRUSH_SKIM_COATS } else { 0.0 },
-            e7: crate::engine7::active(self.engine), volume_latent: self.engine >= crate::PIGMENT_MIXER,
+            e7: crate::engine7::active(self.engine), model: Model::of(self.engine),
             reach_end: self.engine >= crate::REACH_END, layers: self.engine >= crate::PIGMENT_MIXER,
         }
     }
@@ -831,7 +832,7 @@ pub(crate) unsafe fn exchange(
         let (x0, y0, x1, y1) = (x0.max(lim.0), y0.max(lim.1), x1.min(lim.2), y1.min(lim.3));
         if x1 <= x0 || y1 <= y0 { return; }
         let (has_dry, has_solv, has_rec) = (!sf.dry.is_null(), !sf.solv.is_null(), !sf.receptive.is_null());
-        let lat_len = if sf.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
+        let lat_len = sf.model.latent_len();
         let (mx, my) = if seg > 1e-4 { (dx / seg, dy / seg) } else { (0.0, 0.0) };
         let ((nx, ny), fine) = ((-my, mx), tool.point > 0.0 && dep.is_none());
         let liquid = if br.solvent > 0.0 { br.vol + br.solvent } else { br.vol };
@@ -1346,7 +1347,7 @@ pub(crate) fn surface_oil(hd: &Prop) -> f32 {
 #[cfg_attr(feature = "replay-effects", derive(serde::Serialize, serde::Deserialize))]
 pub struct Knife {
     pub width: f32, vol: f32, solvent: f32, lat: Latent, hide: Prop, cure: f32,
-    shows_packing: bool, spectral_films: bool, volume_latent: bool,
+    shows_packing: bool, spectral_films: bool, model: Model,
 }
 
 impl std::fmt::Debug for Knife {
@@ -1367,15 +1368,15 @@ impl Knife {
         Ok(())
     }
     pub fn new(width: f32) -> Self {
-        Knife { width: if width.is_finite() { width.clamp(1.0, 1000.0) } else { 1.0 }, vol: 0.0, solvent: 0.0, lat: Latent::default(), hide: [0.0; 10], cure: 0.0, shows_packing: false, spectral_films: false, volume_latent: false }
+        Knife { width: if width.is_finite() { width.clamp(1.0, 1000.0) } else { 1.0 }, vol: 0.0, solvent: 0.0, lat: Latent::default(), hide: [0.0; 10], cure: 0.0, shows_packing: false, spectral_films: false, model: Model::Legacy }
     }
-    pub fn with_engine(mut self, engine: u32) -> Self { self.volume_latent = engine >= crate::PIGMENT_MIXER; self }
+    pub fn with_engine(mut self, engine: u32) -> Self { self.model = Model::of(engine); self }
     pub fn with_packing(mut self, on: bool) -> Self { self.shows_packing = on; self }
     pub fn full(&self) -> f32 { self.width * self.width * 24.0 }
     pub fn load(&mut self, paint: Paint, amount: f32) {
         if !(0.0..=1.0).contains(&amount) || !self.width.is_finite() || !(1.0..=1000.0).contains(&self.width) { return; }
-        let paint = if self.volume_latent { paint.with_engine(crate::PIGMENT_MIXER) } else { paint };
-        self.volume_latent = paint.volume_latent;
+        let paint = if self.model.extensive() { paint.with_model(self.model) } else { paint };
+        self.model = paint.model;
         let liquid = amount * self.full();
         let v = liquid * (1.0 - paint.thinner);
         if v > 0.0 { self.spectral_films = (self.vol > 1e-9 && self.spectral_films) || paint.spectral_films; }
@@ -1386,9 +1387,9 @@ impl Knife {
     }
     pub fn paint(&self) -> Option<Paint> {
         if self.vol <= 1e-9 { return None; }
-        let color = if self.volume_latent { crate::mixer::decode9(&self.lat) } else { crate::mixer::decode(&self.lat) };
+        let color = self.model.decode(&self.lat);
         let p = Paint::km(color, self.hide[0], self.hide[1].clamp(0.0, 1.0)).with_drying(self.hide[2]);
-        Some(Paint { pigment_latent: Some(self.lat.color), spectral_films: self.spectral_films, volume_latent: self.volume_latent, parts: self.lat.parts.clone(), solvent: self.hide[3], oil: self.hide[4], packed: self.hide[5], floor: self.hide[6], oil_volume: self.hide[8], thinner: self.solvent / (self.vol + self.solvent), ..p })
+        Some(Paint { pigment_latent: Some(self.lat.color), spectral_films: self.spectral_films, model: self.model, parts: self.lat.parts.clone(), solvent: self.hide[3], oil: self.hide[4], packed: self.hide[5], floor: self.hide[6], oil_volume: self.hide[8], thinner: self.solvent / (self.vol + self.solvent), ..p })
     }
     pub fn wipe(&mut self) { self.vol = 0.0; self.solvent = 0.0; self.spectral_films = false; }
     pub fn fullness(&self) -> f32 { (self.vol + self.solvent) / self.full() }
@@ -1404,7 +1405,7 @@ unsafe fn knife_add(sf: &Surf, i: usize, v: f32, k: &Knife, skim: bool) {
 
 impl Canvas {
     pub fn knife(&mut self, k: &mut Knife, pts: &[(f32, f32)], pressure: (f32, f32), angle: Option<f32>, lay: bool, lift: f32) {
-        k.volume_latent = self.engine >= crate::PIGMENT_MIXER;
+        k.model = Model::of(self.engine);
         if Knife::check_path(pts, self.f.scale).is_err() || !pressure.0.is_finite() || !pressure.1.is_finite() || angle.is_some_and(|a| !a.is_finite()) || !lift.is_finite() || !(k.width.is_finite() && (1.0..=1000.0).contains(&k.width)) { return; }
         self.assert_thinner_supported(k.solvent > 0.0, "Canvas::knife");
         k.spectral_films = self.spectral_films();
@@ -1588,9 +1589,9 @@ mod volume_mixing {
 
     #[test]
     fn raw_rgb_and_skim_pickup_invariants() {
-        for engine in [1, 7, 9] {
+        for engine in [1, 7, 9, 10] {
             let (a, b) = (Paint::body([0.2, 0.4, 0.7]), Paint::new([0.6, 0.1, 0.2], 0.5, 0.6));
-            let encode = if engine >= crate::PIGMENT_MIXER { crate::mixer::encode9 } else { crate::mixer::encode };
+            let encode = |c| Model::of(engine).encode(c);
             let expected: [f32; LAT] = std::array::from_fn(|k| (encode(&a.color)[k] + encode(&b.color)[k]) * 0.5);
             let mut held = Held::new(Tool::hog_flat(20.0), 17).with_engine(engine);
             held.load(a.clone(), 0.5);

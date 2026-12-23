@@ -223,7 +223,7 @@ impl Format {
         } else { magic_version };
         let own_mixer = version >= 19;
         let identity = if own_mixer { get_u64(r)? } else { 0 };
-        if own_mixer && ![crate::mixer::identity(), crate::mixer::identity9(), crate::mixer::film_identity()].contains(&identity) {
+        if own_mixer && ![crate::mixer::identity(), crate::mixer::identity9(), crate::mixer::film_identity(), crate::mixer::identity10(), crate::mixer::film_identity10()].contains(&identity) {
             return Err(bad("checkpoint uses an obsolete pigment representation; recreate the checkpoint with this build"));
         }
         let mut pigments = version == 18;
@@ -259,9 +259,8 @@ fn read_magic_header(r: &mut impl Read) -> io::Result<(u32, String)> {
 }
 
 fn expected_identity(c: &Canvas) -> u64 {
-    if c.spectral_films() { crate::mixer::film_identity() }
-    else if c.engine >= crate::PIGMENT_MIXER { crate::mixer::identity9() }
-    else { crate::mixer::identity() }
+    let model = crate::mixer::Model::of(c.engine);
+    if c.spectral_films() { model.film_identity() } else { model.identity() }
 }
 
 impl Canvas {
@@ -320,7 +319,7 @@ impl Canvas {
         put_f32_slice(w, &self.height)?;
         put_f32_slice(w, &self.film)?;
         put_f32_slice(w, &wt.vol)?;
-        let width = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
+        let width = crate::mixer::Model::of(self.engine).latent_len();
         for l in wt.lat.iter() { put_f32_slice(w, &l.color[..width])?; }
         let hide_n = if version >= 11 { 5 } else { 3 };
         for h in &wt.hide { put_f32_slice(w, &h[..hide_n])?; }
@@ -357,7 +356,7 @@ impl Canvas {
                 put_u64(w, pixel.layers.len() as u64)?;
                 for layer in &pixel.layers {
                     put_f32(w, layer.share)?;
-                    put_f32_slice(w, &layer.lat.color)?;
+                    put_f32_slice(w, &layer.lat.color[..width])?;
                     put_f32_slice(w, &layer.hide)?;
                     put_parts(w, &layer.lat.parts)?;
                 }
@@ -420,7 +419,7 @@ impl Canvas {
 
         let mut wet = crate::wet::Wet::new(0);
         (wet.floor, wet.vol) = (vec![0.0; n], get_all(r, n)?);
-        let width = if !fmt.own_mixer { HISTORICAL_LAT } else if fmt.identity == crate::mixer::identity() { crate::mixer::LEGACY_LATENT_SIZE } else { LAT };
+        let width = if !fmt.own_mixer { HISTORICAL_LAT } else { crate::mixer::Model::with_identity(fmt.identity).latent_len() };
         if fmt.own_mixer {
             let (mut lat, mut color, mut k) = (Vec::with_capacity(n), [0.0; LAT], 0);
             get_into(r, n * width, |x| {
@@ -545,11 +544,15 @@ impl Canvas {
         if fmt.spectral_backing { fmt.layers = get_flag(r, "checkpoint spectral backing layer flag is invalid")?; }
         if fmt.layers {
             if c.engine < crate::PIGMENT_MIXER || !fmt.pigments { return Err(bad("checkpoint layers need engine 9 pigment storage")); }
+            let width = crate::mixer::Model::of(c.engine).latent_len();
             for pixel in c.wet.lat.pixels_mut() {
                 let count = get_u64(r)?;
                 if count > 1 << 20 { return Err(bad("checkpoint layer count is invalid")); }
                 for _ in 0..count {
-                    let (share, color, hide) = (get_f32(r)?, get_f32_arr::<LAT>(r)?, get_f32_arr::<10>(r)?);
+                    let share = get_f32(r)?;
+                    let mut color = [0.0; LAT];
+                    for x in &mut color[..width] { *x = get_f32(r)?; }
+                    let hide = get_f32_arr::<10>(r)?;
                     if !share.is_finite() || share <= 0.0 || !color.iter().chain(&hide).all(|x| x.is_finite()) {
                         return Err(bad("checkpoint layer is invalid"));
                     }

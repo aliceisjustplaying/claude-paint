@@ -1,7 +1,7 @@
 # Independent pigment mixing (engine 9)
 
-All engine numbers use the independent mixer and new easel paintings record
-engine 9. Legacy tables remain frozen for older replays. The engine-9 fit
+All engine numbers use the independent mixer. New easel paintings record
+engine 10 (`pigment-mixer10.md`); this note is engine 9's. Legacy tables remain frozen for older replays. The engine-9 fit
 uses the unchanged Revigo measurements and the physical prior described below.
 
 ## Engine 9: physical volumes and dark mixtures

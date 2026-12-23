@@ -47,6 +47,11 @@ pub fn to_rgb(r: &Spectrum) -> Rgb {
     std::array::from_fn(|k| ((XYZ_RGB[k][0] * xyz[0] + XYZ_RGB[k][1] * xyz[1] + XYZ_RGB[k][2] * xyz[2]) as f32).max(0.0))
 }
 
+/// Linear RGB of unit reflectance in band `w` alone, unclipped.
+pub(crate) fn rgb_weights(w: usize) -> [f64; 3] {
+    std::array::from_fn(|k| (0..3).map(|x| XYZ_RGB[k][x] * CMF[x][w]).sum())
+}
+
 #[inline]
 pub fn ks(r: f32) -> f32 { let r = r.clamp(R_MIN, 1.0); (1.0 - r) * (1.0 - r) / (2.0 * r) }
 

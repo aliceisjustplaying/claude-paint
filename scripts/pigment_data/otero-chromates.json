@@ -1,0 +1,33 @@
+{
+ "source": "Otero et al., Heritage Science 5:46 (2017), Table 3, CC BY 4.0: reconstructions of Winsor & Newton's chromates; tinting strength by ASTM D4838 against pure lead chromate",
+ "url": "https://doi.org/10.1186/s40494-017-0160-3",
+ "pigments": {
+  "barium yellow": {
+   "lab": [
+    89.9,
+    -7.7,
+    52.1
+   ],
+   "strength": 0.92,
+   "inflection_nm": 450.0
+  },
+  "strontium yellow": {
+   "lab": [
+    94.1,
+    -11.4,
+    55.2
+   ],
+   "strength": 0.78,
+   "inflection_nm": 483.0
+  },
+  "zinc yellow": {
+   "lab": [
+    86.9,
+    5.1,
+    88.5
+   ],
+   "strength": 0.65,
+   "inflection_nm": 510.0
+  }
+ }
+}

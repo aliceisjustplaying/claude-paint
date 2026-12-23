@@ -347,7 +347,7 @@ fn write_checkpoint(path: &Path, s: &Session, identity: &Identity, done: usize, 
         let canvas = s.canvas();
         // Buffer bincode's field writes together. Canvas::write_state has its own buffer.
         let mut writer = BufWriter::with_capacity(1 << 16, &mut encoder);
-        writer.write_all(&paint::mixer::film_identity().to_le_bytes())?;
+        writer.write_all(&paint::mixer::film_identity10().to_le_bytes())?;
         bincode::serialize_into(&mut writer, &(identity, done))?;
         TRACE.with(|t| t.borrow().events.write_to(&mut writer))?;
         bincode::serialize_into(&mut writer, &(&state, digests, canvas.is_some()))?;
@@ -601,7 +601,7 @@ fn load(path: &Path) -> Result<(Saved, Option<paint::Canvas>, f64), String> {
         let mut reader = BufReader::with_capacity(1 << 16, zstd::stream::read::Decoder::new(f).map_err(|e| e.to_string())?);
         let mut mixer = [0; 8];
         reader.read_exact(&mut mixer).map_err(|e| e.to_string())?;
-        if u64::from_le_bytes(mixer) != paint::mixer::film_identity() {
+        if u64::from_le_bytes(mixer) != paint::mixer::film_identity10() {
             return Err("replay checkpoint uses an obsolete pigment representation; recreate the checkpoint with this build".into());
         }
         let saved = read_saved(&mut reader, 4 << 30)?;

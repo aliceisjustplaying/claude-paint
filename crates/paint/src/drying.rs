@@ -453,7 +453,7 @@ impl Canvas {
             }
             &*cv
         };
-        let (px_um, spectral, volume_latent) = (self.px_mm() * 1000.0, self.spectral_films(), self.engine >= crate::PIGMENT_MIXER);
+        let (px_um, spectral, model) = (self.px_mm() * 1000.0, self.spectral_films(), crate::mixer::Model::of(self.engine));
         if spectral && self.backing.is_empty() { self.backing.resize(self.f.h, crate::mixer::BackingRow::new(w)); }
         let wet = &mut self.wet;
         let (lat, hide) = (&wet.lat, &wet.hide);
@@ -467,10 +467,10 @@ impl Canvas {
                 let cov = crate::wet::bead_cover(cover[k], ti, px_um);
                 px[x] = if let Some(bk) = backing.as_deref_mut() {
                     let layer = bk.at_mut(x);
-                    *layer = layer.under(px[x]).over_wet(&lat[i], hide[i][0], ti, cov);
+                    *layer = layer.under(px[x]).over_wet(model, &lat[i], hide[i][0], ti, cov);
                     layer.color
                 } else {
-                    crate::wet::over_latent(&lat[i], hide[i][0], px[x], ti, cov, false, volume_latent)
+                    crate::wet::over_latent(&lat[i], hide[i][0], px[x], ti, cov, false, model)
                 };
                 ff[x] += ti; vv[x] = 0.0; cvr[x] = 1.0;
             }

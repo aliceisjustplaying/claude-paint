@@ -1,18 +1,25 @@
 //! Pigment mixing (Sochorová & Jamriška 2021) with measured Revigo and researched K/S tables.
-//! Regenerate tables with `uv run --script scripts/build_pigment_tables.py`.
+//! Regenerate tables with `uv run --script scripts/build_pigment_tables.py`, engine 10's with `scripts/build_engine10_tables.py`.
 
-use crate::color::{Rgb, linear_to_srgb};
+use crate::color::{Rgb, linear_to_srgb, luminance};
 use crate::spectral::{N, Spectrum, SpectralPigment, from_rgb, to_rgb};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
+mod model;
 mod proxy;
 mod researched;
+mod rgb10;
+pub use model::Model;
 #[cfg(test)]
 mod calibration;
 
 pub const LEGACY_LATENT_SIZE: usize = 21;
-pub const LATENT_SIZE: usize = LEGACY_LATENT_SIZE + researched::RESEARCHED_TUBES.len();
+/// Engine 9's latent. Engine 10's adds one amount for each tube in `TINTED_TUBES`.
+pub const NINE_LATENT_SIZE: usize = LEGACY_LATENT_SIZE + researched::RESEARCHED_TUBES.len();
+pub const LATENT_SIZE: usize = NINE_LATENT_SIZE + TINTED_TUBES.len();
+/// Tubes engine 9 knew only by color whose K and S engine 10 has from measurements (`tints10.bin`).
+pub const TINTED_TUBES: [&str; 4] = ["barium yellow", "strontium yellow", "zinc yellow", "Indian yellow"];
 const PRIMARIES: usize = 5;
 const PIGMENTS: usize = 18;
 const INVERSE_SIZE: usize = 33;
@@ -22,6 +29,9 @@ const MEASURED: &[u8; COEFFICIENT_BYTES + PIGMENTS * 4] = include_bytes!("mixer/
 const CALIBRATED: &[u8; COEFFICIENT_BYTES + PIGMENTS * 4] = include_bytes!("mixer/calibrated.bin");
 const DENSITIES: &[u8; PIGMENTS * 4] = include_bytes!("mixer/calibrated-densities.bin");
 const RESEARCHED: &[u8; researched::RESEARCHED_TUBES.len() * 2 * N * 4] = include_bytes!("mixer/researched.bin");
+const CALIBRATED10: &[u8; COEFFICIENT_BYTES] = include_bytes!("mixer/calibrated10.bin");
+const RESEARCHED10: &[u8; researched::RESEARCHED_TUBES.len() * 2 * N * 4] = include_bytes!("mixer/researched10.bin");
+const TINTS10: &[u8; TINTED_TUBES.len() * 2 * N * 4] = include_bytes!("mixer/tints10.bin");
 const REFERENCE: &[u8; N * 4] = include_bytes!("mixer/reference.bin");
 const NAMES: [&str; PIGMENTS] = [
     "CobaltBlue", "ChromeYellowOtero", "Eosin", "BoneBlack", "ZincWhite",
@@ -104,7 +114,7 @@ pub fn identity9() -> u64 {
         h.update(CALIBRATED);
         h.update(DENSITIES);
         h.update(b"independent-researched-ks/legacy18-residual3-extension/tuple-f32/v1");
-        h.update((LATENT_SIZE as u64).to_le_bytes());
+        h.update((NINE_LATENT_SIZE as u64).to_le_bytes());
         for name in researched::RESEARCHED_TUBES {
             h.update((name.len() as u64).to_le_bytes());
             h.update(name.as_bytes());
@@ -124,6 +134,30 @@ pub fn film_identity() -> u64 {
     })
 }
 
+pub fn identity10() -> u64 {
+    static ID10: OnceLock<u64> = OnceLock::new();
+    *ID10.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(identity9().to_le_bytes());
+        h.update(b"smooth-measured-ks/lbnl-cadmiums/lightness-scatter-rgb-tubes/v1");
+        h.update(CALIBRATED10);
+        h.update(RESEARCHED10);
+        h.update(TINTS10);
+        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
+    })
+}
+
+/// Covers engine 9's film tables too, so it also stands for every mixer in this build.
+pub fn film_identity10() -> u64 {
+    static FILM_ID10: OnceLock<u64> = OnceLock::new();
+    *FILM_ID10.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(identity10().to_le_bytes());
+        h.update(film_identity().to_le_bytes());
+        u64::from_le_bytes(h.finalize()[..8].try_into().unwrap())
+    })
+}
+
 pub fn encode(rgb: &Rgb) -> [f32; LATENT_SIZE] {
     let c = inverse(rgb.map(linear_to_srgb));
     let mut lat = [0.0; LATENT_SIZE];
@@ -139,6 +173,20 @@ pub fn encode9(rgb: &Rgb) -> [f32; LATENT_SIZE] {
     let base = decode9(&lat);
     for k in 0..3 { lat[PIGMENTS + k] = rgb[k] - base[k]; }
     lat
+}
+
+/// Engine 10: the latent and scattering per coat of a tube in `TINTED_TUBES`.
+pub fn tinted_tube10(name: &str, hiding: f32) -> Option<([f32; LATENT_SIZE], f32)> {
+    let mut lat = [0.0; LATENT_SIZE];
+    lat[NINE_LATENT_SIZE + TINTED_TUBES.iter().position(|&n| n == name)?] = 1.0;
+    Some((lat, Model::Ten.scatter_for_hiding(&lat, hiding)))
+}
+
+/// Engine 10: a color-only tube's latent and its scattering per coat, which its hiding sets apart from its strength.
+pub fn encode_tube10(rgb: &Rgb, hiding: f32) -> ([f32; LATENT_SIZE], f32) {
+    // A contrast ratio needs some light off the paint: pure black takes a near black's scattering.
+    let lit = rgb.map(|v| v.max(2e-3));
+    (rgb10::encode(*rgb), Model::Ten.scatter_for_hiding(&rgb10::encode(lit), hiding))
 }
 
 pub fn encode_tube9(rgb: &Rgb, hiding: f32) -> [f32; LATENT_SIZE] { proxy::encode(*rgb, hiding) }
@@ -171,11 +219,7 @@ fn film_to_rgb(p: &SpectralPigment) -> Rgb {
     to_rgb(&r).map(|v| v.clamp(0.0, 1.0))
 }
 
-pub fn decode9(lat: &[f32; LATENT_SIZE]) -> Rgb {
-    let lat = normalized9(lat);
-    let base = film_to_rgb(&pigment9(&lat));
-    std::array::from_fn(|k| (base[k] + lat[PIGMENTS + k]).clamp(0.0, 1.0))
-}
+pub fn decode9(lat: &[f32; LATENT_SIZE]) -> Rgb { Model::Nine.decode(lat) }
 
 fn accum_ks(k: &mut Spectrum, s: &mut Spectrum, table: &[[Spectrum; 2]], weights: &[f32], inv_tot: f32) {
     for (p, coeff) in table.iter().enumerate() {
@@ -188,22 +232,11 @@ fn accum_ks(k: &mut Spectrum, s: &mut Spectrum, table: &[[Spectrum; 2]], weights
     }
 }
 
-pub fn pigment9(lat: &[f32; LATENT_SIZE]) -> SpectralPigment {
-    static COEFFS: OnceLock<[[Spectrum; 2]; PIGMENTS]> = OnceLock::new();
-    static EXTRA: OnceLock<[[Spectrum; 2]; researched::RESEARCHED_TUBES.len()]> = OnceLock::new();
-    let (mut k, mut s) = ([0.0; N], [0.0; N]);
-    accum_ks(&mut k, &mut s, COEFFS.get_or_init(|| load_ks(CALIBRATED)), &lat[..PIGMENTS], 1.0);
-    accum_ks(&mut k, &mut s, EXTRA.get_or_init(|| load_ks(RESEARCHED)), &lat[LEGACY_LATENT_SIZE..], 1.0);
-    SpectralPigment { k, s }
-}
+pub fn pigment9(lat: &[f32; LATENT_SIZE]) -> SpectralPigment { Model::Nine.pigment(lat) }
 
-pub fn scattering9(lat: &[f32; LATENT_SIZE]) -> f32 {
-    pigment9(lat).s.iter().sum::<f32>() / N as f32 * crate::COAT_UM / 100.0
-}
+pub fn scattering9(lat: &[f32; LATENT_SIZE]) -> f32 { Model::Nine.scattering(lat) }
 
-pub fn over9(lat: &[f32; LATENT_SIZE], scatter: f32, under: Rgb, coats: f32) -> Rgb {
-    Backing::default().under(under).over(&normalized9(lat), scatter, coats, 1.0).color
-}
+pub fn over9(lat: &[f32; LATENT_SIZE], scatter: f32, under: Rgb, coats: f32) -> Rgb { Model::Nine.over(lat, scatter, under, coats) }
 
 pub fn decode(lat: &[f32; LATENT_SIZE]) -> Rgb {
     let base = pigment_rgb(lat);
@@ -274,10 +307,10 @@ impl Backing {
         if self.color == color { self } else { Self { reflectance: from_rgb(color), residual: [0.0; 3], color } }
     }
 
-    pub fn over(mut self, lat: &[f32; LATENT_SIZE], scatter: f32, coats: f32, cover: f32) -> Self {
+    pub fn over(mut self, model: Model, lat: &[f32; LATENT_SIZE], scatter: f32, coats: f32, cover: f32) -> Self {
         if coats <= 0.0 || scatter <= 0.0 || cover.is_nan() || cover <= 0.0 { return self; }
         let cover = cover.min(1.0);
-        let p = pigment9(lat);
+        let p = model.pigment(lat);
         let mean_s = p.s.iter().sum::<f32>() / N as f32;
         let x = (coats / cover).min(1e4) * scatter / mean_s.max(1e-12);
         let mut transmission = [0.0; N];
@@ -315,14 +348,14 @@ impl Backing {
         self
     }
 
-    pub fn over_wet(self, lat: &crate::wet::Latent, scatter: f32, coats: f32, cover: f32) -> Self {
-        if lat.layers.is_empty() { return self.over(&normalized9(lat), scatter, coats, cover); }
+    pub fn over_wet(self, model: Model, lat: &crate::wet::Latent, scatter: f32, coats: f32, cover: f32) -> Self {
+        if lat.layers.is_empty() { return self.over(model, &normalized9(lat), scatter, coats, cover); }
         if coats <= 0.0 || scatter <= 0.0 || cover.is_nan() || cover <= 0.0 { return self; }
         let cover = cover.min(1.0);
         let mean: f32 = lat.layers.iter().map(|l| l.share * l.hide[0]).sum();
         let scale = if mean > 0.0 { scatter / mean } else { 1.0 };
         let mut over = lat.layers.iter().fold(self, |b, l| {
-            b.over(&normalized9(&l.lat), l.hide[0] * scale, (coats * l.share / cover).min(1e4), 1.0)
+            b.over(model, &normalized9(&l.lat), l.hide[0] * scale, (coats * l.share / cover).min(1e4), 1.0)
         });
         if cover < 1.0 {
             for w in 0..N { over.reflectance[w] = self.reflectance[w] + cover * (over.reflectance[w] - self.reflectance[w]); }

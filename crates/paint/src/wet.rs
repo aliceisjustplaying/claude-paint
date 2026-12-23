@@ -2,6 +2,7 @@
 
 use crate::canvas::Canvas;
 use crate::color::{Rgb, luminance};
+use crate::mixer::Model;
 use crate::pigment::{Pigment, hiding_of, scatter_for};
 
 pub const LAT: usize = crate::mixer::LATENT_SIZE;
@@ -67,7 +68,8 @@ mod latent_array {
 
 impl std::fmt::Debug for Latent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let width = if self.color[crate::mixer::LEGACY_LATENT_SIZE..].iter().all(|&c| c == 0.0) { crate::mixer::LEGACY_LATENT_SIZE } else { LAT };
+        let used = |from: usize| self.color[from..].iter().any(|&c| c != 0.0);
+        let width = [Model::Ten, Model::Nine].into_iter().zip([Model::Nine, Model::Legacy]).find(|(_, below)| used(below.latent_len())).map_or(crate::mixer::LEGACY_LATENT_SIZE, |(m, _)| m.latent_len());
         let color = &self.color[..width];
         if self.parts.is_empty() { color.fmt(f) } else { f.debug_tuple("Latent").field(&color).field(&self.parts).finish() }
     }
@@ -264,7 +266,7 @@ impl Latent {
 pub struct Paint {
     pub pigment_latent: Option<[f32; LAT]>,
     pub spectral_films: bool,
-    pub volume_latent: bool,
+    pub model: Model,
     pub parts: Vec<(usize, f32)>,
     pub color: Rgb,
     pub scatter: f32,
@@ -281,12 +283,13 @@ pub struct Paint {
 impl Paint {
     pub fn prop(&self) -> Prop { [self.scatter, self.stiff, self.drying, self.solvent, self.oil, self.packed, self.floor, 0.0, self.oil_volume, 0.0] }
     pub fn km(color: Rgb, scatter: f32, stiff: f32) -> Self {
-        Paint { pigment_latent: None, spectral_films: false, volume_latent: false, parts: Vec::new(), color, scatter, stiff, drying: 1.0, thinner: 0.0, solvent: 0.0, oil: 1.0, packed: PACKED_OIL, floor: DRAINED_FLOOR, oil_volume: OIL_VOLUME }
+        Paint { pigment_latent: None, spectral_films: false, model: Model::Legacy, parts: Vec::new(), color, scatter, stiff, drying: 1.0, thinner: 0.0, solvent: 0.0, oil: 1.0, packed: PACKED_OIL, floor: DRAINED_FLOOR, oil_volume: OIL_VOLUME }
     }
     pub fn new(color: Rgb, hiding: f32, stiff: f32) -> Self { Self::km(color, scatter_for(luminance(color), hiding), stiff) }
     pub fn body(color: Rgb) -> Self { Self::new(color, 0.92, 1.0) }
     pub fn scumble(color: Rgb) -> Self { Self::new(color, 0.5, 0.6) }
-    pub fn with_engine(mut self, engine: u32) -> Self { if self.pigment_latent.is_none() { self.volume_latent = engine >= crate::PIGMENT_MIXER; } self }
+    pub fn with_engine(mut self, engine: u32) -> Self { if self.pigment_latent.is_none() { self.model = Model::of(engine); } self }
+    pub(crate) fn with_model(mut self, model: Model) -> Self { if self.pigment_latent.is_none() { self.model = model; } self }
     pub fn with_hiding(self, hiding: f32) -> Self { Paint { scatter: scatter_for(luminance(self.color), hiding), ..self } }
     pub fn with_drying(self, rate: f32) -> Self { Paint { drying: rate, ..self } }
     pub fn with_thinner(self, t: f32) -> Self { Paint { thinner: if t.is_nan() { 0.0 } else { t.clamp(0.0, 0.95) }, ..self } }
@@ -295,13 +298,13 @@ impl Paint {
     pub fn scatter(&self) -> f32 { self.scatter }
     pub fn pigment(&self) -> Pigment { Pigment::masstone(self.color, self.scatter) }
     pub fn latent(&self) -> Latent {
-        let mut lat = Latent::from_color(self.pigment_latent.unwrap_or_else(|| if self.volume_latent { crate::mixer::encode9(&self.color) } else { crate::mixer::encode(&self.color) }));
+        let mut lat = Latent::from_color(self.pigment_latent.unwrap_or_else(|| self.model.encode(&self.color)));
         lat.parts = self.parts.clone();
         lat
     }
     pub fn over(&self, under: Rgb, coats: f32) -> Rgb {
         if self.spectral_films {
-            return if self.volume_latent { crate::mixer::over9(&self.latent(), self.scatter, under, coats) } else { crate::mixer::over(&self.latent(), self.scatter, under, coats) };
+            return self.model.over(&self.latent(), self.scatter, under, coats);
         }
         self.pigment().over(under, coats)
     }
@@ -419,26 +422,24 @@ pub(crate) fn over_share(pig: Pigment, under: Rgb, coats: f32, cover: f32) -> Rg
     [under[0] + (o[0] - under[0]) * cover, under[1] + (o[1] - under[1]) * cover, under[2] + (o[2] - under[2]) * cover]
 }
 
-pub(crate) fn over_latent(lat: &Latent, scatter: f32, under: Rgb, coats: f32, cover: f32, spectral: bool, volume_latent: bool) -> Rgb {
+pub(crate) fn over_latent(lat: &Latent, scatter: f32, under: Rgb, coats: f32, cover: f32, spectral: bool, model: Model) -> Rgb {
     if !spectral && lat.layers.is_empty() {
-        let color = if volume_latent { crate::mixer::decode9(lat) } else { crate::mixer::decode(lat) };
-        return over_share(Pigment::masstone(color, scatter), under, coats, cover);
+        return over_share(Pigment::masstone(model.decode(lat), scatter), under, coats, cover);
     }
     if cover.is_nan() || cover <= 0.0 { return under; }
     let cover = cover.min(1.0);
     let over = if lat.layers.is_empty() {
         let t = (coats / cover).min(1e4);
-        if volume_latent { crate::mixer::over9(lat, scatter, under, t) } else { crate::mixer::over(lat, scatter, under, t) }
+        model.over(lat, scatter, under, t)
     } else {
         let mean: f32 = lat.layers.iter().map(|l| l.share * l.hide[0]).sum();
         let scale = if mean > 0.0 { scatter / mean } else { 1.0 };
         lat.layers.iter().fold(under, |rgb, l| {
             let t = (coats * l.share / cover).min(1e4);
             if spectral {
-                if volume_latent { crate::mixer::over9(&l.lat, l.hide[0] * scale, rgb, t) } else { crate::mixer::over(&l.lat, l.hide[0] * scale, rgb, t) }
+                model.over(&l.lat, l.hide[0] * scale, rgb, t)
             } else {
-                let c = if volume_latent { crate::mixer::decode9(&l.lat) } else { crate::mixer::decode(&l.lat) };
-                Pigment::masstone(c, l.hide[0] * scale).over(rgb, t)
+                Pigment::masstone(model.decode(&l.lat), l.hide[0] * scale).over(rgb, t)
             }
         })
     };
@@ -456,9 +457,9 @@ impl Canvas {
         if v < 1e-5 { return self.px[i]; }
         let cover = bead_cover(self.wet.cover[i], v, self.px_mm() * 1000.0);
         if self.spectral_films() {
-            return self.backing.get(i / self.f.w).map(|row| row.get(i % self.f.w)).unwrap_or_default().under(self.px[i]).over_wet(&self.wet.lat[i], self.wet.hide[i][0], v, cover).color;
+            return self.backing.get(i / self.f.w).map(|row| row.get(i % self.f.w)).unwrap_or_default().under(self.px[i]).over_wet(Model::of(self.engine), &self.wet.lat[i], self.wet.hide[i][0], v, cover).color;
         }
-        over_latent(&self.wet.lat[i], self.wet.hide[i][0], self.px[i], v, cover, false, self.engine >= crate::PIGMENT_MIXER)
+        over_latent(&self.wet.lat[i], self.wet.hide[i][0], self.px[i], v, cover, false, Model::of(self.engine))
     }
 
     #[inline]

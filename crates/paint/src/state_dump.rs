@@ -12,7 +12,6 @@
 //! Shapes are row major, `[h, w]` or `[h, w, k]` for per-pixel values.
 
 use crate::canvas::Canvas;
-use crate::wet::LAT;
 
 /// A field's values, little-endian when written.
 pub enum Values {
@@ -62,8 +61,8 @@ impl Canvas {
         let px = |k: usize| vec![h, w, k];
         let wt = &self.wet;
         let ck = &wt.clock;
-        let width = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
-        let identity = if self.spectral_films() { crate::mixer::film_identity() } else if self.engine >= crate::PIGMENT_MIXER { crate::mixer::identity9() } else { crate::mixer::identity() };
+        let width = crate::mixer::Model::of(self.engine).latent_len();
+        let identity = { let m = crate::mixer::Model::of(self.engine); if self.spectral_films() { m.film_identity() } else { m.identity() } };
         let mut v = vec![
             Field { name: "frame", shape: vec![10], values: Values::U64([f.w, f.h, f.x0, f.y0, f.full_w, f.full_h, self.keep.0, self.keep.1, self.keep.2, self.keep.3].map(|x| x as u64).to_vec()) },
             Field { name: "scale", shape: vec![1], values: Values::F32(vec![f.scale]) },
@@ -128,7 +127,7 @@ impl Canvas {
             for pixel in wt.lat.iter() {
                 for layer in &pixel.layers {
                     values.push(layer.share);
-                    values.extend(layer.lat.color);
+                    values.extend(&layer.lat.color[..width]);
                     values.extend(layer.hide);
                     for &(i, amount) in &layer.lat.parts {
                         tubes.push(i as u64);
@@ -139,7 +138,7 @@ impl Canvas {
                 offsets.push((parts.len() - 1) as u64);
             }
             v.push(Field { name: "wet.layers.offsets", shape: vec![offsets.len()], values: Values::U64(offsets) });
-            v.push(Field { name: "wet.layers.paint", shape: vec![parts.len() - 1, 1 + LAT + 10], values: Values::F32(values) });
+            v.push(Field { name: "wet.layers.paint", shape: vec![parts.len() - 1, 1 + width + 10], values: Values::F32(values) });
             v.push(Field { name: "wet.layers.parts.offsets", shape: vec![parts.len()], values: Values::U64(parts) });
             v.push(Field { name: "wet.layers.parts.tubes", shape: vec![tubes.len()], values: Values::U64(tubes) });
             v.push(Field { name: "wet.layers.parts.amounts", shape: vec![amounts.len()], values: Values::F32(amounts) });

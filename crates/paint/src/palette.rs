@@ -2,6 +2,7 @@
 
 use crate::color::{Rgb, hex, luminance};
 use crate::drying::drier;
+use crate::mixer::Model;
 use crate::pigment::{hiding_of, scatter_for};
 use crate::rng::Rng;
 use crate::wet::{DRAINED_FLOOR, OIL_VOLUME, PACKED_OIL, Paint};
@@ -224,7 +225,7 @@ fn pick(names: &[&str]) -> Vec<Tube> {
 pub struct Mixture {
     pub pigment_latent: [f32; crate::mixer::LATENT_SIZE],
     pub spectral_films: bool,
-    pub volume_latent: bool,
+    pub model: Model,
     pub parts: Vec<(usize, f32)>,
     pub color: Rgb,
     pub hiding: f32,
@@ -285,8 +286,11 @@ pub struct Palette {
     pub material: u32,
     lat: Vec<[f32; crate::mixer::LATENT_SIZE]>,
     lat9: Vec<[f32; crate::mixer::LATENT_SIZE]>,
+    /// Engine 10's latents, and each tube's scattering per coat.
+    lat10: Vec<([f32; crate::mixer::LATENT_SIZE], f32)>,
     scat: Vec<f32>,
     strength9: Vec<f32>,
+    strength10: Vec<f32>,
     pack: Vec<(f32, f32, f32)>,
     tube_sig: Vec<(&'static str, Rgb, f32, f32)>,
     stock: &'static str,
@@ -298,8 +302,8 @@ impl Clone for Palette {
             && self.tubes.iter().zip(&self.tube_sig).all(|(t, &(n, c, h, s))| t.name == n && t.color == c && t.hiding == h && t.strength == s)
         {
             return Palette {
-                name: self.name, tubes: self.tubes.clone(), lat: self.lat.clone(), lat9: self.lat9.clone(),
-                scat: self.scat.clone(), strength9: self.strength9.clone(), pack: self.pack.clone(),
+                name: self.name, tubes: self.tubes.clone(), lat: self.lat.clone(), lat9: self.lat9.clone(), lat10: self.lat10.clone(),
+                scat: self.scat.clone(), strength9: self.strength9.clone(), strength10: self.strength10.clone(), pack: self.pack.clone(),
                 tube_sig: self.tube_sig.clone(), stock: self.stock, ..*self
             };
         }
@@ -313,15 +317,29 @@ impl std::fmt::Debug for Palette {
     }
 }
 
+/// Engine 10: Antwerp blue tints as a quarter of Prussian blue, the rest of the pigment being its inert base (Mayer; CAMEO).
+const ANTWERP_STRENGTH: f32 = 7.22;
+
 impl Palette {
     pub fn new(name: &'static str, tubes: Vec<Tube>) -> Self {
         let originals = catalog_ref();
         let lat = tubes.iter().map(|t| crate::mixer::tube(t.name).unwrap_or_else(|| crate::mixer::encode(&t.color))).collect();
-        let lat9 = tubes.iter().map(|t| crate::mixer::tube(t.name).or_else(|| {
-            originals.iter().find(|o| o.name == t.name && o.color == t.color && o.hiding == t.hiding).and_then(|_| crate::mixer::tube9(t.name))
-        }).unwrap_or_else(|| crate::mixer::encode_tube9(&t.color, t.hiding))).collect();
+        let stock = |t: &Tube| originals.iter().any(|o| o.name == t.name && o.color == t.color && o.hiding == t.hiding);
+        let table = |t: &Tube| crate::mixer::tube(t.name).or_else(|| stock(t).then(|| crate::mixer::tube9(t.name)).flatten());
+        let lat9 = tubes.iter().map(|t| table(t).unwrap_or_else(|| crate::mixer::encode_tube9(&t.color, t.hiding))).collect();
+        let lat10 = tubes.iter().map(|t| match table(t) {
+            Some(lat) => (lat, Model::Ten.scattering(&lat)),
+            None => stock(t).then(|| crate::mixer::tinted_tube10(t.name, t.hiding)).flatten()
+                .unwrap_or_else(|| crate::mixer::encode_tube10(&t.color, t.hiding)),
+        }).collect();
         let scat = tubes.iter().map(|t| scatter_for(luminance(t.color), t.hiding)).collect();
         let strength9 = tubes.iter().map(|t| crate::mixer::tube_strength9(t.name).unwrap_or(t.strength)).collect();
+        let strength10 = tubes.iter().map(|t| match t.name {
+            n if !stock(t) => crate::mixer::tube_strength9(n).unwrap_or(t.strength),
+            n if crate::mixer::TINTED_TUBES.contains(&n) => 1.0,
+            "Antwerp blue" => ANTWERP_STRENGTH,
+            n => crate::mixer::tube_strength9(n).unwrap_or(t.strength),
+        }).collect();
         let pack = tubes.iter().map(|t| tube_packing(t, name)).collect();
         let tube_sig = tubes.iter().map(|t| (t.name, t.color, t.hiding, t.strength)).collect();
         Palette {
@@ -329,13 +347,13 @@ impl Palette {
             liquid_film_levels: false, sealed_drawing_guide: false, drawing_optics: false, limbs_join_nearest: false,
             carried_paint: false, reload_finite: false, blend_at_masks: false, glaze_film: false, rag_lift: false,
             full_palette_refuses: false, knife_skim: false, blend_feather: false, brush_skim: false,
-            pastel_current_heap: false, material: 0, calls_agree: false, lat, lat9, scat, strength9, pack, tube_sig, stock: name,
+            pastel_current_heap: false, material: 0, calls_agree: false, lat, lat9, lat10, scat, strength9, strength10, pack, tube_sig, stock: name,
         }
     }
 
     fn with_tubes(&self, tubes: Vec<Tube>) -> Palette {
         let fresh = Palette::new(self.stock, tubes);
-        Palette { name: self.name, tubes: fresh.tubes, lat: fresh.lat, lat9: fresh.lat9, scat: fresh.scat, strength9: fresh.strength9, pack: fresh.pack, tube_sig: fresh.tube_sig, stock: self.stock, ..*self }
+        Palette { name: self.name, tubes: fresh.tubes, lat: fresh.lat, lat9: fresh.lat9, lat10: fresh.lat10, scat: fresh.scat, strength9: fresh.strength9, strength10: fresh.strength10, pack: fresh.pack, tube_sig: fresh.tube_sig, stock: self.stock, ..*self }
     }
 
     pub fn only(&self, names: &[&str]) -> Palette {
@@ -373,8 +391,10 @@ impl Palette {
 
     pub fn table(&self) -> String {
         let mut s = String::from("| tube | pigment | hiding | stiffness | tinting strength | drying |\n|---|---|---|---|---|---|\n");
-        for t in &self.tubes {
-            s.push_str(&format!("| {} | {} | {:?} | {:?} | {:?} | {:?} |\n", t.name, t.pigment, t.hiding, t.stiff, t.strength, self.drying_of(t)));
+        for (t, &strength10) in self.tubes.iter().zip(&self.strength10) {
+            // Engine 10 changes a few tubes' own strengths; the measured tubes' tables carry theirs, so the catalog's figure stands.
+            let strength = if self.model() == Model::Ten && !crate::mixer::TINTED_TUBES.contains(&t.name) && crate::mixer::tube9(t.name).is_none() { strength10 } else { t.strength };
+            s.push_str(&format!("| {} | {} | {:?} | {:?} | {:?} | {:?} |\n", t.name, t.pigment, t.hiding, t.stiff, strength, self.drying_of(t)));
         }
         s
     }
@@ -387,26 +407,29 @@ impl Palette {
 
     pub fn drying_of(&self, t: &Tube) -> f32 { if self.engine >= 3 { t.drying_3 } else { t.drying } }
 
+    fn model(&self) -> Model { Model::of(self.engine) }
+
     fn eval(&self, parts: &[(usize, f32)]) -> ([f32; crate::mixer::LATENT_SIZE], f32, f32) {
         let mut lat = [0.0f32; crate::mixer::LATENT_SIZE];
-        let e9 = self.engine >= crate::PIGMENT_MIXER;
-        let (tubes, lat_len) = if e9 { (&self.lat9, crate::mixer::LATENT_SIZE) } else { (&self.lat, crate::mixer::LEGACY_LATENT_SIZE) };
+        let (model, lat_len) = (self.model(), self.model().latent_len());
+        let e9 = model.extensive();
         let (mut wsum, mut sct, mut stf) = (0.0, 0.0, 0.0);
         for &(i, f) in parts {
-            let w = f * if e9 { self.strength9[i] } else { self.tubes[i].strength };
-            for k in 0..lat_len { lat[k] += tubes[i][k] * w; }
+            let w = f * match model { Model::Legacy => self.tubes[i].strength, Model::Nine => self.strength9[i], Model::Ten => self.strength10[i] };
+            let tube = match model { Model::Legacy => &self.lat[i], Model::Nine => &self.lat9[i], Model::Ten => &self.lat10[i].0 };
+            for k in 0..lat_len { lat[k] += tube[k] * w; }
             wsum += w;
-            sct += self.scat[i] * f;
+            sct += if model == Model::Ten && self.glaze_film { self.lat10[i].1 } else { self.scat[i] } * f;
             stf += self.tubes[i].stiff * f;
         }
         if !e9 { for v in &mut lat[..lat_len] { *v /= wsum.max(1e-9); } }
-        if e9 && self.glaze_film { sct = crate::mixer::scattering9(&lat); }
+        if model == Model::Nine && self.glaze_film { sct = model.scattering(&lat); }
         (lat, sct, stf)
     }
 
     pub fn pile(&self, parts: Vec<(usize, f32)>) -> Mixture {
         let (pigment_latent, scatter, stiff) = self.eval(&parts);
-        let color = if self.engine >= crate::PIGMENT_MIXER { crate::mixer::decode9(&pigment_latent) } else { crate::mixer::decode(&pigment_latent) };
+        let color = self.model().decode(&pigment_latent);
         let total: f32 = parts.iter().map(|p| p.1).sum();
         let drying = parts.iter().map(|&(i, f)| self.drying_of(&self.tubes[i]) * f).sum::<f32>() / total.max(1e-9);
         let (mut oil, mut packed, mut floor) = (0.0, 0.0, 0.0);
@@ -420,7 +443,7 @@ impl Palette {
         let oil_volume = if total > 1e-9 && oil > 1e-9 { oil / total } else { OIL_VOLUME };
         Mixture {
             pigment_latent, spectral_films: self.engine >= crate::PIGMENT_MIXER && self.glaze_film,
-            volume_latent: self.engine >= crate::PIGMENT_MIXER, hiding: hiding_of(luminance(color), scatter),
+            model: self.model(), hiding: hiding_of(luminance(color), scatter),
             parts, color, scatter, stiff, drying, solvent: 0.0, oil_rate: 1.0, packed, floor, oil_volume,
             drain: self.drain, carried_paint: self.carried_paint,
         }
@@ -432,15 +455,16 @@ impl Palette {
             let originals = catalog_ref();
             let pigment = |i: usize| {
                 let t = &self.tubes[i];
+                if self.model() == Model::Ten { return Model::Ten.pigment(&self.lat10[i].0).scaled(crate::COAT_UM / 100.0); }
                 crate::mixer::tube(t.name).or_else(|| {
                     originals.iter().find(|o| o.name == t.name && o.color == t.color && o.hiding == t.hiding).and_then(|_| crate::mixer::tube9(t.name))
                 }).map_or_else(
                     || crate::spectral::SpectralPigment::masstone(t.color, self.scat[i]),
-                    |lat| crate::mixer::pigment9(&lat).scaled(crate::COAT_UM / 100.0),
+                    |lat| self.model().pigment(&lat).scaled(crate::COAT_UM / 100.0),
                 )
             };
             let white = self.tubes.iter().position(|t| t.name == "lead white").map_or_else(
-                || crate::mixer::pigment9(&crate::mixer::tube9("lead white").unwrap()).s.map(|s| s * crate::COAT_UM / 100.0),
+                || self.model().pigment(&crate::mixer::tube9("lead white").unwrap()).s.map(|s| s * crate::COAT_UM / 100.0),
                 |i| pigment(i).s,
             );
             let list: Vec<_> = parts.iter().map(|&(i, f)| (pigment(i), idx(self.tubes[i].name), f)).collect();
@@ -474,9 +498,9 @@ impl Mixture {
         let k = (1.0 - medium).clamp(0.0, 1.5);
         let p = Paint::km(self.color, self.scatter * k.max(1e-3), (self.stiff * k * k).min(1.0));
         Paint {
-            pigment_latent: Some(if self.volume_latent { self.pigment_latent.map(|v| v * k.max(1e-3)) } else { self.pigment_latent }),
-            spectral_films: self.spectral_films, volume_latent: self.volume_latent,
-            parts: if self.carried_paint { self.parts.iter().map(|&(i, f)| (i, f * if self.volume_latent { k.max(1e-3) } else { 1.0 })).collect() } else { Vec::new() },
+            pigment_latent: Some(if self.model.extensive() { self.pigment_latent.map(|v| v * k.max(1e-3)) } else { self.pigment_latent }),
+            spectral_films: self.spectral_films, model: self.model,
+            parts: if self.carried_paint { self.parts.iter().map(|&(i, f)| (i, f * if self.model.extensive() { k.max(1e-3) } else { 1.0 })).collect() } else { Vec::new() },
             solvent: self.solvent, oil: if medium < 0.0 { (1.0 + medium).max(0.1) } else { 1.0 + 1.5 * medium },
             packed: self.packed, floor: self.floor, oil_volume: self.oil_volume, ..p
         }

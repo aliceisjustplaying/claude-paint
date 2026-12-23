@@ -896,7 +896,7 @@ pub fn logged_box(text: &str) -> Result<Option<String>, String> {
 
 pub fn logged_engine(text: &str) -> Result<u32, String> {
     Ok(head_single(text, ENGINE_MARK, |s| s.parse::<u32>().ok().filter(|&v| paint::supported_engine(v)),
-        |l| format!("the log's line {l:?} names no engine this easel has ({ENGINE_MARK} <1 to {}, {}, {} or {}>)", paint::ENGINE, paint::engine7::ENGINE, paint::REACH_END, paint::PIGMENT_MIXER),
+        |l| format!("the log's line {l:?} names no engine this easel has ({ENGINE_MARK} <1 to {}, {}, {}, {} or {}>)", paint::ENGINE, paint::engine7::ENGINE, paint::REACH_END, paint::PIGMENT_MIXER, paint::MEASURED_MIXER),
         &format!("the log names its engine twice ({ENGINE_MARK} lines)"))?.unwrap_or(1))
 }
 
@@ -958,12 +958,12 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     let configured = configured_box()?;
     let Some(text) = log else {
         let mut b = find_box(configured.as_ref().map_or(Palette::fallback_box(), |c| c.0.as_str()))?;
-        (b.engine, b.drain) = (paint::PIGMENT_MIXER, true);
+        (b.engine, b.drain) = (paint::MEASURED_MIXER, true);
         for &(_, _, set) in PALETTE_FLAGS { set(&mut b, true); }
         return Ok(b);
     };
     let (engine, material, adaptive_sweep, drain) = (logged_engine(text)?, logged_material(text)?, head_has(text, "--@ adaptive-sweep"), logged_drain(text));
-    if material != 0 && engine != paint::PIGMENT_MIXER { return Err(format!("the log's {MATERIAL_MARK} line (engine 9's material revision) requires engine 9; this log names engine {engine}; nothing ran")); }
+    if material != 0 && engine < paint::PIGMENT_MIXER { return Err(format!("the log's {MATERIAL_MARK} line (engine 9's material revision) requires engine 9 or later; this log names engine {engine}; nothing ran")); }
     for (on, mark, label) in [(logged_paper(text), PAPER_MARK, "paper-and-pastel"), (drain, DRAIN_MARK, "drain")] {
         if on && engine < 5 { return Err(format!("the log's {mark} line (the {label} switch) is engine 5's and later's; this log names engine {engine}; nothing ran")); }
     }
@@ -983,10 +983,10 @@ pub fn box_for(log: Option<&str>) -> Result<Palette, String> {
     for &(mark, _, set) in PALETTE_FLAGS { set(&mut b, head_has(text, mark)); }
     let e789 = paint::engine7::active(engine);
     for (on, label, mark) in [(b.knife_skim, "knife skim", KNIFE_SKIM_MARK), (b.glaze_film, "glaze film", GLAZE_FILM_MARK), (b.rag_lift, "rag lift", RAG_LIFT_MARK)] {
-        if on && !e789 { return Err(format!("the log's {label} switch ({mark}) requires engine 7, 8 or 9")); }
+        if on && !e789 { return Err(format!("the log's {label} switch ({mark}) requires engine 7 or later")); }
     }
     for (on, mark) in [(b.blend_feather, BLEND_FEATHER_MARK), (b.brush_skim, BRUSH_SKIM_MARK)] {
-        if on && !e789 { return Err(format!("the log's switch {mark:?} requires engine 7, 8 or 9")); }
+        if on && !e789 { return Err(format!("the log's switch {mark:?} requires engine 7 or later")); }
     }
     if b.liquid_film_levels && engine < 4 { return Err(format!("the log's liquid film leveling switch ({LIQUID_FILM_LEVELS_MARK}) requires engine 4 or later")); }
     Ok(b)
@@ -1028,7 +1028,7 @@ mod tests {
     const KNIFE_CANVAS: &str = r#"canvas{size=440, aspect=1.25, linen=15, seed=7, ground={{pile={{"lead white", 3}, {"yellow ochre", 1}}, um=120, apply="knife"}}}"#;
 
     fn as_engine(text: &str, engine: u32) -> String {
-        text.replace(&format!("{ENGINE_MARK} {}", paint::PIGMENT_MIXER), &format!("--@ engine {engine}")).replace(&format!("{MATERIAL_MARK} {}\n", paint::skin::MATERIAL), "")
+        text.replace(&format!("{ENGINE_MARK} {}", paint::MEASURED_MIXER), &format!("--@ engine {engine}")).replace(&format!("{MATERIAL_MARK} {}\n", paint::skin::MATERIAL), "")
     }
     fn state_bytes(s: &Session) -> Vec<u8> { let mut b = Vec::new(); s.canvas().unwrap().write_state(&mut b, "").unwrap(); b }
     fn replay_log(w: usize, log: &str) -> Session {
@@ -1068,7 +1068,7 @@ mod tests {
         ];
         let failing = "b:load(pile{{\"lead white\", 1}}, 0.9)\nb:stroke({{100, 400}, {900, 380}})\nif knife then k = knife{width=8} k:load(pile{{\"vermilion\", 1}}) k:scrape({{300, 300}, {600, 320}}, {pressure=1, angle=0}) end\nwait(60)\nif rag then r = rag() r:wipe({{150, 150}, {850, 160}}) end\nerror('rollback')";
         let after = "b:load(pile{{\"vermilion\", 1}, {\"lead white\", 2}}, 0.7)\nb:stroke({{120, 300}, {880, 330}})\nwait(20)";
-        for engine in [1, 4, 5, paint::engine7::ENGINE, paint::PIGMENT_MIXER] {
+        for engine in [1, 4, 5, paint::engine7::ENGINE, paint::PIGMENT_MIXER, paint::MEASURED_MIXER] {
             let log: String = head.iter().filter(|l| {
                 let l = l.trim();
                 l.starts_with(BOX_MARK) || (engine >= 5 && l == DRAIN_MARK) || (engine >= 7 && !l.starts_with(ENGINE_MARK) && l != PAPER_MARK)
@@ -1116,13 +1116,13 @@ mod tests {
         let c = live.canvas().unwrap();
         assert!(c.knife_skim() && c.blend_feather() && c.brush_skim() && c.rag_lift() && c.glaze_film() && c.liquid_film_levels() && c.material() == 0);
         let text = live.program("p");
-        for (log, skims) in [(text.clone(), true), (text.replace(&format!("{KNIFE_SKIM_MARK}\n"), ""), false), (as_engine(&text, 7), true)] {
+        for (log, skims) in [(text.clone(), true), (text.replace(&format!("{KNIFE_SKIM_MARK}\n"), ""), false), (as_engine(&text, 7), true), (as_engine(&text, paint::PIGMENT_MIXER), true)] {
             let replay = replay_log(160, &log);
             assert_eq!((replay.canvas().unwrap().knife_skim(), replay.program("p")), (skims, log.clone()));
             let restored = Canvas::read_state(&mut &state_bytes(&replay)[..]).unwrap().0;
             assert_eq!((restored.engine(), restored.knife_skim()), (logged_engine(&log).unwrap(), skims));
         }
-        assert!(box_for(Some(&text.replace(&format!("{ENGINE_MARK} {}", paint::PIGMENT_MIXER), "--@ engine 5"))).is_err());
+        assert!(box_for(Some(&text.replace(&format!("{ENGINE_MARK} {}", paint::MEASURED_MIXER), "--@ engine 5"))).is_err());
         let mat_log = text.replacen(&format!("\n\n{MARK} 1\n"), &format!("\n{MATERIAL_MARK} {}\n\n{MARK} 1\n", paint::skin::MATERIAL), 1);
         assert_eq!((replay_log(160, &mat_log).canvas().unwrap().material(), &state_bytes(&replay_log(160, &mat_log))[..8]), (paint::skin::MATERIAL, &b"PAINTC22"[..]));
     }

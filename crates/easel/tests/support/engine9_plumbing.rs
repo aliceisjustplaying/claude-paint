@@ -121,8 +121,8 @@ fn engine_switches_keep_the_universal_pigment_representation() {
     let switched = c.with_engine(PIGMENT_MIXER);
     let expanded = floats(&switched, "wet.lat");
     assert_eq!(latent.len() % mixer::LEGACY_LATENT_SIZE, 0);
-    assert_eq!(expanded.len(), latent.len() / mixer::LEGACY_LATENT_SIZE * mixer::LATENT_SIZE);
-    for (new, old) in expanded.chunks_exact(mixer::LATENT_SIZE).zip(latent.chunks_exact(mixer::LEGACY_LATENT_SIZE)) {
+    assert_eq!(expanded.len(), latent.len() / mixer::LEGACY_LATENT_SIZE * mixer::NINE_LATENT_SIZE);
+    for (new, old) in expanded.chunks_exact(mixer::NINE_LATENT_SIZE).zip(latent.chunks_exact(mixer::LEGACY_LATENT_SIZE)) {
         assert_eq!(&new[..mixer::LEGACY_LATENT_SIZE], old);
         assert!(new[mixer::LEGACY_LATENT_SIZE..].iter().all(|&v| v == 0.0));
     }

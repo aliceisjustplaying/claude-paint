@@ -154,7 +154,7 @@ macro_rules! canvas_flag_switches {
 }
 
 #[inline]
-fn is_skim_engine(v: u32) -> bool { matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER) }
+fn is_skim_engine(v: u32) -> bool { matches!(v, crate::engine7::ENGINE | crate::REACH_END | crate::PIGMENT_MIXER | crate::MEASURED_MIXER) }
 
 impl Canvas {
     pub fn new(width_px: usize, aspect: f32, ground: Rgb) -> Self {

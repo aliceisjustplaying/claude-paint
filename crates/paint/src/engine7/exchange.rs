@@ -6,7 +6,7 @@ use super::window::{self, COVER, CURE, HIDE0, Hit, LAT0, PACK, SOLV, VOL, Window
 use crate::bristle::{Bounds, Bristle, Clip, HitScratch, Surf, Tool, WET_REACH, capsule_cover, fine_cover, ghost_step, grow, mix_cure};
 use crate::smoothstep;
 use crate::surface::COAT_UM;
-use crate::wet::{LAT, Latent, Prop, mix_into_n};
+use crate::wet::{Latent, Prop, mix_into_n};
 
 #[inline(always)] fn floor(x: f32) -> f32 { let t = x as i32 as f32; if t > x { t - 1.0 } else { t } }
 #[inline(always)] fn ramp(e0: f32, inv: f32, x: f32) -> f32 { let t = ((x - e0) * inv).max(0.0).min(1.0); t * t * (3.0 - 2.0 * t) }
@@ -54,7 +54,7 @@ pub(crate) unsafe fn exchange_with(sf: Surf, br: &mut Bristle, tool: &Tool, a: (
 unsafe fn contact(sf: Surf, br: &mut Bristle, tool: &Tool, a: (f32, f32), b: (f32, f32), rb: f32, reach: f32, full: f32, dep: Option<f32>, excl: f32, clip: Option<Clip<'_>>, id: u32, bounds: &mut Bounds, lim: Rect, win: &mut Window) -> Option<()> {
     unsafe {
         let sf = &sf;
-        let (lat_len, (w, h), (ox, oy, bw_buf), s) = (if sf.volume_latent { LAT } else { crate::mixer::LEGACY_LATENT_SIZE }, (sf.fw, sf.fh), (sf.ox, sf.oy, sf.w), sf.scale);
+        let (lat_len, (w, h), (ox, oy, bw_buf), s) = (sf.model.latent_len(), (sf.fw, sf.fh), (sf.ox, sf.oy, sf.w), sf.scale);
         let px_area = 1.0 / (s * s);
         let (cx0, cy0) = ((floor(a.0.min(b.0) - rb - 1.0).max(0.0)) as usize, (floor(a.1.min(b.1) - rb - 1.0).max(0.0)) as usize);
         let (cx1, cy1) = (((-floor(-(a.0.max(b.0) + rb + 1.0))).max(0.0) as usize).min(w), ((-floor(-(a.1.max(b.1) + rb + 1.0))).max(0.0) as usize).min(h));

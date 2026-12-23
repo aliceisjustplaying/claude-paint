@@ -2,7 +2,7 @@
 
 use crate::canvas::Canvas;
 use crate::surface::COAT_UM;
-use crate::wet::{LAT, Latent, Prop, mix_into_n};
+use crate::wet::{Latent, Prop, mix_into_n};
 use rayon::prelude::*;
 
 pub const STROKE_FILM_UM: f32 = 6.0;
@@ -107,7 +107,7 @@ impl Canvas {
         let drain = self.drain;
         let soaks = drain && self.engine >= 4 && self.absorb_any;
         let e9 = self.engine >= crate::PIGMENT_MIXER;
-        let lat_len = if e9 { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
+        let lat_len = crate::mixer::Model::of(self.engine).latent_len();
         let dx = self.px_mm();
         let px2 = dx * dx;
         let timed = self.wet.clock.px.len() == w * h;

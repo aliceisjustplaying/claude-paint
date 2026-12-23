@@ -6,7 +6,7 @@ use crate::rng::{Rng, hash2};
 use crate::smoothstep;
 use crate::surface::{COAT_UM, vnoise as vn};
 use crate::tally::{Tally, pace as hand};
-use crate::wet::{LAT, Latent, Prop};
+use crate::wet::{Latent, Prop};
 use std::collections::VecDeque;
 
 pub mod pace {
@@ -220,7 +220,7 @@ impl Canvas {
         let peaks = local_max(&surf, bw, by1 - by0, rb);
         rag.evaporate(self.now_min());
         let (d, e3) = (rag.damp.clamp(0.0, 1.0), self.engine >= 3);
-        let lat_len = if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE };
+        let lat_len = crate::mixer::Model::of(self.engine).latent_len();
         let (reach, wick) = if e3 {
             (SAG_UM * (0.25 + 1.5 * p) * (1.0 + DAMP_REACH * d), WICK + (1.0 - WICK) * (DAMP_WICK * d).min(1.0))
         } else { (SAG_UM * (0.25 + 1.5 * p), WICK) };
@@ -335,7 +335,7 @@ impl Canvas {
 
     fn rag_lay(&mut self, i: usize, v: f32, pl: &Pool, solv_um: f32) {
         let t = self.wet.vol[i] + v;
-        let (a, lat_len) = (v / t, if self.engine >= crate::PIGMENT_MIXER { LAT } else { crate::mixer::LEGACY_LATENT_SIZE });
+        let (a, lat_len) = (v / t, crate::mixer::Model::of(self.engine).latent_len());
         let l = &mut self.wet.lat[i];
         l.blend_color(&pl.lat, a, lat_len);
         l.blend_parts(&pl.lat, a);

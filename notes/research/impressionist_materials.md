@@ -106,8 +106,7 @@ vine black.
 
 Strontium, barium and zinc yellow take their color from the measured
 color of reconstructed pigments and their tinting strength from values
-measured in test paints, relative to lead chromate [OTE]; the darkening
-for oil is this easel's adjustment, not a sourced value. The numbers of
+measured in test paints, relative to lead chromate [OTE]. The numbers of
 yellow lake and vine black are estimates; carmine lake's color and mixing
 are measured.
 

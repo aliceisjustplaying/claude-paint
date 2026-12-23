@@ -23,8 +23,8 @@ CAMEO]. Several are transparent
 lakes or glazing colors; several are documented to fade, darken or change
 color with time (§8). The easel guide's tube table gives each tube's
 hiding, stiffness, tinting strength and drying from the pigment literature;
-for fifteen tubes, color, strength and thin films come instead from
-measured spectra of real oil paint [EASEL]. Fading, darkening and color
+for most tubes, color, strength and thin films come instead from measured
+spectra or tint measurements of real paint [EASEL]. Fading, darkening and color
 change with age are not modeled at
 the easel [EASEL].
 

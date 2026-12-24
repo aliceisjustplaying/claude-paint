@@ -38,7 +38,7 @@ import { registerEaselTools } from "./easel-tools.ts";
 import vision from "./vision.ts";
 import { imageHistory } from "./image-history.ts";
 import { requestTokens, retryablePerMinuteQuota, TokenPace, tokensPerMinuteFromEnv } from "./pace.ts";
-import { limitWaitFromEnv, limitWaitMs, usageLimit } from "./limits.ts";
+import { limitWaitFromEnv, limitWaitMs, sleepForLimit, usageLimit } from "./limits.ts";
 import { alreadyReviewed, askCritic, CRITIQUE, criticFromEnv, leaveNote, passagesToTakeUp, sittingCritique, TO_CRITIC, visitReport } from "./visit.ts";
 import { isFinished } from "./finish.ts";
 import { registerInbox } from "./inbox.ts";
@@ -215,6 +215,15 @@ export default function painter(pi: ExtensionAPI) {
 	// the errored response is left out of the model's context (a context_edit; the session file
 	// keeps it), so the next request is the conversation as it was before the limit
 	pi.on("agent_before_settle", async (event, ctx) => {
+		const last = event.context.contextEntries.at(-1);
+		const m = last?.sourceEntry.type === "message"
+			? (last.sourceEntry as { message: { role?: string; stopReason?: string; errorMessage?: string } }).message
+			: undefined;
+		// A later extension (e.g. pi-black) may rewrite errorMessage after painter.ts's message_end ran.
+		if (!pendingLimit && m?.role === "assistant" && m.stopReason === "error" && usageLimit(m.errorMessage)) {
+			limited = { text: m.errorMessage!, since: limited?.since ?? Date.now() };
+			pendingLimit = true;
+		}
 		if (!pendingLimit || !limited) {
 			// the end of the sitting: the critic's visit (not after a usage limit, after finish_painting,
 			// or when the canvas has not changed since the last completed visit)
@@ -225,7 +234,7 @@ export default function painter(pi: ExtensionAPI) {
 					pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", skipped: "canvas-unchanged" });
 				} else {
 					try {
-						const { notes, labels } = await visitReport(studio, critic, "sitting", ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal);
+						const { notes, labels } = await visitReport(studio, critic, "sitting", ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal, "pi", limitWait);
 						pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", notes, ...(labels ? { labels } : {}) });
 					} catch (e) {
 						pi.appendEntry?.("claude-paint-critic", { occasion: "sitting", error: (e as Error).message });
@@ -237,8 +246,6 @@ export default function painter(pi: ExtensionAPI) {
 		}
 		pendingLimit = false;
 		const wait = limitWaitMs(limited.text, limited.since, Date.now(), limitWait);
-		const last = event.context.contextEntries.at(-1);
-		const m = last?.sourceEntry.type === "message" ? (last.sourceEntry as { message: { role?: string; stopReason?: string } }).message : undefined;
 		if (wait === undefined || !last || m?.role !== "assistant" || m.stopReason !== "error") {
 			console.error(`painter: usage limit since ${new Date(limited.since).toISOString()}; settling on it`);
 			return undefined;
@@ -246,16 +253,7 @@ export default function painter(pi: ExtensionAPI) {
 		const signal = ctx.signal ? AbortSignal.any([sitting.signal, ctx.signal]) : sitting.signal;
 		if (signal?.aborted) return undefined;
 		console.error(`painter: usage limit; asking again in ${Math.round(wait / 60_000)} min`);
-		await new Promise<void>((resolve) => {
-			const done = () => {
-				clearTimeout(timer);
-				signal?.removeEventListener("abort", done);
-				resolve();
-			};
-			const timer = setTimeout(done, wait);
-			signal?.addEventListener("abort", done, { once: true });
-		});
-		if (signal?.aborted) return undefined;
+		if (!(await sleepForLimit(wait, signal)) || signal?.aborted) return undefined;
 		return { entries: [{ type: "context_edit" as const, targetId: last.sourceEntry.id, replacement: null }], continue: true };
 	});
 
@@ -278,7 +276,7 @@ export default function painter(pi: ExtensionAPI) {
 						throw new Error(`ask_critic: you have already asked the critic ${MAX_ASKS_PER_SITTING} times in this sitting; end this sitting to return with fresh eyes and the end-of-sitting critic visit`);
 					}
 					if (p.note?.trim()) leaveNote(studio, critic, p.note);
-					const reply = await askCritic(studio, critic, signal ? AbortSignal.any([sitting.signal, signal]) : sitting.signal);
+					const reply = await askCritic(studio, critic, signal ? AbortSignal.any([sitting.signal, signal]) : sitting.signal, "pi", limitWait);
 					askCount += 1;
 					return reply;
 				},

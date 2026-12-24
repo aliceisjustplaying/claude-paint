@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 
 const hooks = registerHooks({
 	resolve(specifier, context, nextResolve) {
-		const source = specifier === "@earendil-works/pi-ai" ? "export const Type = {};"
+		const source = specifier === "@earendil-works/pi-ai" ? "export const Type = { Object: x => x, Optional: x => x, String: () => ({}) };"
 			: specifier === "@earendil-works/pi-coding-agent" ? "export class AgentSession {} export const createReadToolDefinition = () => ({}); export const defineTool = x => x;"
 			: specifier === "./easel-tools.ts" ? "export const registerEaselTools = () => {};" : undefined;
 		return source ? { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true } : nextResolve(specifier, context);
@@ -198,4 +198,38 @@ test("monthly usage-limit waits schedule bounded timers without retrying immedia
 			}
 		});
 	}
+});
+
+test("a usage limit rewritten after painter message_end still waits instead of running a critic visit", async (t) => {
+	for (const key of Object.keys(process.env).filter((key) => key.startsWith("PAINTER_"))) t.mock.env(key, undefined);
+	const resetIso = "2026-12-24T02:40:00.000Z";
+	const nowMs = Date.parse("2026-12-24T02:10:00.000Z");
+	t.mock.method(Date, "now", () => nowMs);
+	const handlers: Record<string, (...args: any[]) => any> = {};
+	const entries: unknown[] = [];
+	process.env.PAINTER_CRITIC = JSON.stringify({ args: [], dir: "/nonexistent-must-not-run" });
+	painter({ on: (name, handler) => { handlers[name] = handler; }, registerTool() {}, appendEntry: (...a: unknown[]) => entries.push(a) } as never);
+	// painter.ts's message_end sees only the raw 429 before a later extension rewrites errorMessage.
+	handlers.message_end({ message: { role: "assistant", stopReason: "error", errorMessage: '429 {"type":"error","error":{"type":"rate_limit_error"}}' } });
+	const rewritten = {
+		role: "assistant",
+		stopReason: "error",
+		errorMessage: `Account quota exceeded: 5-hour subscription usage limit reached (resets ${resetIso}). 429 {}`,
+	};
+	let waitMs: number | undefined;
+	t.mock.method(globalThis, "setTimeout", ((cb: () => void, ms?: number) => {
+		waitMs = ms;
+		cb();
+		return {} as ReturnType<typeof setTimeout>;
+	}) as typeof setTimeout);
+	const result = await handlers.agent_before_settle(
+		{ context: { contextEntries: [{ sourceEntry: { type: "message", id: "rewritten-limit", message: rewritten } }] } },
+		{},
+	);
+	assert.equal(waitMs, 31 * 60_000);
+	assert.deepEqual(result, {
+		entries: [{ type: "context_edit", targetId: "rewritten-limit", replacement: null }],
+		continue: true,
+	});
+	assert.deepEqual(entries, []);
 });

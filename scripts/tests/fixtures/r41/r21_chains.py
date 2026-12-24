@@ -25,6 +25,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from painting_chunks import count_painting_effects
@@ -860,27 +861,53 @@ def retry_hint(text):
 
 
 def usage_limit(text):
-    """Whether a provider error is a usage limit that resets with time (OpenCode Go's 5-hour,
-    weekly and monthly windows), not a crash. An empty balance (Google's 402 "credits are
-    depleted") is not: waiting doesn't refill it."""
-    return bool(re.search(r"GoUsageLimitError|FreeUsageLimitError|usage limit (exceeded|reached)", text, re.I))
+    """Whether a provider error is a usage limit that resets with time (OpenCode Go, Claude
+    subscription 5-hour/7-day, or ChatGPT/Codex usage windows), not a crash. An empty balance
+    (Google's 402 "credits are depleted" or Anthropic's "account credits exhausted") is not:
+    waiting doesn't refill it."""
+    return bool(re.search(
+        r"GoUsageLimitError|FreeUsageLimitError|\busage limit (?:exceeded|reached)\b"
+        r"|\busage_limit_reached\b|\bhit (?:your |the )?(?:[\w-]+\s+)?usage limit\b"
+        r"|\bsubscription_sharing_usage_limit_exceeded\b",
+        text, re.I))
 
 
-def limit_reset_s(text):
-    """Seconds until a usage limit resets, from "Resets in 2hr 15min" (or "Resets in 2 days"), or None."""
-    m = re.search(r"resets? in ((?:\s*[\d.]+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b)+)", text, re.I)
+def limit_reset_at(text):
+    """Epoch seconds when a usage limit resets from an ISO timestamp like
+    "(resets 2026-12-24T02:40:00.000Z)", or None."""
+    m = re.search(r"\bresets?(?:\s+at)?\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))", text, re.I)
     if not m:
         return None
-    unit = {"d": 86400, "h": 3600, "m": 60, "s": 1}
-    return sum(float(v) * unit[u[0].lower()] for v, u in re.findall(r"([\d.]+)\s*([a-z]+)", m.group(1), re.I))
+    try:
+        return datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def limit_reset_s(text, now=None):
+    """Seconds until a usage limit resets, from "Resets in 2hr 15min", "Try again in ~42 min",
+    or an ISO timestamp like "(resets 2026-12-24T02:40:00.000Z)", or None."""
+    m = re.search(
+        r"(?:resets?|try again) in ~?((?:\s*[\d.]+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b)+)",
+        text, re.I)
+    if m:
+        unit = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+        return sum(float(v) * unit[u[0].lower()] for v, u in re.findall(r"([\d.]+)\s*([a-z]+)", m.group(1), re.I))
+    at = limit_reset_at(text)
+    if at is not None:
+        return max(0.0, at - (time.time() if now is None else now))
+    return None
 
 
 def first_probe_wait(text, ended, now):
     """Seconds before the first probe after a sitting that ended on a usage limit at `ended`
-    (epoch s): the reset time the error named (or LIMIT_PROBE_S), less the time since then (a
-    resumed runner asks at once when that has passed)."""
-    reset = limit_reset_s(text)
-    return max(0.0, (reset + 60 if reset else LIMIT_PROBE_S) - (now - ended))
+    (epoch s): the reset time the error named (or LIMIT_PROBE_S), less the time since then for
+    relative durations (a resumed runner asks at once when that has passed)."""
+    at = limit_reset_at(text)
+    if at is not None:
+        return max(0.0, at + 60 - now)
+    reset = limit_reset_s(text, now=now)
+    return max(0.0, (reset + 60 if reset is not None else LIMIT_PROBE_S) - (now - ended))
 
 
 # A probe error that waiting won't fix: how the provider is used (key, credit, model, request), not
@@ -977,7 +1004,7 @@ def wait_out_limit(m, tag, text, ended):
         if state == "limited":
             log(f"{tag}: still limited (attempt {attempt}): {gist(what, 80)}")
             reset = limit_reset_s(what)
-            wait = reset + 60 if reset else LIMIT_PROBE_S
+            wait = reset + 60 if reset is not None else LIMIT_PROBE_S
         else:
             log(f"{tag}: PROBE FAILED (attempt {attempt}), not a recovery: {what}")
             wait = LIMIT_PROBE_S

@@ -830,6 +830,80 @@ class HouseCleanupTests(unittest.TestCase):
                 self.assertEqual(log.call_count, 1)
                 self.assertIn("WATCHDOG stopped 424242", log.call_args.args[0])
 
+    def test_usage_limit_parses_iso_resets_and_codex_limits_without_double_subtracting(self):
+        claude = (
+            'Account quota exceeded: 5-hour subscription usage limit reached '
+            '(resets 2026-12-24T02:40:00.000Z). 429 {"type":"error","error":{"type":"rate_limit_error"}}'
+        )
+        codex = "You have hit your ChatGPT usage limit (pro plan). Try again in ~42 min."
+        reset_epoch = 1798080000.0  # 2026-12-24T02:40:00Z
+        for path in self.runners:
+            with self.subTest(runner=str(path)):
+                runner = self.runner(path)
+                self.assertTrue(runner.usage_limit(claude))
+                self.assertTrue(runner.usage_limit(codex))
+                self.assertTrue(runner.usage_limit("subscription_sharing_usage_limit_exceeded"))
+                self.assertFalse(runner.usage_limit("Account quota exceeded: account credits exhausted. 429 {}"))
+                self.assertFalse(runner.usage_limit("Account quota exceeded: account credits required. 429 {}"))
+                self.assertFalse(runner.usage_limit("subscription_sharing_workplace_individual_usage_limit_exceeded"))
+                # Relative reset subtracts elapsed time since sitting ended.
+                self.assertEqual(runner.limit_reset_s(codex), 42 * 60)
+                self.assertEqual(runner.first_probe_wait(codex, ended=1000, now=1600), 42 * 60 + 60 - 600)
+                # Absolute ISO reset waits until reset + 60s from `now`, even after a runner restart.
+                ended = reset_epoch - 36 * 60
+                restarted = ended + 5 * 60
+                self.assertAlmostEqual(runner.limit_reset_s(claude, now=ended), 36 * 60)
+                self.assertAlmostEqual(runner.first_probe_wait(claude, ended=ended, now=ended), 37 * 60)
+                self.assertAlmostEqual(runner.first_probe_wait(claude, ended=ended, now=restarted), 32 * 60)
+                self.assertEqual(runner.first_probe_wait(claude, ended=ended, now=reset_epoch + 120), 0.0)
+                # Past ISO reset on a live probe waits 60s instead of falling back to 30m.
+                self.assertEqual(runner.limit_reset_s(claude, now=reset_epoch + 5), 0.0)
+
+    def test_continued_sitting_after_usage_limit_tracks_painted_state(self):
+        for i, path in enumerate(self.runners):
+            with self.subTest(runner=str(path)):
+                runner = self.runner(path)
+                rd = self.root / f"limit-continue-{i}"
+                rd.mkdir()
+                self.effects(runner, ["canvas{}", "mark()"], [1, 3])
+                session = self.root / f"limit-{i}.jsonl"
+                session.write_text(json.dumps({"message": {"role": "assistant", "stopReason": "stop", "content": []}}) + "\n")
+                sittings = [dict(
+                    sitting=1, part=1, status="limited", start="2026-12-24 01:50:00", end="2026-12-24 02:04:00",
+                    chunks_before=1, chunks_after=2, effects_before=1, effects_after=3,
+                    sessions=[str(session)], worked=True,
+                    error="Account quota exceeded: 5-hour subscription usage limit reached (resets 2026-12-24T02:40:00.000Z).",
+                )]
+                runner.save_sittings(rd, 1, sittings)
+                seen_env = {}
+
+                def fake_run(cmd, cwd, out, err, env=None):
+                    seen_env.update(env or {})
+                    if cmd[-1] == runner.CONTINUE_MESSAGE:
+                        out.write_text("Done painting for now.")
+                    else:
+                        marker = cwd / "out/easel/finished.json"
+                        marker.parent.mkdir(parents=True, exist_ok=True)
+                        marker.write_text('{"at": "2026-12-24T02:50:00Z"}\n')
+                        out.write_text("Finished.")
+                    err.write_text("")
+                    return 0
+
+                (self.studio / "out/easel/finished.json").unlink(missing_ok=True)
+                with patch.object(runner, "log"), \
+                     patch.object(runner, "LANES", {"OPUS": {"model": runner.OPUS}}), \
+                     patch.object(runner, "wait_out_limit", return_value=True) as waited, \
+                     patch.object(runner, "open_easel", return_value=True), \
+                     patch.object(runner, "close_easel", return_value=None), \
+                     patch.object(runner, "stop_leftovers"), \
+                     patch.object(runner, "session_dir", return_value=self.root), \
+                     patch.object(runner, "run", side_effect=fake_run):
+                    saved = runner.paint("OPUS", 1, self.studio, rd)
+                waited.assert_called_once()
+                self.assertEqual(seen_env.get("PAINTER_SITTING_PAINTED"), "1")
+                self.assertEqual([s["status"] for s in saved], ["limited", "completed", "completed"])
+                self.assertEqual(saved[1]["part"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

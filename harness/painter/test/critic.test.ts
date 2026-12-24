@@ -226,6 +226,85 @@ esac
 	await assert.rejects(visit(s, config(), "sitting", undefined, pi), { message: "None of the critics could visit." });
 });
 
+test("critics wait out a subscription usage limit until its ISO reset instead of dropping from the council", async (t) => {
+	const s = studio();
+	const dir = scratch("council-limit-");
+	const pi = join(dir, "pi");
+	writeFileSync(join(s, "out/easel/painting/committed.lua"), "unchanged");
+	const resetIso = "2026-12-24T02:40:00.000Z";
+	const nowMs = Date.parse("2026-12-24T02:10:00.000Z");
+	t.mock.method(Date, "now", () => nowMs);
+	const realSetTimeout = globalThis.setTimeout;
+	const waits: number[] = [];
+	t.mock.method(globalThis, "setTimeout", ((cb: () => void, ms?: number, ...args: unknown[]) => {
+		if (ms === 31 * 60_000) {
+			waits.push(ms);
+			return realSetTimeout(cb, 0);
+		}
+		return realSetTimeout(cb, ms, ...(args as []));
+	}) as typeof setTimeout);
+	writeFileSync(pi, `#!/bin/sh
+case "$*" in
+  *opus*)
+    if [ ! -f opus.retried ]; then
+      touch opus.retried
+      echo 'Account quota exceeded: 5-hour subscription usage limit reached (resets ${resetIso}). 429 {"type":"error"}' >&2
+      exit 1
+    fi
+    printf 'Verdict: not finished\\n\\nDeepen the shadow.\\n'
+    ;;
+  *fable*)
+    if [ ! -f fable.retried ]; then
+      touch fable.retried
+      echo 'Account quota exceeded: 5-hour subscription usage limit reached (resets ${resetIso}). 429 {"type":"error"}' >&2
+      exit 1
+    fi
+    printf 'Verdict: not finished\\n\\nTighten the horizon.\\n'
+    ;;
+  *)
+    printf 'Verdict: finished\\n\\nHolds well.\\n'
+    ;;
+esac
+`, { mode: 0o755 });
+	const council = [
+		{ label: "Opus 5.6", args: ["opus"] },
+		{ label: "Fable 5.2", args: ["fable"] },
+		{ label: "Astra 6.3", args: ["astra"] },
+	];
+	const { notes, verdicts } = await visitReport(s, { dir, args: [], council }, "sitting", undefined, pi);
+	assert.deepEqual(waits, [31 * 60_000, 31 * 60_000]);
+	assert.match(notes, /Three independent readings in random order\./);
+	assert.doesNotMatch(notes, /Visit unavailable/);
+	assert.deepEqual([...verdicts].sort(), ["finished", "not finished", "not finished"]);
+	const log = readFileSync(join(dir, "visits.log"), "utf8");
+	assert.match(log, /Opus 5\.6: usage limit; trying again in 31 min/);
+	assert.match(log, /Fable 5\.2: usage limit; trying again in 31 min/);
+	assert.match(log, /Opus 5\.6: ok/);
+	assert.match(log, /Fable 5\.2: ok/);
+	assert.match(log, /Astra 6\.3: ok/);
+	// Give-up ceiling: a critic whose limit never clears settles as failed instead of hanging forever.
+	writeFileSync(pi, `#!/bin/sh
+echo 'Account quota exceeded: 5-hour subscription usage limit reached (resets ${resetIso}).' >&2
+exit 1
+`, { mode: 0o755 });
+	await assert.rejects(visit(s, { dir, args: [] }, "sitting", undefined, pi, { probeMs: 1_000, giveUpMs: 0 }), /5-hour subscription usage limit/);
+	// Cancellation during a quota wait aborts promptly and preserves prior notes.
+	const prior = readFileSync(join(s, "notes/critic.md"), "utf8");
+	let limitTimerFired = false;
+	const controller = new AbortController();
+	t.mock.method(globalThis, "setTimeout", ((cb: () => void, ms?: number, ...args: unknown[]) => {
+		if (ms === 31 * 60_000) {
+			const handle = realSetTimeout(() => { limitTimerFired = true; cb(); }, 60_000);
+			realSetTimeout(() => controller.abort(), 10);
+			return handle;
+		}
+		return realSetTimeout(cb, ms, ...(args as []));
+	}) as typeof setTimeout);
+	await assert.rejects(visit(s, { dir, args: [] }, "sitting", controller.signal, pi), /Operation aborted/);
+	assert.equal(limitTimerFired, false);
+	assert.equal(readFileSync(join(s, "notes/critic.md"), "utf8"), prior);
+});
+
 test("a visit's reply comes from its session when pi printed nothing", async () => {
 	const s = studio();
 	const dir = scratch("critic-session-");

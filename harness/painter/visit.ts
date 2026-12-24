@@ -17,6 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realp
 import { dirname, join, relative, sep } from "node:path";
 import { studioPath } from "./easel-client.ts";
 import { JOURNAL, OPEN_PASSAGES, openPassages } from "./journal.ts";
+import { LIMIT_WAIT, limitWaitFromEnv, limitWaitMs, sleepForLimit, usageLimit, type LimitWait } from "./limits.ts";
 import { notePath, publishNotes } from "./note-publication.ts";
 import { quote } from "./summary.ts";
 
@@ -198,6 +199,23 @@ export function sessionReply(sessions: string): string | undefined {
 	return undefined;
 }
 
+function sessionError(sessions: string): string | undefined {
+	if (!existsSync(sessions)) return undefined;
+	for (const f of readdirSync(sessions).filter((f) => f.endsWith(".jsonl")).sort().reverse()) {
+		for (const line of readFileSync(join(sessions, f), "utf8").split("\n").reverse()) {
+			let m: { role?: string; stopReason?: string; errorMessage?: string } | undefined;
+			try {
+				m = JSON.parse(line).message;
+			} catch {
+				continue;
+			}
+			if (m?.role !== "assistant") continue;
+			return m.stopReason === "error" ? (m.errorMessage || "error") : undefined;
+		}
+	}
+	return undefined;
+}
+
 /** Keep the painter's note to the critic (ask_critic's note) for this and later visits. */
 export function leaveNote(studio: string, critic: Critic, note: string): void {
 	mkdirSync(critic.dir, { recursive: true });
@@ -208,22 +226,47 @@ export function leaveNote(studio: string, critic: Critic, note: string): void {
 	]);
 }
 
-async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number, host?: Member["host"]) {
-	const attempt = (dir: string) => runReview(studio, critic, occasion, signal, pi, dir, visitNumber, host);
-	try {
-		return await attempt(sessions);
-	} catch (error) {
-		// Codex can reject a token while Pi still sees over a day left on it.
-		const codex = critic.args.some((arg, i) => arg === "--provider" && critic.args[i + 1] === "openai-codex");
-		if (host || !codex || signal?.aborted || !/authentication token has expired/i.test(String(error))) throw error;
-		const refreshed = await new Promise<boolean>(resolve => {
-			const auth = spawn(pi, ["auth", "print-bearer-token", "--provider", "openai-codex", "--min-expiry", "48h"],
-				{ cwd: studio, stdio: "ignore", signal, timeout: 30000 });
-			auth.on("error", () => resolve(false));
-			auth.on("close", code => resolve(code === 0));
-		});
-		if (!refreshed || signal?.aborted) throw error;
-		return attempt(join(sessions, "retry"));
+async function review(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number, host?: Member["host"], limitWait: LimitWait = LIMIT_WAIT, label?: string) {
+	let attempt = 0;
+	let refreshedAuth = false;
+	let limitSince: number | undefined;
+	while (true) {
+		const dir = attempt === 0 ? sessions : join(sessions, `retry-${attempt}`);
+		try {
+			return await runReview(studio, critic, occasion, signal, pi, dir, visitNumber, host);
+		} catch (error) {
+			if (signal?.aborted) throw error;
+			const e = error as Error & { stderr?: string; stdout?: string };
+			const limitText = [e.message, e.stderr, e.stdout].find((text) => usageLimit(text));
+			if (limitText) {
+				const now = Date.now();
+				limitSince ??= now;
+				const wait = limitWaitMs(limitText, limitSince, now, limitWait);
+				const who = label ? `${label}: ` : "";
+				if (wait === undefined) {
+					console.error(`critic: ${who}usage limit since ${new Date(limitSince).toISOString()}; giving up`);
+					throw error;
+				}
+				const mins = Math.round(wait / 60_000);
+				console.error(`critic: ${who}usage limit; trying again in ${mins} min`);
+				appendFileSync(join(critic.dir, "visits.log"), `${stamp()} ${occasion}: ${who}usage limit; trying again in ${mins} min\n`);
+				if (!(await sleepForLimit(wait, signal)) || signal?.aborted) throw new Error("Operation aborted");
+				attempt += 1;
+				continue;
+			}
+			// Codex can reject a token while Pi still sees over a day left on it.
+			const codex = critic.args.some((arg, i) => arg === "--provider" && critic.args[i + 1] === "openai-codex");
+			if (refreshedAuth || host || !codex || !/authentication token has expired/i.test(String(error))) throw error;
+			refreshedAuth = true;
+			const refreshed = await new Promise<boolean>(resolve => {
+				const auth = spawn(pi, ["auth", "print-bearer-token", "--provider", "openai-codex", "--min-expiry", "48h"],
+					{ cwd: studio, stdio: "ignore", signal, timeout: 30000 });
+				auth.on("error", () => resolve(false));
+				auth.on("close", code => resolve(code === 0));
+			});
+			if (!refreshed || signal?.aborted) throw error;
+			attempt += 1;
+		}
 	}
 }
 
@@ -259,8 +302,15 @@ async function runReview(studio: string, critic: Critic, occasion: Occasion, sig
 	}));
 	const failure = signal?.aborted ? "Operation aborted"
 		: timedOut ? "critic timed out after 20 minutes and was stopped"
-		: code !== 0 || !reply ? `the critic couldn't visit: ${err.trim().split("\n").at(-1) || `exit ${code}`}` : undefined;
-	if (failure) throw new Error(failure);
+		: code !== 0 || !reply
+			? `the critic couldn't visit: ${(code !== 0 ? sessionError(sessions) : undefined) || err.trim().split("\n").at(-1) || (code !== 0 ? out.trim().split("\n").at(-1) : "") || `exit ${code}`}`
+			: undefined;
+	if (failure) {
+		const error = new Error(failure) as Error & { stderr?: string; stdout?: string };
+		error.stderr = err;
+		error.stdout = out;
+		throw error;
+	}
 	return { reply, err, chars: out.trim().length };
 }
 
@@ -269,8 +319,8 @@ function countWord(n: number, capital = false): string {
 	return capital ? word[0].toUpperCase() + word.slice(1) : word;
 }
 
-async function reports(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number) {
-	if (!critic.council) return { ...await review(studio, critic, occasion, signal, pi, sessions, visitNumber), labels: undefined };
+async function reports(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi: string, sessions: string, visitNumber: number, limitWait: LimitWait) {
+	if (!critic.council) return { ...await review(studio, critic, occasion, signal, pi, sessions, visitNumber, undefined, limitWait), labels: undefined };
 	// ask_critic is sequential. Each reader gets its own session, and neither
 	// report is published until both have returned.
 	const canvas = join(studio, "out/easel/painting/committed.lua");
@@ -282,7 +332,7 @@ async function reports(studio: string, critic: Critic, occasion: Occasion, signa
 		[members[i], members[j]] = [members[j], members[i]];
 	}
 	const results = await Promise.allSettled(members.map((member, i) =>
-		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)), visitNumber, member.host)));
+		review(studio, {args: member.args, dir: critic.dir}, occasion, signal, pi, join(sessions, String(i + 1)), visitNumber, member.host, limitWait, member.label)));
 	if (signal?.aborted) throw new Error("Operation aborted");
 	if (!before.equals(readFileSync(canvas))) throw new Error("Canvas changed during review. Ask again on the current painting.");
 	const err = results.map((r, i) => members[i].label + ": " + (r.status === "fulfilled" ? r.value.err || "ok" : String(r.reason))).join("\n");
@@ -302,8 +352,8 @@ async function reports(studio: string, critic: Critic, occasion: Occasion, signa
 }
 
 /** Pi serializes only content to the model. The viewer reads attribution from session metadata. */
-export async function askCritic(studio: string, critic: Critic, signal?: AbortSignal, pi = "pi") {
-	const { notes, labels } = await visitReport(studio, critic, "asked", signal, pi).catch(error => {
+export async function askCritic(studio: string, critic: Critic, signal?: AbortSignal, pi = "pi", limitWait = limitWaitFromEnv()) {
+	const { notes, labels } = await visitReport(studio, critic, "asked", signal, pi, limitWait).catch(error => {
 		if (signal?.aborted) throw error;
 		// Provider errors can contain a model name. The full diagnostic stays in visits.log.
 		throw new Error("The critic could not leave a report.");
@@ -311,18 +361,18 @@ export async function askCritic(studio: string, critic: Critic, signal?: AbortSi
 	return { content: [{ type: "text" as const, text: notes }], details: labels ? { criticLabels: labels } : {} };
 }
 
-export async function visit(studio: string, critic: Critic, occasion: Occasion, signal?: AbortSignal, pi = "pi"): Promise<string> {
-	return (await visitReport(studio, critic, occasion, signal, pi)).notes;
+export async function visit(studio: string, critic: Critic, occasion: Occasion, signal?: AbortSignal, pi = "pi", limitWait = limitWaitFromEnv()): Promise<string> {
+	return (await visitReport(studio, critic, occasion, signal, pi, limitWait)).notes;
 }
 
-export async function visitReport(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi = "pi") {
+export async function visitReport(studio: string, critic: Critic, occasion: Occasion, signal: AbortSignal | undefined, pi = "pi", limitWait = limitWaitFromEnv()) {
 	if (signal?.aborted) throw new Error("Operation aborted");
 	mkdirSync(critic.dir, { recursive: true });
 	const visitNumber = visitCount(critic) + 1;
 	const started = stamp();
 	const sessions = join(critic.dir, "sessions", started);
 	try {
-		const { reply, err, labels, chars } = await reports(studio, critic, occasion, signal, pi, sessions, visitNumber);
+		const { reply, err, labels, chars } = await reports(studio, critic, occasion, signal, pi, sessions, visitNumber, limitWait);
 		const notes = `${HEADER[occasion]}\n\n${reply}\n`;
 		rmSync(notePath(studio, VISIT_FAILED, "ask_critic"), { force: true });
 		publishNotes(studio, "critic", "ask_critic", [

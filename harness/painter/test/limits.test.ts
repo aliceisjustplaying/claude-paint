@@ -7,12 +7,21 @@ import { test } from "node:test";
 import { LIMIT_WAIT, limitResetMs, limitWaitFromEnv, limitWaitMs, usageLimit } from "../limits.ts";
 
 const GO_LIMIT = '429: {"type":"GoUsageLimitError","message":"Go usage limit exceeded"}';
+const CLAUDE_5H_LIMIT = 'Account quota exceeded: 5-hour subscription usage limit reached (resets 2026-12-24T02:40:00.000Z). 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit."}}';
+const CODEX_LIMIT = "You have hit your ChatGPT usage limit (pro plan). Try again in ~42 min.";
 
-test("a usage limit is the runner's: Go's and Zen's limit errors, not an empty balance", () => {
+test("a usage limit is the runner's: Go's, Claude's and Codex's limit errors, not empty credits or admin caps", () => {
 	assert.ok(usageLimit(GO_LIMIT));
 	assert.ok(usageLimit("FreeUsageLimitError: try later"));
 	assert.ok(usageLimit("Usage limit reached. Resets in 2hr 15min"));
+	assert.ok(usageLimit(CLAUDE_5H_LIMIT));
+	assert.ok(usageLimit(CODEX_LIMIT));
+	assert.ok(usageLimit("usage_limit_reached"));
+	assert.ok(usageLimit("subscription_sharing_usage_limit_exceeded"));
 	assert.ok(!usageLimit('402: {"message":"Your credits are depleted"}'));
+	assert.ok(!usageLimit("Account quota exceeded: account credits exhausted. 429 {}"));
+	assert.ok(!usageLimit("Account quota exceeded: account credits required. 429 {}"));
+	assert.ok(!usageLimit("subscription_sharing_workplace_individual_usage_limit_exceeded"));
 	assert.ok(!usageLimit("overloaded_error"));
 	assert.ok(!usageLimit(undefined));
 });
@@ -20,8 +29,16 @@ test("a usage limit is the runner's: Go's and Zen's limit errors, not an empty b
 test("the wait is the reset time the error names plus a minute, else the probe interval", () => {
 	assert.equal(limitResetMs("Usage limit reached. Resets in 2hr 15min"), (2 * 60 + 15) * 60_000);
 	assert.equal(limitResetMs("resets in 2 days"), 2 * 86_400_000);
+	assert.equal(limitResetMs(CODEX_LIMIT), 42 * 60_000);
+	const beforeReset = Date.parse("2026-12-24T02:04:00.000Z");
+	const afterReset = Date.parse("2026-12-24T02:41:00.000Z");
+	assert.equal(limitResetMs(CLAUDE_5H_LIMIT, beforeReset), 36 * 60_000);
+	assert.equal(limitResetMs(CLAUDE_5H_LIMIT, afterReset), 0);
 	assert.equal(limitResetMs(GO_LIMIT), undefined);
 	assert.equal(limitWaitMs("usage limit reached, resets in 10 min", 0, 0, LIMIT_WAIT), 11 * 60_000);
+	assert.equal(limitWaitMs(CLAUDE_5H_LIMIT, beforeReset, beforeReset, LIMIT_WAIT), 37 * 60_000);
+	assert.equal(limitWaitMs(CLAUDE_5H_LIMIT, beforeReset, afterReset, LIMIT_WAIT), 60_000);
+	assert.equal(limitWaitMs(CODEX_LIMIT, 0, 0, LIMIT_WAIT), 43 * 60_000);
 	assert.equal(limitWaitMs(GO_LIMIT, 0, 0, LIMIT_WAIT), LIMIT_WAIT.probeMs);
 });
 

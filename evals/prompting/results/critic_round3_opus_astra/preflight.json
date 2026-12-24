@@ -1,0 +1,31 @@
+{
+  "codex": "codex-cli 0.180.0",
+  "claude": "2.1.358 (Claude Code)",
+  "probes": [
+    {
+      "at": "2026-12-24T20:29:52.885656+00:00",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "exit_code": 0,
+      "reply": "READY",
+      "initialized_model": "claude-opus-5-6",
+      "served_by": {
+        "claude-opus-5-6": "firstParty"
+      }
+    },
+    {
+      "at": "2026-12-24T20:29:56.521071+00:00",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "exit_code": 0,
+      "reply": "READY",
+      "header": [
+        "model: gpt-6.3-astra",
+        "provider: openai",
+        "approval: never",
+        "sandbox: read-only",
+        "reasoning effort: xhigh"
+      ]
+    }
+  ]
+}

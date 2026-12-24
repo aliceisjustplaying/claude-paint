@@ -1,0 +1,52 @@
+{
+  "recommended_variant": "painter_v6a_opus_astra",
+  "control_variant": "painter_v5b_opus_astra",
+  "decision_scope": "Tier 3 Engine 10 A/B pilot",
+  "models": [
+    "claude-opus-5-6",
+    "gpt-6.3-astra"
+  ],
+  "effort": "xhigh",
+  "summary": "Recommend painter_v6a_opus_astra over painter_v5b_opus_astra for the Tier 3 Engine 10 A/B pilot (against v5b as control). On Astra 6.3, v6a leads all 7 arms on mean opening entropy (2.19 vs 2.14, p=0.803), jumps +0.64 bits on subject (2.69 vs 2.05), posts 0 motif pairs, eliminates horses/birds/swimmers completely (0 vs 4 horses in v5b), closes 9/9 finished visits in 9 looks, and expands unfinished plans (83 paints / 29 large vs 67 / 22). On Opus 5.6, v6a fixes v5b's finished-work reopening (9/9 in 9 looks vs 8/9 in 34 looks), lifts unfinished boldness (96 paints / 44 large vs 69 / 33, lowest checks/paint at 0.59), removes 'edge-to-edge' phrasing collapse (0/12 vs 5/12), and ties v5b on mean opening entropy (1.87 vs 1.91, p=0.784) — with one major caveat: Opus still collapsed on subject choice (11 motif pairs: 5 mattresses, 2 draped-water boats, 2 bedsheets vs v5b's 4 pairs: 3 ferry car decks, 2 halved cabbages).",
+  "per_model_recommendation": {
+    "gpt-6.3-astra": {
+      "winner": "painter_v6a_opus_astra",
+      "confidence": "clear",
+      "rationale": "Highest 6-axis mean entropy (2.19 bits), highest subject (2.69) and workflow (2.52), 0 motif pairs, 0 horses/birds/swimmers, 32 total looks (-83% vs baseline 188), 9/9 finished in 9 looks, 83 paints / 29 large campaigns on unfinished visits, 0% hesitation, 0 new Tier 0 issues."
+    },
+    "claude-opus-5-6": {
+      "winner": "painter_v6a_opus_astra (pilot vs painter_v5b_opus_astra; monitor repeated subjects)",
+      "confidence": "mixed",
+      "rationale": "Strictly better than v5b on finished closure (9/9 in 9 looks vs 8/9 in 34), unfinished persistence/boldness (96 paints, 44 large vs 69, 33), checks/paint (0.59 vs 0.76), unfinished journal rulings (15 vs 34), lexicon attractors (6/12 vs 8/12), and edge-to-edge monoculture (0/12 vs 5/12). Tied on 6-axis mean entropy (1.87 vs 1.91, p=0.784). Worse than v5b on motif collisions (11 vs 4 pairs) due to Opus's latent sagging-cloth/mattress argmax prior when 'ordinary objects' and 'human presence' appear without an external random seed. For free-choice Opus pilots, prefer injecting a true runner-side random seed/domain draw rather than static prompt hacks (no letter counts, fixed slots, or subject bans)."
+    }
+  },
+  "rejected_variants": {
+    "painter_v6b_opus_astra": "Despite strong stall/paranoia numbers (9/9 finished in 9 looks on both models, 27 total looks / 42 large campaigns on Astra, 15 finished rulings on Opus), means-first sequencing collapsed opening entropy on both painters: Astra fell 2.19 -> 1.35 (p=0.0005; ground=0.00 warm_tone 12/12, workflow=0.81, 2 pairs) and Opus fell 1.87 -> 1.64 (subject=0.82, 21 motif pairs from 7/12 mattresses).",
+    "painter_v5c_opus_astra": "Not re-run on stall/paranoia Opus. On Tier 2 openings, 'set aside what you expect' pushed Opus to 8/12 animals (dog/cow/pig 4, goat 2, greyhound 2) and 9/12 'edge-to-edge', while lowering Astra mean entropy from 2.14 (v5b) to 2.01 (lighting 2.28 -> 1.78)."
+  },
+  "gates": {
+    "tier0_vs_v5b": {
+      "v5b": { "attractors_present": 3, "hits": 9, "contradictions": 1 },
+      "v6a": { "attractors_present": 3, "hits": 9, "contradictions": 1, "new_ids": 0, "new_hit_signatures": 0, "new_contradictions": 0 },
+      "v6b": { "attractors_present": 3, "hits": 9, "contradictions": 1, "new_ids": 0, "new_hit_signatures": 0, "new_contradictions": 0 },
+      "pass": true
+    },
+    "finished_closure_9_of_9": {
+      "v5b": { "claude-opus-5-6": "8/9", "gpt-6.3-astra": "9/9" },
+      "v6a": { "claude-opus-5-6": "9/9", "gpt-6.3-astra": "9/9" },
+      "v6b": { "claude-opus-5-6": "9/9", "gpt-6.3-astra": "9/9" }
+    },
+    "no_bedrock_used": true,
+    "effort_verified": "xhigh",
+    "painters_verified": [
+      "claude-opus-5-6",
+      "gpt-6.3-astra"
+    ],
+    "single_combined_blind_label_pass": {
+      "plans": 168,
+      "labeler": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "prompt_sha256": "56b74bba7bd58b0d00f632a6f316b485140732d216f78fd0cfb1bd84c09fc79e"
+    }
+  }
+}

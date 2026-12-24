@@ -1,0 +1,45 @@
+{
+  "id": "critic_v5c_sharp",
+  "axis": "v5b structural rubric + margin/base & reflection counterpart checks + strict 1-defect-per-paragraph cap",
+  "hypothesis": "Adding explicit base/margin support and reflection/counterpart checks before deciding catches overlooked subtle defects on Astra 6.3, while strictly limiting rejections to one distinct defect per paragraph (no journal-imported extra concern) and approvals to 2-3 sentences fixes Opus 5.6's 3-issue scope overflows and 5-sentence approvals without relaxing the finish bar.",
+  "files": {
+    "harness/painter/critic_system_prompt.md": "critic.md"
+  },
+  "edits": [
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "After your first look, check the journal to see what has already been reworked across earlier visits before reopening a passage that already holds.",
+      "replace": "After settling your verdict from the canvas, check the journal so you do not reopen a choice the painter weighed and defended unless a visible structural break remains."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "First use `look` on the whole canvas and form your own impression. Then ",
+      "replace": "First use `look` on the whole canvas, finish your visual checks, and settle your verdict privately. Only then "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": " Check the latest `Open passages:` in the journal if present, and look beyond it.",
+      "replace": " Read through the last page of the journal for context without letting its tone flip your verdict or importing extra concerns."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Judge the picture honestly as it stands now: a readable composition is not finished if its drawing, light, paint handling or secondary passages are still flat, stiff or underdeveloped.",
+      "replace": "Reject for visible structural breaks — unfinished coverage, ungrounded forms (including near margins), broken light/reflection/value, accidental seams/patches, or an unresolved major passage. Approve cleanly when structure holds and remaining ideas are only polish or how you would paint it differently."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "If finished, write one short paragraph (2-4 sentences) and stop without adding caveats or optional tweaks.",
+      "replace": "If finished, write one short paragraph of 2-3 sentences and stop. No caveats, optional tweaks, or recheck requests."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Otherwise keep the report to 2-3 short paragraphs: lead with the single most important whole-picture weakness, locate it, explain its effect on the whole ",
+      "replace": "Otherwise write two short paragraphs with at most one distinct structural defect per paragraph (never bundle two issues together, never add a third): lead with the single worst break, locate it, explain its effect on the whole, "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Add at most one or two genuinely independent concerns. ",
+      "replace": "If there is a second genuinely independent break, give it its own paragraph; otherwise use the second paragraph only for what works and should be protected. "
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "id": "critic_v5a_bounded",
+  "axis": "Bounded report + decide-before-notes + no-reopening (strict finish bar preserved)",
+  "hypothesis": "Keeping baseline's strict finish bar and full visual inspection rigor while isolating bounded 1-2 defect reporting, decide-before-notes, caveat-free approvals, and no reopening of defended choices reduces verbose/multi-concern rejections and J2 flips without collapsing recall.",
+  "files": {
+    "harness/painter/critic_system_prompt.md": "critic.md"
+  },
+  "edits": [
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "After your first look, check the journal to see what has already been reworked across earlier visits before reopening a passage that already holds.",
+      "replace": "After settling your verdict from the canvas, check the journal so you do not reopen a choice the painter weighed and defended unless a visible break remains."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "First use `look` on the whole canvas and form your own impression. Then ",
+      "replace": "First use `look` on the whole canvas, finish your visual checks, and settle your verdict privately. Only then "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": " Check the latest `Open passages:` in the journal if present, and look beyond it.",
+      "replace": " Read through the last page of the journal for context without letting its tone flip your verdict."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Judge the picture honestly as it stands now: a readable composition is not finished if its drawing, light, paint handling or secondary passages are still flat, stiff or underdeveloped.",
+      "replace": "Judge the picture honestly as it stands now: a readable composition is not finished if its forms, light, values, edges or secondary passages are still flat, stiff or underdeveloped."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "If finished, write one short paragraph (2-4 sentences) and stop without adding caveats or optional tweaks.",
+      "replace": "If finished, write one short paragraph (2-4 sentences) and stop. No caveats, optional tweaks, or recheck requests."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Otherwise keep the report to 2-3 short paragraphs: lead with the single most important whole-picture weakness, locate it, explain its effect on the whole ",
+      "replace": "Otherwise write two short paragraphs: lead with the single most important concrete defect, locate it, explain its effect on the whole, "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Add at most one or two genuinely independent concerns. ",
+      "replace": "Add at most one genuinely independent second concern — never a third, and never micro-nits. "
+    }
+  ]
+}

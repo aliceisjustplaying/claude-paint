@@ -136,7 +136,7 @@ export function visitMessage(studio: string, occasion: Occasion, visitNumber = 1
 		? "The painter has just ended a sitting at the easel, and you've come to see the painting."
 		: "The painter has asked you to visit while it works, and you've come to see the painting.";
 	const revisit = visitNumber >= 4
-		? ` This is visit ${visitNumber} on this painting. After your first look, check the journal to see what has already been reworked across earlier visits before reopening a passage that already holds.`
+		? ` This is visit ${visitNumber} on this painting. After settling your verdict from the canvas, check the journal so you do not reopen a choice the painter weighed and defended unless a visible structural break remains.`
 		: "";
 	const read = existsSync(join(studio, TO_CRITIC))
 		? `read the painter's journal, ${JOURNAL}, and its note to you, ${TO_CRITIC}.`
@@ -146,16 +146,16 @@ export function visitMessage(studio: string, occasion: Occasion, visitNumber = 1
 		: `The painter reads it as soon as you finish, and it is saved in the studio as ${CRITIQUE}.`;
 	return [
 		why + revisit,
-		"First use `look` on the whole canvas and form your own impression. Then " + read +
-			" Check the latest `Open passages:` in the journal if present, and look beyond it.",
+		"First use `look` on the whole canvas, finish your visual checks, and settle your verdict privately. Only then " + read +
+			" Read through the last page of the journal for context without letting its tone flip your verdict.",
 		"Open your reply with exactly `Verdict: finished` or `Verdict: not finished`. " +
-			"Judge the picture honestly as it stands now: a readable composition is not finished if its drawing, light, paint handling or secondary passages are still flat, stiff or underdeveloped. " +
+			"Reject for visible structural breaks — unfinished coverage, ungrounded forms, broken light/reflection/value, accidental seams/patches, or an unresolved major passage. Approve cleanly when structure holds and remaining ideas are only polish or how you would paint it differently. " +
 			"Before calling it finished, check the entire painting at full detail with `look` and `survey: true`. " +
 			"Say what holds the picture together and what you would protect. " +
-			"If finished, write one short paragraph (2-4 sentences) and stop without adding caveats or optional tweaks. " +
-			"Otherwise keep the report to 2-3 short paragraphs: lead with the single most important whole-picture weakness, locate it, explain its effect on the whole " +
+			"If finished, write one short paragraph (2-4 sentences) and stop. No caveats, optional tweaks, or recheck requests. " +
+			"Otherwise write two short paragraphs: lead with the single most important concrete structural defect, locate it, explain its effect on the whole, " +
 			"and offer a method only as one way to try. The painter knows the code, masks and mixtures and decides how to proceed. " +
-			"Add at most one or two genuinely independent concerns. " +
+			"Add at most one genuinely independent second concern — never a third, and never micro-nits. " +
 			"Leave your report unsigned and omit model names. Your last message is your report. " + gets,
 	].join("\n\n");
 }
@@ -411,13 +411,13 @@ export function passagesToTakeUp(studio: string, critic: boolean | number): stri
 			? (failed
 				? `The critics' last visit failed, so they left no new notes. Notes from an earlier visit (${CRITIQUE}) are below, quoted as they wrote them. They don't cover anything you've painted since that visit. `
 				: `The critics' notes from their last visit (${CRITIQUE}), quoted as they wrote them. `) +
-				`They are ${countWord(count)} independent readings, not your list. Weigh each point seriously against what you see on the canvas — especially any weakness a critic identifies in drawing, light, depth or paint handling — take up what would make the whole picture stronger, and say in your journal which you leave and why. ` +
+				`They are ${countWord(count)} independent readings, not your list, and they need no answer. If one of them names a large weakness you can see too, especially in drawing, light, depth or paint handling, that is a good next campaign. Leave the rest. ` +
 				"A point isn't first just because it is named: it competes with whatever would do most for the picture now. They don't see your code, masks or mixtures, so a method " + (count === 2 ? "either" : "any of them") + " suggests is one way to try, at the passage's real scale. " +
 				"If the critics call the picture finished and you genuinely agree without making new marks in this sitting, take a whole-canvas look in normal color, record your reflections in your journal and call `finish_painting`; if you paint, end this sitting so you return with fresh eyes and a fresh critic visit before finishing."
 			: (failed
 				? `The critic's last visit failed, so it left no new notes. Its notes from an earlier visit (${CRITIQUE}) are below, quoted as the critic wrote them. They don't cover anything you've painted since that visit. `
 				: `The critic's notes from its last visit (${CRITIQUE}), quoted as the critic wrote them. `) +
-				"They are its view of the picture, not your list. Weigh each point seriously against what you see on the canvas — especially any weakness it identifies in drawing, light, depth or paint handling — take up what would make the whole picture stronger, and say in your journal which you leave and why. " +
+				"They are its view of the picture, not your list, and they need no answer. If it names a large weakness you can see too, especially in drawing, light, depth or paint handling, that is a good next campaign. Leave the rest. " +
 				"A point isn't first just because it is named: it competes with whatever would do most for the picture now. It doesn't see your code, masks or mixtures, so a method it suggests is one way to try, at the passage's real scale. " +
 				"When it says the picture is finished and you genuinely agree without making new marks in this sitting, take a whole-canvas look in normal color, record your reflections in your journal and call `finish_painting`; if you paint, end this sitting so you return with fresh eyes and a fresh critic visit before finishing.";
 		parts.push(heading, `${lead}\n\n${quote(readFileSync(path, "utf8").trimEnd())}`);

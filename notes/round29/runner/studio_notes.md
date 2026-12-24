@@ -16,7 +16,7 @@ units (the canvas is 1000 units wide).
 3. Light paint laid at light pressure over a wet dark catches only the high
    points of a knife-textured ground. The dark stays in the hollows as a
    net of fine dark lines that looks like cracking.
-4. Bristles plow paint off the tops of the weave, so a lay-in can keep
+4. Bristles plow paint off the tops of the weave, so a thin first pass can keep
    small specks of bare ground. A denser pass covers them.
 
 ## Paint in thin films
@@ -24,11 +24,11 @@ units (the canvas is 1000 units wide).
 5. A coat of paint over paint of its own masstone looks the same at any
    thickness, so a mark from a pile matching what it lies on disappears
    into it.
-6. A thin film looks different from its pile. Thin dark or earth mixtures over
-   a pale passage come out lighter, warmer and more saturated than the
+6. A thin film looks different from its pile. Thin dark mixtures over
+   a pale passage often come out lighter, warmer and more saturated than the
    masstone on the palette.
-7. The thin fringe of an umber or black stroke over a light field dries
-   as a warm brown to warm gray halo. A blue stroke's fringe stays blue.
+7. The thin fringe of a dark stroke over a light field can dry to a different
+   hue from its body, depending on the pigment; some keep theirs.
 8. Lead white hides strongly (its hiding in the guide's tube table is
    0.82; how much a coat covers also depends on its thickness). A thin veil
    of a pale lead-white mixture lies over what is under it and lightens it,

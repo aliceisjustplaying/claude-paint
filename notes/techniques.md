@@ -11,16 +11,20 @@ does; this says how to use them. What you paint is yours to choose.
   it has on the painting, and compare the trial with the passage in a detail
   crop. Then paint it on the painting with the same pile and the same
   handling.
-- **Plan in values.** `look` with `mode: "value,squint"` shows the picture as
-  big masses of light and dark. Make the masses hold there first; the
-  detail is built over them.
+- **Test the plan the picture rests on.** `look` with `mode: "value,squint"`
+  shows it as big masses of light and dark, useful when tone carries it. A
+  picture that rests on hue, line, pattern or surface is better judged in
+  the normal view.
 - **Coordinates.** A look's pixels are not canvas units. Use `grid: true` (or
   a crop with `grid: 10`) to read positions off a look before you aim a mask
   at something you saw.
   `mask: "<name>"` shows a global mask's outline and a light fill over
   the view; several names may be comma-separated.
 
-## Before another pass: a decision checklist
+## When a passage won't come right
+
+Most passes need none of this: load the brush and paint. These help when paint
+has behaved in a way you didn't expect.
 
 1. **Check the paint state.** Use `drying(x, y)` along the next pass and
    at its edges: `"open"` blends and lifts; `"setting"` is stiff and barely
@@ -59,66 +63,77 @@ does; this says how to use them. What you paint is yours to choose.
    record it that way. Carry the handling that worked over to the painting.
    Leave the passage alone if another pass has no clear benefit.
 
-## Ground
+## Support and ground
 
-- An **oil ground** (the default) absorbs nothing: paint stays open and
-  glossy longer. An **absorbent ground** (`absorbent=true`) drinks the oil of
-  thin paint: matte, lean, quick to set, colors that sit on the surface;
-  thick paint stays open and glossy on top, and coarse pigments sink
-  further than fine ones. Choose before you start: it is the
-  canvas's character.
-- A **toned ground** (a little ochre or umber in the white, or a trace of
-  black: one part black in a hundred already makes a light gray, one in
-  twenty a middle one) sets the middle value from the first stroke; a
-  white ground keeps everything high
-  in key and lets thin paint glow.
+What the paint lies on is the first color of the picture, and wherever paint
+is thin, broken or missing it is also the last. Two things about it are
+yours to settle, and neither follows from the other.
 
-## Lay-in: lean, quick, thin
+One is its color. It can be lighter than anything you will put on it, so that
+every stroke darkens; deeper than anything on it, so that every stroke is a
+light; or somewhere between, so that strokes go both ways. It can side with
+the picture's colors or oppose them, lean warm, lean cool or lean nowhere, be
+as strong as a tube allows or have no color at all. Under paint that covers
+everything it is never seen, and then plain white does as well as any.
 
-- Thin the paint with turpentine (`pile{..., turps=0.6}`) for the first
-  drawing and masses: it flows, covers fast and leaves a thin film. It
-  dries on the painting's clock, not between sittings: `wait` before you
-  paint over it if you want it set.
-- **Fat over lean.** Each layer should be at least as oily as the one under
-  it: lay-in lean (turpentine, blotted), body as from the tube, glazes rich
-  (medium). Lean over fat dries matte and patchy over a still-soft layer.
+The other is its surface: a primed cloth, smooth or toothed; the cloth itself,
+unprimed (`raw=`); a sheet of paper (`paper=`), which also takes pastel and
+pencil. The guide's [canvas](easel_guide.md#the-canvas) section says how each
+of them takes paint.
+
+## Ways of working
+
+What sets one way of working apart from another is what a stroke meets when
+it lands. It can meet open paint, and fuse with it: the color goes down at its
+full strength, and a passage is changed by working into it while it is
+wet, or by taking it off. It can meet bare support, and stay as it was put:
+an even shape with its own edge, a separate touch, a slab off the knife, a
+stain the cloth shows through. It can meet paint that has set, and lie over
+it, hiding it or letting it through.
+
+Each of these can carry a whole picture from the first stroke to the last,
+and each can take an afternoon or a year. None is a preparation for another.
+A picture made in open paint has no underpainting to wait for and no closing
+film; one made of shapes or touches side by side has nothing beneath them;
+one made in films is made by waiting. They can also be mixed, on purpose.
+Decide what your strokes will meet before you choose the canvas, because the
+support, the first stroke and the drying all follow from it.
+
+The sections on [broken color](#broken-color), [impasto](#impasto),
+[the knife](#the-knife), [blending](#blending) and
+[glazing](#glazing-and-scumbling) have the handling.
 
 ## The whole picture, every time
 
-- **Step back after every campaign** and ask whether the whole picture still
-  does what you meant it to, as well as whether the last thing you fixed is
-  fixed. A fix can remove the defect and lose what it sat in: stripes gone
-  but the fork flattened, a passage quieted but the figure buried, a pale
-  cover laid but a near trunk cut. Check the overlap, taper or light the
-  passage was for. Then `survey` it at full detail: what you can't see in a
-  whole view is still on the canvas.
-- **Values.** Check `mode: "value,squint"`: do the large lights, middles
-  and darks give the effect you want? Light reads against darks; a high-key
-  picture can keep a narrow range on purpose.
-- **Light relationships.** Relate the light and shadow of each passage to
-  the effect you want. A uniform band or a firm boundary can serve the
-  picture; judge it against the whole.
-- **Forms meet through relationships.** Overlap, color and edge handling
-  separate or connect adjacent planes. A boundary that is only a mask's
-  edge leaves their spatial relationship unstated.
-- **Composition**: judge how the masses work together for the effect you
-  chose. Where the emphasis sits, central or off-center, is yours to
-  choose.
+- **Step back after every campaign**, once, and ask whether the whole picture
+  is better for it. A fix can remove a defect and lose what it sat in: an even
+  patch where there was a turn, a quieter passage that has swallowed the form
+  inside it, a cover that has cut across its neighbor.
+- **Look from where a viewer stands.** `crop` and `survey` show the paint at
+  full detail, which is useful for finding a hole or aiming a stroke. What
+  shows only there is the paint's own surface.
+- **Values and colors.** `mode: "value,squint"` shows whether the lights,
+  middles and darks give the effect you want. A narrow range, a wide one, or
+  one in which hue does the work of value can each be the point.
+- **Edges and neighbors.** Overlap, color and edge handling separate shapes
+  or join them. A uniform band or a firm boundary can serve the picture.
+  Judge each against the whole.
+- **Composition**: judge how the shapes work together for the effect you
+  chose, in the format you chose. Where the emphasis sits, central,
+  off-center or spread evenly, is yours to choose.
 
 ## Marks
 
-- **A hierarchy of marks.** A few large decisive strokes (`b:gesture`), many
-  middle ones, some small accents. One stroke size and one shape over a whole
-  area reads as texture.
-- **Mark scale and distance.** Marks that shrink through a passage
-  (`scale_at`) can suggest recession; marks of similar scale throughout
-  can compress depth.
-- **Mark direction and form.** Direction can turn with a plane or bind
-  neighboring planes through a shared rhythm. Strokes that wander in
-  every direction read as noise.
-- **Light and texture.** Bright light reads as light with soft edges and
-  little texture. Busy or outlined strokes inside it, or strokes circling
-  a center, turn it into an object.
+- **Range of marks.** `b:gesture` makes single decisive strokes; `work` lays
+  many related ones. A wide range of sizes gives some marks more weight than
+  others; one size and shape over an area reads as texture or pattern.
+- **Mark scale and space.** Marks that change size through a passage
+  (`scale_at`) can suggest depth; an even scale keeps attention on the
+  surface. Both are useful.
+- **Mark direction.** Direction can turn with a form, bind neighboring areas
+  through a shared rhythm, or stay independent of what is depicted.
+- **Pale passages.** Soft edges and little texture let a pale passage read as
+  light; busy or outlined strokes make it read as an object or a surface.
 
 ## Spatter
 
@@ -132,36 +147,34 @@ does; this says how to use them. What you paint is yours to choose.
 - **Mask what must stay clean** with `clip=`: droplets fly past any edge.
 - A few flicks over a passage, then look.
 
-## Forms and shadows
+## Form, shadow and space
 
-- **A form can read as one mass.** Relate its parts through color and
-  overlap so they hold together. `form{}` gives a lit-volume guide, and
-  color modulation builds solidity with or without that lighting.
-- **Shadows take color from surrounding light.** With warm light reflected
-  up near its base and cooler light from above, a shadow is warmer near its
-  base and cooler above. Grade it in separate passes with different `pile=`
-  values, and judge its value and temperature against the object casting
-  it and the passages around it. One violet for every shadow is the usual
-  trap.
-- **Distance and color.** Atmosphere compresses contrast over distance:
-  far forms tend to sit closer to each other in value and chroma than near
-  ones, shifting toward the color of the air between them. Similar
-  intensity in near and far planes can compress depth.
+- **A form can read as one mass** when its parts are related through color
+  and overlap. `form{}` gives a lit-volume guide; color changes build
+  solidity with or without that lighting. A shape can also stay flat.
+- **Shadows** take their color from the light that still reaches them and
+  the surfaces nearby, so they differ from picture to picture and within one
+  picture. Judge a shadow's value and temperature against what casts it and
+  what surrounds it. Several `pile=` values in separate passes vary it.
+- **Space** can come from overlap, scale, placement, color, value or edges,
+  and a picture can be deep, shallow or flat. Strong contrast and similar
+  intensity throughout bring everything toward the surface; closer values
+  and colors in one area set it apart from the rest.
 
 ## The palette
 
 - **Look at the board before the canvas.** `look` with `palette: true` shows
-  each heap thick and thinned over black: a chalky mix, a violet "gray", a
-  glaze that stains or one that hides show there, before they cost a passage.
+  each heap thick and thinned over black: a mix
+  that leans to an unexpected hue, one that stains or one that hides shows there, before they cost a passage.
 - **Steer a mix by eye**: `p:add{}` a touch at a time, looking between
   additions. Tubes differ in strength by more than ten times: the strongest
-  tint white at a part in five hundred, the earths at a part in twenty.
+  tint white at a part in five hundred, others only at a part in twenty.
 - **Matching a passage** for a repair: start from its recipe in the log and
   lay a trial beside it. The layers since may have shifted the passage, so
   judge the laid trial in a detail crop.
-- **Set out a limited palette** for a picture that should hang together; a
-  few tubes mixed every way give related colors by themselves.
-- **A dirty board unifies.** `palette{dirty=0.2}` to `0.4` lets each heap
+- **How many tubes** is a choice. A few mixed every way give related colors by
+  themselves; many, used purer, give wider contrasts.
+- **A dirty or a clean board.** `palette{dirty=0.2}` to `0.4` lets each heap
   pick up a trace of the others through a sitting, as a working palette does;
   clean it (`palette{clean=true}`) when a passage needs pure color.
 
@@ -178,32 +191,28 @@ does; this says how to use them. What you paint is yours to choose.
   and carries it along: color changes within the stroke. Work an area while
   it is open (`drying(x, y)` says "open") for soft transitions; wait for it
   to set for crisp, separate strokes on top.
-- **Watch the white.** Adding much lead white raises opacity and drops
-  chroma, which can read as chalky if unintended. Check mixtures with
-  white on the palette board before laying them.
-- **Corrections stay close in value.** Keep a correction within a value step
-  of what surrounds it, and small accents near their surroundings' value: a
-  thin pale accent against a dark reads as a crack.
-- **Vary the touch.** One stroke length and one brush over a whole canvas
-  reads as a mechanical texture. Change brush size, stroke length, direction
-  and pressure from passage to passage; leave some passages quiet.
+- **White** raises opacity and lowers chroma. Check mixtures with a lot of it
+  on the palette board before laying them.
+- **Small corrections and accents** show most where their value differs from
+  what surrounds them: a thin pale line on a dark can read as a crack.
+- **The touch** can vary in brush, length, direction and pressure from passage
+  to passage, or stay the same across the canvas as a pattern. Decide which
+  the picture wants.
 
 ## Impasto
 
-- **Varying film thickness.** Varying thickness across the canvas—between
-  thin lean passages, tube-body paint and thicker blotted paint—lets raised
-  ridges catch light by contrast; uniform thickness everywhere reads
-  flatter. `load_at=` varies the load across a pass; `scale_at` gives
-  ridges of different sizes.
-
+- **Film thickness.** Thick and thin paint side by side let raised ridges
+  catch light by contrast. An even film, thick or thin, leaves the effect to
+  color, value and edges. `load_at=` varies the load across a pass;
+  `scale_at` gives ridges of different sizes.
 - Stiff paint holds the brush's marks: blot it (`pile{..., blot=0.3}`) or
   use it as it comes from the tube, with no medium. A full brush lays more with `lay=4`
   to `lay=16`; a coarse hog brush (larger `hair`) leaves coarser ridges.
 - In stiff paint the hairs gather into clumps: strokes lie in ridges and
   furrows, walls rise along their sides, a bead where they end. Fluid paint
   levels flat, which suits a glaze.
-- Check it with `look` and `mode: "relief"` (raking light from the upper
-  left at 25°: it exaggerates, as a raking lamp does) and with
+- Check it with `look` and `mode: "relief"` (a low light at 25°, from
+  any side you give with `light=`: it exaggerates relief) and with
   `mode: "gallery"` (55°, as the picture is seen on a wall). Judge the
   picture under the gallery light; use raking light to inspect the surface.
 - Let impasto set before painting into it, unless you want the new stroke
@@ -234,7 +243,10 @@ does; this says how to use them. What you paint is yours to choose.
   interlocking strokes of the two neighboring colors over dry paint, or the
   connected passage repainted up to its natural edges.
 
-## Glazing and scumbling (over dry paint)
+## Glazing and scumbling
+
+These are optional tools for layered work. Many paintings use neither, and
+either can come at any point where the paint beneath is dry.
 
 - **Glaze**: a transparent paint with plenty of medium (0.7 to 0.85, up to
   0.95 for the strongest tubes), `hand="glaze"`, over a dry passage. It
@@ -243,7 +255,8 @@ does; this says how to use them. What you paint is yours to choose.
   ridges, which then shine through. A strong tube lays a dark, nearly
   opaque film even with that much medium, and a pile that is mostly white
   lays a pale veil: try it small first. A glaze over the whole
-  picture to pull it together has failed more often than it has worked.
+  picture shifts every color and value at once, so see it on the scratch
+  canvas before laying it.
 - **Scumble**: light paint dragged thin over a dry darker passage, broken
   by the surface. A light load and
   `hand="scumble"` often lay opaque dabs. The veils that blended in came
@@ -261,7 +274,7 @@ does; this says how to use them. What you paint is yours to choose.
   them where you can. In every later pass over that area, subtract each of
   them from the mask (`m - protected`), and subtract again after `grow` or
   `blur`, which spread the mask back over them. When you change a protected
-  shape (take off a spur, move a trunk), rebuild its mask before the next
+  shape (trim it, move it), rebuild its mask before the next
   pass: the old mask still protects what you removed. Strokes you place one
   at a time (`b:gesture`, `b:touch`) don't follow the pass's mask; give them
   `clip=` the same mask.
@@ -274,8 +287,7 @@ does; this says how to use them. What you paint is yours to choose.
   Before redrawing something by eye, look for its saved path. Keep big
   temporary masks local (memory).
 - **Small forms** drawn as a neat diagram of separate parts can read as
-  icons. A few thick, irregular touches of two or three colors read as the
-  thing.
+  icons; a few irregular touches can suggest the thing instead.
 - **Taking paint off**: wet paint comes off with the rag (below) or the
   knife, down to the first set layer. Set paint stays: paint over it or
   glaze it. Either way it costs only painted time.
@@ -293,8 +305,7 @@ does; this says how to use them. What you paint is yours to choose.
   Check it at a nearby gap in the paint, where `drying(x, y)` reads the
   set layer.
 - **Dip it for a lift.** A dry rag lifts less and leaves a pale tint of
-  the color in the weave: useful for wiping lights out of a wet glaze or
-  lay-in. To take a passage off, dip well (`r:dip(0.9)`), press firmly,
+  the color in the weave: useful for wiping lights out of a wet film. To take a passage off, dip well (`r:dip(0.9)`), press firmly,
   give it two or three passes, then go over it again across the first
   direction with a fresh, dipped rag.
 - **The spirits go in minutes.** Dampness halves every three minutes of
@@ -320,14 +331,27 @@ does; this says how to use them. What you paint is yours to choose.
 ## Time
 
 - Time passes only as you paint or `wait`. Paint dries on its own clock:
-  lead white and umber fast, lakes and vermilion slow, thin paint faster than
-  thick. Added medium and the slower oils (walnut, poppy) slow it; an
-  absorbent ground sets thin paint laid straight on it quickly.
+  each tube at the rate in the guide's tube table, thin paint faster than
+  thick. Added medium and the slower oils (walnut, poppy) slow it.
 - **Check `drying(x, y)` at several points** along the next pass, its edges
   included: thick and thin parts of one passage dry at different rates.
-- A painting can take months of painted time. Let layers dry between
-  campaigns; that is what lets the next one sit on top.
+- A painting can take an hour of painted time or many months. Over paint that
+  has dried the next stroke sits on top; over open paint it mixes. Either can
+  be what you want.
 
-## Finishing
+## Staying with it, and finishing
+
+- A picture that reads at a glance has usually only begun to show what it
+  could be. Coming back after a break, live with the whole for a while and
+  follow what interests or bothers you: a weak color relationship, a dull
+  shape, a surface that says nothing, a better idea. Changing it a great deal
+  is as open to you as refining it.
+- Depth of work isn't depth of paint. A picture in one skin of paint may have
+  been reconsidered for weeks; one in many films may have been hurried.
+  Open paint, flat shapes and bare canvas all reward long looking, and all of
+  them can be taken further without being covered up.
+- What tells you it is done is the whole canvas on a fresh look: nothing large
+  is left that you would paint differently. Hours, layers and small blemishes
+  don't come into it.
 
 - This easel has no varnish: the picture keeps its matte and glossy passages as painted.

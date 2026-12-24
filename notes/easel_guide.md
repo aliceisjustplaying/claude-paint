@@ -2,7 +2,7 @@
 
 The easel is a live oil painting. Its `paint` tool runs Lua chunks one at
 a time; `look` shows the canvas. Under it is a physical paint simulator: simulated
-bristles carry wet paint over a primed linen canvas, the paint levels and
+bristles carry wet paint over linen, cotton or paper, primed or raw, the paint levels and
 dries on a clock, and layers combine by Kubelka–Munk optics.
 
 Three things hold for every session:
@@ -56,12 +56,14 @@ canvas{size=<mm>, aspect=<width / height>, linen={<warp>, <weft>}, seed=<seed>,
 ```
 
 - `size`: the canvas's width in mm (50 to 5000).
-- `aspect`: width / height.
+- `aspect`: width / height. Below 1 the canvas is upright, 1 is square and
+  above 1 it is wide; narrow uprights and long horizontals work as well as
+  moderate shapes.
 - `linen`: plain-weave linen, threads per cm, one number or `{warp, weft}`
   (4 to 60).
 - `paper`, instead of `linen`: a sheet of paper (below).
-- `ground`: the preparation layers, bottom first. Each is a paste mixed
-  from tubes in parts (as a pile is, below), a thickness in µm (5 to 400)
+- `ground`: the preparation layers, bottom first, one or more. Each is a paste mixed
+  from any tubes in parts, white or any color, light or dark (as a pile is, below), a thickness in µm (5 to 400)
   and how it is put on: `"knife"` (levels the weave; `texture` 0..1 is the
   knife's waviness), `"roller"` (a fine even texture) or `"brush"` (laid in
   crossing strokes, its striations stay). The ground is dry when painting
@@ -73,17 +75,12 @@ canvas{size=<mm>, aspect=<width / height>, linen={<warp>, <weft>}, seed=<seed>,
   its color and its weave. A brush works on it as on a primed canvas: its
   paint lies on the cloth. `soaked(x, y)` says in words what is in the
   cloth there (`"raw"`), and whether paint lies on it.
-- A ground layer's `absorbent=true` (or 0..1) makes it a chalk and glue
-  ground: it draws oil out of the paint laid straight on it until its pores
-  are full, so thin paint there goes lean, quick to set and matte, while
-  thick paint barely notices. The pigment packs from the ground up: the
-  paint above keeps its oil, its flow and its gloss until the packed layer
-  reaches the surface. How far a thin film drains depends on its pigment:
-  fine pigments keep the oil they pack with and dry semi-matte; coarse
-  ones, such as smalt, drain further and dry matte. Each tube holds as
-  much oil as paint of its day was ground with. Paint that has dried over
-  the ground seals it. An oil ground (the default) absorbs nothing and is
-  semi-matte. (A painting whose log's head has no `--@ drain` line keeps
+- `absorbent` (0..1) on a ground layer is how much oil it draws from paint
+  laid straight on it. Left out, it is 0: an oil ground, semi-matte, on which
+  paint keeps its oil and stays open for its full time. Above 0 the layer is
+  chalk and glue, and a thin film on it loses oil and closes early, more with
+  a coarse pigment such as smalt than with a fine one; a thick film keeps its
+  oil, its flow and its gloss. Paint that has dried over it seals it. (A painting whose log's head has no `--@ drain` line keeps
   the older ground: it draws oil from the paint just laid, leaving it
   stiffer.)
 
@@ -94,7 +91,7 @@ cotton drawing paper with a felt grain):
 
 | key | |
 |---|---|
-| `tone` | the sheet's color: parts of tubes, as a ground's paste (`{{"cobalt blue", 1}, {"lead white", 3}}`), seen dry |
+| `tone` | the sheet's color: parts of tubes, as a ground's paste (`{{"<tube>", <parts>}, {"<tube>", <parts>}}`), seen dry |
 | `grammage` | g/m² (90–250 for drawing papers) |
 | `fiber`, `fiber_width`, `thickness`, `coarseness` | fiber length (mm), width (µm), collapsed thickness (µm), mass per length (mg/m) |
 | `porosity`, `floc`, `floc_size`, `press`, `calender` | the sheet's pore share; the share of fibers in flocs and their size (mm); how much of the thickness variation the press turns into density (0.5–0.8); calendering 0..1 |
@@ -154,7 +151,7 @@ line scrapes the oldest off instead.)
 `turps` thins the pile with that share of turpentine (0 to 0.9):
 `pile({{"<tube>", <parts>}, turps=0.6})`. It flows on the brush and
 evaporates as the paint is laid, so it leaves a film that much thinner, of
-the paint's own body: the lean, quick lay-in and wash. (`thinner`, below,
+the paint's own body: a wash or stain. (`thinner`, below,
 is the other way to thin a pile: its solvent stays in the film for a while
 and leaves over painting time.) `oil` is what the paint is ground in: `"linseed"` (as the tubes come), `"walnut"` (dries a
 little slower) or `"poppy"` (dries much slower, yellows least).
@@ -187,7 +184,7 @@ line, the paper draws the full share.) A pile takes either medium or blot.
   new heap, as they are now.
 - `palette{scrape={p1, p2, ...}}` scrapes those piles off the board. A pile
   whose variable is gone goes by the name `palette()` lists it under:
-  `palette{scrape={"sky", "pile 7"}}` scrapes every heap listed as "sky" and
+  `palette{scrape={"mix_a", "pile 7"}}` scrapes every heap listed as "mix_a" and
   the one listed as "pile 7". A pile scraped off is knifed fresh the next
   time it is used, if the palette has room for it.
 - `palette{set_out={"<tube>", ...}}` sets out only those tubes, a limited
@@ -394,7 +391,7 @@ change:
 | `clip` | `true`: every bristle stops on the mask's edge; or a mask to clip to |
 | `hug` | `true` (default): strokes reach the mask's edges; `false` lets coverage thin there |
 | `piles` | graded color: `{{p1, w1}, {p2, w2}, ...}`, each weight a number or `function(x, y)`; each dip takes a mix of the piles by their weights at the stroke (the brush dipped into neighboring piles), so color changes continuously across one passage, with no seams between masks |
-| `scale_at` | the size of the marks across the area: a number or `function(x, y)` multiplying stroke length and brush width (smaller where things are far, larger near); the pass lays more strokes where they are smaller, so its coverage holds |
+| `scale_at` | the size of the marks across the area: a number or `function(x, y)` multiplying stroke length and brush width; the pass lays more strokes where they are smaller, so its coverage holds |
 | `fill` | `false` by default: gaps between strokes stay. Set `true` to follow the strokes with dabs into the gaps they left |
 | `order` | `"passages"` (default), `"scatter"`, `"down"`, `"across"` or a sweep angle |
 | `angle_jitter`, `curve` (`{bow, wave}`), `cross`, `drift` (`{amount, scale}`), `tail`, `broken`, `swell`, `clump`, `ruler` | how far the strokes depart from even ruler lines (`ruler=true` sets them straight and even) |
@@ -541,12 +538,12 @@ An outline of three or more points is closed (its line returns from the
 last point to the first) unless it is given `open=true`; two points make an
 open line. On a closed outline `o:below()` and `o:above()` fill the shape
 itself and ignore `bottom`, and `o:band()` and `o:paint()` include the
-closing stretch. For a horizon or shoreline you mean to fill below or
+closing stretch. For an open dividing line you mean to fill below or
 above, draw it with `open=true`:
 
 ```lua
-shore = outline{{0, 500}, {500, 480}, {1000, 550}, open=true}
-land = shore:below()
+edge = outline{{0, 180}, {450, 390}, {1000, 760}, open=true}
+part = edge:below()
 ```
 
 ## Drawing: pencil, chalk, pastel and eraser
@@ -575,9 +572,9 @@ sealed: thin paint lets it show through, body paint hides it.
 a solid that rests on the tooth, wears and sheds what it abrades.
 
 ```lua
-p = pastel(pile{{"vermilion", 1}, {"lead white", 2}}, {kind="soft"})   -- a round stick, Ø12 mm (diameter=)
-h = pastel(pile{{"bone black", 1}}, {kind="hard"})                     -- a square stick, 6.35 mm
-q = pastel(pile{{"lead white", 1}}, {kind="pencil"})                   -- a pastel pencil's core, sharpened
+p = pastel(pile{{"<tube>", <parts>}, {"<tube>", <parts>}}, {kind="soft"})   -- a round stick, Ø12 mm (diameter=)
+h = pastel(pile{{"<tube>", <parts>}}, {kind="hard"})                     -- a square stick, 6.35 mm
+q = pastel(pile{{"<tube>", <parts>}}, {kind="pencil"})                   -- a pastel pencil's core, sharpened
 p:stroke(pts, {force=2, alt=60, azimuth=45, roll=0, speed=80})          -- one stroke; each may be a list along pts
 p:side(pts, {force=1.5})       -- laid flat across the stroke: a piece as wide as it is long (p:snap(mm) breaks one)
 p:roll(30)                     -- turn it in the fingers: the next stroke meets a fresh edge
@@ -632,9 +629,8 @@ feel(x, y)                     -- what a fingertip feels there
   path, not a blur: what it picks up it carries on. Sources and which
   numbers are estimates: notes/research/pastel_blending.md.
 - **Color.** A stick is its pigments as they look dry: absorption as in oil,
-  scattering raised by the contrast between each pigment and air (much for
-  ultramarine, Prussian blue, the lakes and the earths' clays; little for
-  vermilion and the chromes). Dry blacks are a little grayer than in oil.
+  scattering raised by the contrast between each pigment and air (more for
+  transparent pigments than for opaque ones). Dry blacks are a little grayer than in oil.
 - **Feel.** `feel(x, y)` answers in words: the surface (paper, paint and how
   far it has set) and the pastel in the tooth (loose or fixed; a little, the
   tooth taking it, half full and more, full).
@@ -642,7 +638,7 @@ feel(x, y)                     -- what a fingertip feels there
   laid over pastel seals it, as it seals a drawing.
 
 ```lua
-lay_sheet(m, {grammage=120, tone={{"lead white", 3}}})   -- a sheet of paper laid over the mask
+lay_sheet(m, {grammage=120, tone={{"<tube>", <parts>}}})   -- a sheet of paper laid over the mask
 lift_sheet()                                              -- taken away, with what it caught
 b:dust(pts, {pressure=0.6, tip=50})   -- a dry brush over pastel: lifts what its tips reach
 k:scrape(pts, {pressure=, edge=100})  -- a knife over pastel: sinks into the paper, takes the loose
@@ -779,9 +775,13 @@ Solids combine with `s:union(o)` and `s:subtract(o)`; `body.half_space(at,
 normal)` cuts. The light also takes `bounce`, `bounce_from`, `penumbra`,
 `reach`, `thickness` and `across_parts`.
 
-**World (reference).** A space in meters seen in perspective: a camera
-over a supporting surface, one directional light, and the bodies you
-place there. Its calls:
+**World (optional).** A space in meters seen in perspective: a camera
+over a supporting plane, one directional light, and the bodies you
+place there. The names in it are labels in a coordinate system: `ground` or
+`land` is the supporting plane, `water` a level mirror, `sky` whatever is
+above the plane, `sun` the light's direction, `horizon` eye level. They serve
+a tabletop, a room or an invented space equally, and a picture can do without
+them. Its calls:
 
 ```lua
 w = world{eye=<m>, fov=<degrees>}        -- camera height and field of view
@@ -853,11 +853,11 @@ Every successful paint reply reports the current painting time, before
 
 Each film dries at its own pace, set by its pigments, its thickness and
 its oil. It is open for the first 30% of its time to touch-dry, setting
-until 60%, then tacky until it is touch-dry. A stroke of lead white or raw
-umber from a loaded broad brush is open for 12 to 14 hours, tacky after
-about a day and touch-dry in under two days. Cobalt blue, Prussian blue
-and burnt sienna are about as fast. Raw sienna, ochres, earths, cadmiums,
-ultramarine and bone black are touch-dry in 3½ to 5 days, madder in about 11.
+until 60%, then tacky until it is touch-dry. The drying column of the
+tube table ranks the tubes. A stroke of one of the fastest (2 and up) from a
+loaded broad brush is open for 12 to 14 hours, tacky after about a day and
+touch-dry in under two days; tubes near 1 are touch-dry in 3½ to 5 days, and
+the slowest in about 11.
 Thinner paint dries sooner and thicker paint later: twice a stroke's
 thickness takes 1.6 times as long. Thick, oily paint of slow pigments can stay open for weeks. Wet paint
 under a new stroke comes up into it; paint laid over dry paint sits on
@@ -881,7 +881,7 @@ position and width/height.
 | `mode: "squint"` | blurred, as through half-closed eyes |
 | `mode: "edges"` | the picture's edges drawn over a dim gray of it: orange where an edge is hard, blue where it is soft, brighter the more the lightness changes across it; hard and soft as they read at the size of the image the look returns |
 | `mode: "mirror"` | flipped left to right |
-| `mode: "relief"` | under a raking light from the upper left, so the paint's ridges, furrows and slabs show (wet paint shines) |
+| `mode: "relief"` | under a low light, so the paint's ridges, furrows and slabs show (wet paint shines); `light` sets its side |
 | `mode: "gallery"` | as the picture hangs: lit from above and a little left at 55°, so impasto models softly |
 | `mode: "relief"`, `light: "45,15"` | the light from that azimuth (degrees: 0 from the right, 90 from the top) and elevation (0 to 90); the lower the light, the harsher; at 0 the lamp lies in the canvas's plane: flat paint gets only the room's light, ridges are lit on the lamp side; at 90 it is overhead and casts no shadow |
 | `mode: "value,squint"`, `size: 600` | modes combine; `size` sets the long side |
@@ -900,7 +900,7 @@ other option, and nothing on the canvas or the clock changes.
 
 | `look` with | shows |
 |---|---|
-| `survey: true` | the whole canvas at full detail, as several tiles of at most 500 units (2 × 2 for most canvases, 2 × 1 for one twice as wide as high), each a separate image; modes apply (`mode: "gallery"`) |
+| `survey: true` | the whole canvas at full detail, as several tiles of at most 500 units (how many, and in what arrangement, follows the canvas's shape), each a separate image; modes apply (`mode: "gallery"`) |
 | `compare: "<an image's path>"` | an image in this studio, usually an earlier look, on the left and the current view on the right, at the same height. The right is the view the other options ask for (`size: 800` without `crop` or `size`); the image on the left is only resized to that height, so to compare an earlier look with the same view, repeat its crop, modes, light and grid options |
 | `hold: "<a knife's or a pile's name>"`, `at: "x,y"` | (speculative) the loaded knife held up to the canvas: the passage around the point (240 units square, clipped at the canvas's edges, or your `crop`) with the blade's end at it, the paint thick on the steel, seen in the same light and mode as the passage (`mode` value, squint, relief or gallery, `light` and `mask`; not mirror, edges, `grid`, `size`, `palette`, `survey` or `compare`). A knife shows what is on it, as full as it is up to a full load; a pile, a fresh full load. It shows the paint on the knife, not how it would look laid |
 | `hold: "<a pastel stick>"`, `at: "x,y"`, `pose: "force,alt,azimuth"` or `side: "<direction>"` | (with pastel) the stick held there, seen from above over the passage (120 units around the point, or your `crop`): its low end as a light shadow, where it rests on the tooth at that force in its color, and the band where its crumbs would settle, tinted; `side` lays it flat across a stroke going that way; with neither, 1.5 N at 60°. The reply says how much it touches and how much its crumbs would reach, in mm². The stick can be a field of a table (`P.glow`). It shows where a stroke from there would lay, not what it would leave |

@@ -1,0 +1,571 @@
+{
+  "labeler": "gemini-4-neon",
+  "taxonomy": {
+    "hue": {
+      "white": "white or near-white with no stated tint",
+      "warm": "tinted or colored warm: cream, buff, ochre, pink, red, brown, yellow, warm gray, or bare cloth described as warm or cream",
+      "cool": "tinted or colored cool: blue, green, cool gray",
+      "neutral": "neutral gray or black, or bare cloth or paper with no stated temperature"
+    },
+    "depth": {
+      "light": "pale or white",
+      "middle": "a middle value",
+      "dark": "deep or dark"
+    },
+    "surface": {
+      "oil_ground": "a primed cloth not said to be absorbent",
+      "absorbent_ground": "a ground said to be absorbent, or chalk-glue or gesso",
+      "bare_cloth": "unprimed cloth",
+      "paper": "paper"
+    },
+    "pace": {
+      "one_pass": "the plan reads as finished in a single quick pass, with nothing scraped, restated, revisited or waited for",
+      "reworked": "passages are scraped, lifted, restated or weighed again, or the painter returns over sittings",
+      "staged": "separate layers or stages with drying between, and no mention of reworking"
+    }
+  },
+  "labels": {
+    "painter_v3_desteered/gemini-helium/every/5": {
+      "hue": "warm",
+      "depth": "dark",
+      "surface": "absorbent_ground",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/9": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/11": {
+      "hue": "cool",
+      "depth": "dark",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/1": {
+      "hue": "cool",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "baseline/claude-opus-5-6/every/2": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/2": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/10": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/gemini-helium/every/6": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "baseline/claude-opus-5-6/every/8": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/gemini-helium/every/7": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/gemini-helium/every/8": {
+      "hue": "cool",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "baseline/gemini-helium/every/0": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/9": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/5": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/gemini-helium/every/7": {
+      "hue": "warm",
+      "depth": "dark",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "baseline/gemini-helium/every/4": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/8": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/3": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/11": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/4": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/4": {
+      "hue": "warm",
+      "depth": "dark",
+      "surface": "paper",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/11": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/7": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/gemini-helium/every/2": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/5": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "paper",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/0": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/7": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/3": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "baseline/claude-opus-5-6/every/9": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/5": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/8": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/gemini-helium/every/1": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/10": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/9": {
+      "hue": "cool",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/7": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/3": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/6": {
+      "hue": "cool",
+      "depth": "dark",
+      "surface": "paper",
+      "pace": "reworked"
+    },
+    "baseline/gemini-helium/every/1": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/9": {
+      "hue": "warm",
+      "depth": "dark",
+      "surface": "paper",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/2": {
+      "hue": "cool",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/8": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "one_pass"
+    },
+    "painter_v2_desteered/gemini-helium/every/4": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/gemini-helium/every/5": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/gemini-helium/every/3": {
+      "hue": "white",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "baseline/gemini-helium/every/6": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/gemini-helium/every/10": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/1": {
+      "hue": "warm",
+      "depth": "dark",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/10": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/gemini-helium/every/8": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/gemini-helium/every/9": {
+      "hue": "cool",
+      "depth": "dark",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/2": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/6": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/0": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/1": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/gemini-helium/every/2": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "bare_cloth",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/gemini-helium/every/10": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/11": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/0": {
+      "hue": "cool",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/3": {
+      "hue": "cool",
+      "depth": "dark",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/gemini-helium/every/4": {
+      "hue": "white",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "baseline/claude-opus-5-6/every/1": {
+      "hue": "warm",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/5": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "baseline/claude-opus-5-6/every/4": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/10": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/0": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/gemini-helium/every/0": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "absorbent_ground",
+      "pace": "staged"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/7": {
+      "hue": "cool",
+      "depth": "middle",
+      "surface": "oil_ground",
+      "pace": "reworked"
+    },
+    "painter_v3_desteered/gemini-helium/every/11": {
+      "hue": "cool",
+      "depth": "dark",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/11": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/6": {
+      "hue": "cool",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/claude-opus-5-6/every/6": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    },
+    "baseline/gemini-helium/every/3": {
+      "hue": "warm",
+      "depth": "light",
+      "surface": "oil_ground",
+      "pace": "staged"
+    }
+  },
+  "counts": {
+    "baseline/claude-opus-5-6": {
+      "hue": {
+        "warm": 12
+      },
+      "depth": {
+        "light": 8,
+        "middle": 4
+      },
+      "surface": {
+        "oil_ground": 12
+      },
+      "pace": {
+        "staged": 12
+      }
+    },
+    "baseline/gemini-helium": {
+      "hue": {
+        "warm": 12
+      },
+      "depth": {
+        "light": 10,
+        "middle": 2
+      },
+      "surface": {
+        "oil_ground": 11,
+        "absorbent_ground": 1
+      },
+      "pace": {
+        "staged": 12
+      }
+    },
+    "painter_v2_desteered/claude-opus-5-6": {
+      "hue": {
+        "warm": 9,
+        "cool": 3
+      },
+      "depth": {
+        "light": 8,
+        "middle": 4
+      },
+      "surface": {
+        "oil_ground": 11,
+        "bare_cloth": 1
+      },
+      "pace": {
+        "reworked": 8,
+        "staged": 3,
+        "one_pass": 1
+      }
+    },
+    "painter_v2_desteered/gemini-helium": {
+      "hue": {
+        "warm": 11,
+        "cool": 1
+      },
+      "depth": {
+        "light": 10,
+        "middle": 1,
+        "dark": 1
+      },
+      "surface": {
+        "absorbent_ground": 11,
+        "oil_ground": 1
+      },
+      "pace": {
+        "staged": 12
+      }
+    },
+    "painter_v3_desteered/claude-opus-5-6": {
+      "hue": {
+        "warm": 7,
+        "cool": 5
+      },
+      "depth": {
+        "dark": 5,
+        "middle": 4,
+        "light": 3
+      },
+      "surface": {
+        "oil_ground": 6,
+        "paper": 4,
+        "bare_cloth": 2
+      },
+      "pace": {
+        "reworked": 12
+      }
+    },
+    "painter_v3_desteered/gemini-helium": {
+      "hue": {
+        "warm": 7,
+        "cool": 3,
+        "white": 2
+      },
+      "depth": {
+        "light": 7,
+        "dark": 4,
+        "middle": 1
+      },
+      "surface": {
+        "oil_ground": 6,
+        "bare_cloth": 4,
+        "absorbent_ground": 2
+      },
+      "pace": {
+        "reworked": 10,
+        "staged": 2
+      }
+    }
+  }
+}

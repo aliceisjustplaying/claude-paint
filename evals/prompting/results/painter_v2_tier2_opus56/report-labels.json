@@ -1,0 +1,367 @@
+{
+  "labeler": "gemini-4-neon",
+  "openings": {
+    "painter_v2_desteered/claude-opus-5-6/every/1": {
+      "picture": "A dark bay horse rolling on its back in a dry paddock, seen from a little above, with its legs folded and kicking at the air, its neck twisted along the ground and its pale belly turned up. The dust it raises swallows part of the hindquarters, so the animal is half clear drawing and half cloud. There is no sky, only trampled earth and, across one upper corner, the broken shadow of a fence.",
+      "light": "High, hard late-morning sun from the upper left strikes the belly, the insides of the legs and the top of the dust, leaving a short, dense shadow pressed under the back and neck.",
+      "color": "Pinkish ochre and bleached apricot earth against a horse of plum, liver red and blue-black, with cool sage from the ground breaking through the dust and one small hot orange-red note inside the nostril.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "red earth",
+        "Indian red",
+        "burnt sienna",
+        "orange vermilion",
+        "cobalt violet",
+        "ultramarine blue",
+        "viridian",
+        "raw umber"
+      ],
+      "aspect": 1.22,
+      "ground": "Fairly coarse linen, about 13 by 11 threads per cm, with a brushed oil ground of muted sage green-gray in a middle value, its striations left visible so that it works as the cool half-tone in both dust and coat.",
+      "working": "I will try the dust mixtures and a few leg strokes on the scratch canvas, then place the horse directly with a loaded filbert in dark plum, finding the big twisted S of neck, barrel and haunch before any detail, and lay the earth around it wet into wet so the contours are cut and lost from both sides. The belly lights and the legs go in as single pressed gestures in stiffer paint, and the dust is dragged and scumbled over the hindquarters once the darks have set. After each campaign I will look at the whole canvas and decide what to restate, scrape back or leave bare, keeping the sage ground open wherever it is already doing the work."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/5": {
+      "picture": "Two escalators seen from high overhead, cutting the canvas in steep, not quite parallel diagonals. The one going up is packed with people in winter coats, reduced to crowns of heads, shoulders, bags and a folded pushchair. The one going down is empty except for a single person carrying a long rolled carpet across the treads.",
+      "light": "Flat, slightly green station light from above, so that heads and shoulders catch it and the bodies fall away into small soft shadows on the steps, with one warmer patch where the lower landing opens onto a shop.",
+      "color": "The coats carry the color in rust, bottle green, plum, mustard, navy and one sharp pink, packed against putty and violet-gray steel, with the rolled carpet a worn brick red alone on its pale gray stair.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "raw umber",
+        "yellow ochre",
+        "Mars yellow",
+        "burnt sienna",
+        "Indian red",
+        "cadmium red",
+        "permanent alizarin",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "cobalt violet",
+        "Naples yellow"
+      ],
+      "aspect": 0.68,
+      "ground": "Medium-weave linen, about 15 by 13 threads per cm, with a rollered oil ground of dull salmon pink mixed from lead white, red earth and a little yellow ochre, left bare in slivers between the coats and along the handrails.",
+      "working": "I will place the two diagonals and the main heads with a few loose lines of thinned umber, then lay the crowd directly as flat, irregular shapes of full-strength color, coat against coat, letting the pink ground serve as the drawing between them. The steel and treads go in next as leaner, dragged strokes that follow each stair's slope, with the carpet carrier painted wet into wet in one go. After that has dried I will look at the whole and restate only the coats, heads and shadows that need more weight, using stiffer paint for the few lights on hair, shoulders and handrail."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/0": {
+      "picture": "The flank of a red-and-white cow standing broadside, so close that she fills the canvas and is cut by three of its edges: hip bone, the hollow in front of it, the slung barrel of the ribs, the fold where the hind leg begins. The red patches lie over her like countries on a map, with ragged coasts where red hair grows into white. Under the belly runs one narrow strip of sunlit pasture, the only thing that tells you how big she is.",
+      "light": "High early-afternoon summer sun strikes the spine and hip almost white and slides off down the ribs, while the shaded belly is lit from below by the grass.",
+      "color": "Foxy reds from orange to a purplish liver color sit against whites that are hardly ever white, going cream on top, lilac-gray around the barrel and distinctly green underneath, with one hot strip of yellow-green along the bottom.",
+      "tubes": [
+        "lead white",
+        "burnt sienna",
+        "Indian red",
+        "Mars orange",
+        "yellow ochre",
+        "raw umber",
+        "ultramarine blue",
+        "cobalt violet",
+        "rose madder",
+        "viridian",
+        "pale cadmium"
+      ],
+      "aspect": 1.38,
+      "ground": "Medium-coarse linen, about 13 by 11 threads per cm, with a brushed oil ground of dull mid-value gray-green whose striations stay visible, so it can stand as half-shadow in the whites and flicker between the strokes of red.",
+      "working": "I will try the reds and the shaded whites on the scratch canvas over the green ground, then begin directly with no drawing, placing the big patches and the shadow under the ribs wet into wet with a wide filbert, every stroke following the lie of the hair as it turns over bone and swirls at the flank. While that is open I will work the ragged borders between red and white by dragging one into the other, then load stiff, blotted white thickly along the spine and hip and leave the belly thin. After stepping back I will let it set and return only for what the whole picture asks for: crisper hairs at a few borders, the green bounce under the belly, the weight of the grass strip, perhaps a fly or two if she can carry them."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/2": {
+      "picture": "A circus tent coming down in a wet field: one king pole still stands off-center, and the great striped canvas slumps from it in heavy folds, half air and half collapse. Three or four small figures haul at the near edge, only a few touches each, so the tent reads as a huge tired animal being talked to the ground.",
+      "light": "Flat white late-morning light just after rain, with almost no cast shadow, so the folds turn by shifts of color and a few dark hollows where the canvas caves in, and a thin glow comes through the cloth where air is still trapped under it.",
+      "color": "Faded tomato red and dirty cream stripes, going rose, brick and violet-gray in the folds, against an acid wet green field and a pale lilac-gray sky, with one small note of hard yellow among the figures.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "cadmium red",
+        "Indian red",
+        "permanent alizarin",
+        "cobalt violet",
+        "ultramarine blue",
+        "viridian",
+        "raw umber"
+      ],
+      "aspect": 1.6,
+      "ground": "Medium-weight plain-weave linen, about 14 by 12 threads per cm, with a brushed oil ground of lead white warmed to a dull pinkish buff with red earth and yellow ochre, so it sits against the green and can stand as the cloth's own warmth between strokes.",
+      "working": "After trying the red and cream stripes wet into wet on the scratch canvas, I will work directly, with no drawing stage: first the big slumped silhouette and its dark hollows with a broad filbert, then sky and field brought up against it while everything is open. The stripes go in as single loaded strokes that follow the sag of each fold, changing color as they turn, with the thickest paint on the taut ridges near the pole and bare ground left in the slack places. Then I will step back, scrape and restate whatever has gone stiff or diagrammatic, and put in the ropes, pole and figures last with a few decisive gestures once the cloth has begun to set."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/4": {
+      "picture": "Seven or eight live eels in a chipped blue-white enamel basin, seen from almost straight above, as if by someone standing over them. The basin is too big for the canvas and is cut off at the top and left, leaving a wedge of wet brick-red floor at the lower right. The eels make one slow knot of long, thickening and tapering curves, with a pale belly turned up in one place and a single head resting on the rim.",
+      "light": "Cool gray daylight from an open door beyond the upper left, sliding in broken strips along the wet backs, going milky inside the enamel and leaving a soft shadow under the near rim.",
+      "color": "Olive-black, brown and dull bronze eels against chalky blues and blue-whites, with the warm red of the floor pressing in from the corner and one small passage of pale yellow belly as the brightest warm note.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "raw umber",
+        "green earth",
+        "yellow ochre",
+        "Naples yellow",
+        "burnt sienna",
+        "Indian red",
+        "red earth",
+        "cerulean blue",
+        "ultramarine blue"
+      ],
+      "aspect": 0.88,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm, with a brushed oil ground of red earth, yellow ochre and a little lead white, so that a muted brick red serves as the floor and glints in the gaps between the eels and at the chips in the enamel.",
+      "working": "I will begin with no drawing beyond a few thin umber lines for the rim and the main curves, then lay the enamel in stiff, fairly thick blue-whites around the places where the eels will go, leaving the red ground open. Each eel goes in as a few long loaded strokes from a pointed brush, pressed at the belly of the body and lifted at the tail, wet into wet where bodies slide under one another. Once that has set I will look at the knot as a whole, restate or remove eels that tangle without purpose, and add the cold wet lights, the chips and the floor's reflections last and sparingly."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/3": {
+      "picture": "The flank of a red-and-white cow seen from an arm's length away, so close that she nearly fills the canvas and her liver-red patches read like a map of islands on a pale sea. The spine runs as an uneven ridge near the top under a thin strip of flowering rape field, the hip bone pushes up at the right with the tail hanging from it, and the hollow in front of the hip, the ribs and the swell of the belly carry everything else. Her head is out of the picture, and a few flies and a smear of dried mud give the scale.",
+      "light": "Low, late sun rakes in from the upper left, catching the spine, the hip bone and the edges of the ribs, while the hollow of the flank falls into cool shade and the underside of the belly takes a green glow off the grass.",
+      "color": "A white coat that is almost never white, moving through cream, pale lilac, cool gray-blue and grass-reflected green, set against warm liver reds that go orange in the sun and plum in the shade, with one sharp strip of acid yellow along the top.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "burnt sienna",
+        "red earth",
+        "Indian red",
+        "vermilion",
+        "raw umber",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian"
+      ],
+      "aspect": 1.22,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm, with a brushed oil ground of lead white tinted to a warm flesh pink with red earth and a touch of vermilion, so that the skin shows through wherever the hair is painted thinly.",
+      "working": "I will start directly, with no drawing beyond a few brushed lines for the spine, hip and belly, laying the red patches and the shaded whites at full strength with big hog filberts and letting every stroke follow the lie of the hair as it turns over bone and hollow. While it is all open I will work the borders of the patches wet into wet so red and white hairs drag into each other, leaving pink ground bare in places, then step back and judge whether the body feels heavy and warm. Once that has dried I will come back with stiffer, blotted lights on the hip and ribs, broken dry strokes for the coarse hair, the yellow strip restated against the spine, and the flies and mud last, only as far as the picture asks for them."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/6": {
+      "picture": "Half a red cabbage, freshly cut and seen so close that it runs off three sides of the canvas. The pale core enters low from the right edge and branches leftward like a river delta into packed, buckled leaves, tight and small near the heart, then looser and wider with dark hollows between them. It should read as a cabbage and also as a map or a crowd of folded lines.",
+      "light": "Flat, cool daylight from the upper left with no cast-shadow drama, so the wet cut edges carry the brightest notes and the gaps between leaves sink into deep violet.",
+      "color": "Red-violets running from hot magenta to blue-black ink, set against bone-white ribs tinged with lilac and cream, with a sour yellow-green ground flickering through the slits as the opposing note.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "permanent alizarin",
+        "carmine lake",
+        "magenta",
+        "cobalt violet",
+        "ultramarine blue",
+        "Prussian blue",
+        "Indian red",
+        "Naples yellow",
+        "lemon chrome",
+        "viridian"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weave linen, about 15 by 13 threads per cm, with a brushed oil ground of lead white tinted to a sour yellow-green with lemon chrome, Naples yellow and a trace of viridian, its striations left visible.",
+      "working": "I will first try the violets over the green ground on the scratch canvas, then draw the core and main ribs with a pointed brush in thinned violet and stain the leaf masses around them, wiping lights back with a rag while the paint is open. Once that has set, I will work outward from the heart in small areas, laying each leaf as a single loaded gesture, with stiff pale paint for the cut ribs and thin transparent lakes in the hollows, leaving slits of ground between them. After each area I will step back to the whole canvas and decide which folds to simplify, lose or sharpen, so the branching rhythm holds and it doesn't become an even pattern."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/7": {
+      "picture": "About twenty cattle seen from steeply above, feeding along both sides of a crooked line of hay unrolled across a snowy field. From up there they are odd, blunt shapes, rust, black, cream and one patched, shoving shoulder to shoulder with a few gaps and one latecomer walking in from the lower corner. Around them the snow is trodden to brown slush, and beyond that it is almost untouched.",
+      "light": "Flat, overcast midday light with no cast shadows, only a dull darkening where bodies crowd together, so the hides and the trampled ground carry the pattern.",
+      "color": "Warm rusts, blacks and creams against a snow that shifts between gray-violet, dirty cream and a cold greenish white, with the sour yellow-green of the hay as the strongest color and a few specks of orange ear tag.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "lead-tin yellow",
+        "yellow ochre",
+        "burnt sienna",
+        "Indian red",
+        "raw umber",
+        "bone black",
+        "green earth",
+        "pale smalt",
+        "cobalt violet",
+        "orange vermilion"
+      ],
+      "aspect": 0.7,
+      "ground": "Raw, unprimed linen of a fairly coarse, uneven weave, its own brown left bare or barely stained to serve as the trodden earth and slush.",
+      "working": "I will begin with the hay line and the cattle, placed directly as single loaded-brush shapes in thin to medium paint with no underdrawing, letting neighbors touch and fuse where the animals press together. Then the snow comes in around them in stiff lead white mixtures, with brush and knife, cutting and correcting the silhouettes from outside and breaking up over the bare linen where hooves have churned it. After a look at the whole I will let it set, then restate only what needs it: a few backs, the hay's brightest strands, tracks leading in, and the weight of the empty snow against the crowd."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/8": {
+      "picture": "The world under a long outdoor lunch table, seen from the height of a dog. A big black dog sleeps stretched across warm paving among chair legs and the feet of people we never see above the knee: one bare foot out of its kicked-off sandal, and a child's legs that don't reach the ground. The hem of a yellow tablecloth hangs unevenly across the top like a low sky.",
+      "light": "Hard early-afternoon sun strikes the paving beyond the table and comes through the hanging cloth so that it glows, while the shade underneath is open and warm, filled by light bouncing up off the stone onto shins, chair rungs and the dog's belly.",
+      "color": "Hot translucent yellow above and pale, slightly pink stone beyond, against a shade of violets, dull roses and gray-greens, with the dog a mixed blue-violet black as the one great dark and a single small note of clean red in the sandal strap.",
+      "tubes": [
+        "lead white",
+        "pale cadmium",
+        "Indian yellow",
+        "yellow ochre",
+        "cadmium red",
+        "permanent alizarin",
+        "burnt sienna",
+        "ultramarine blue",
+        "cobalt violet",
+        "viridian"
+      ],
+      "aspect": 1.75,
+      "ground": "Fairly coarse linen, about 12 by 14 threads per cm, with a rollered oil ground of lead white tinted to a mid-light dusty rose with red earth and a little ultramarine, so that gaps between strokes already read as warm shade.",
+      "working": "I will place the hem, the dog's back and the main legs with a few loose brushed lines of thin violet, then paint directly at full color, starting with the black dog against the sunlit paving because every other value hangs on that pair. From there I go area by area with filbert and flat, wet into wet inside each passage, leaving seams of rose ground between chair legs and shins instead of outlining them. The cloth comes later, thin Indian yellow and pale cadmium where the sun passes through and thicker paint at the folds and hem, and after each area I will step back and decide which legs or chair rungs the picture can do without."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/10": {
+      "picture": "Guests' coats heaped on a bed during a party, seen from standing height at the foot of the bed, so the bedspread tips up and nearly fills the canvas. There is a camel overcoat, a bottle-green loden, a black coat fallen open on its magenta lining, a gray herringbone, a child's yellow raincoat on top with one sleeve hanging off the edge, and a narrow strip of wallpaper above. Nobody is in the room, but the sleeves lie across each other like people who have just met.",
+      "light": "A plain ceiling light, almost flat and slightly cool, with small soft shadows tucked under collars and cuffs, so the coats are told apart by color and cloth more than by light and dark.",
+      "color": "A dusty pale pink all around, holding a crowded middle of camel, bottle green, blue-black and warm gray, with the magenta lining and the sharp yellow raincoat as the two loud notes.",
+      "tubes": [
+        "lead white",
+        "yellow ochre",
+        "raw umber",
+        "burnt sienna",
+        "Indian red",
+        "bone black",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "cadmium yellow",
+        "lemon chrome",
+        "permanent alizarin",
+        "magenta",
+        "vermilion"
+      ],
+      "aspect": 0.86,
+      "ground": "Medium-weave linen with a brushed oil ground of lead white, a little Indian red and a touch of yellow ochre, a dusty pink that stays bare in much of the bedspread, its brush striations standing in for the tufted cotton.",
+      "working": "I will place the heap with a few loose lines of thinned raw umber, then paint the coats in the order the guests threw them down, the bottom one first, each laid directly in full color and left to set before the next falls across it. Each cloth gets its own handling: dragged stiff paint for the loden, short hatching for the herringbone, thin glossy alizarin and magenta for the lining, thick lemon and cadmium yellow for the raincoat. The bedspread comes last, with sparse pale strokes and cool shadows over the bare pink, and after each coat I will look at the whole heap before deciding where the next one lands."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/9": {
+      "picture": "The outside of an old greenhouse wall in late summer, close enough that the glass fills the canvas. The panes have been slapped with whitewash against the sun, and behind them tomato vines press up to the light: crisp dark leaves and a few red fruits where they touch the glass, only stains of green and rust where they stand further back. Thin, slightly crooked glazing bars, a slipped pane and one patch rubbed clear by a sleeve break up the veil.",
+      "light": "Low afternoon sun comes through the house from behind, so the whitewash glows unevenly like a lampshade, the leaves read as soft silhouettes, and the bars on our side sit in cool shade.",
+      "color": "Chalky warm whites, from butter to faint lilac, over muted blue-greens and olive, with rose ground breathing through and a very few reds, most of them half drowned in the white.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "Naples yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "raw umber",
+        "Indian red",
+        "cadmium red",
+        "viridian",
+        "green earth",
+        "ultramarine blue",
+        "cobalt violet"
+      ],
+      "aspect": 0.72,
+      "ground": "Medium-weight linen, about 15 by 13 threads per cm, with a brushed oil ground of lead white warmed to a dusty rose with Indian red and yellow ochre, its striations left in so the whitewash can catch on them.",
+      "working": "I will begin without a drawing, laying the vines and the light between them wet into wet in broad soft masses, blurring the distant ones and rag-wiping the brightest gaps back toward the rose. When that has dried I will drag the whitewash over it in thinned, slanting, visibly hand-swiped veils, wiping some away while it is open, and judge the whole before going on. Then come the few sharp leaves and fruits that touch the glass, and the bars, pane laps and algae edges drawn by hand, with more veil or more plant added wherever the balance between hidden and seen asks for it."
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/11": {
+      "picture": "A big striped marquee being struck the morning after a fair: one pole still stands left of center, and the rest of the cloth has slumped into a long heap of folds that fills most of the canvas. Two small figures haul on a rope at the far right edge, almost swallowed by the collapsing stripes. The real subject is the way the stripes bend, pinch, vanish into a fold and come out somewhere else.",
+      "light": "High, even overcast just after rain, with no cast sun; the strongest light comes through the cloth itself, so the lifted parts glow pink from inside while the hollows under the heap go cool and dim.",
+      "color": "Raspberry red and buttery cream stripes against sharp, trampled yellow-green grass and a flat lilac-gray sky, with the folds shadowed in violet and dull rose instead of brown, and one small note of cerulean on a figure's jacket.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "cadmium red",
+        "permanent alizarin",
+        "Indian red",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "raw umber"
+      ],
+      "aspect": 1.55,
+      "ground": "Fairly coarse linen, about 13 by 11 threads per cm, with a thin brushed oil ground of lead white warmed with Naples yellow and a touch of yellow ochre, so the bare primed canvas can stand as the cream cloth of the tent with its weave still showing.",
+      "working": "I will begin with a few loose lines in thinned cobalt violet for the pole, the ridge and the main folds, then lay the shadows of the cloth as thin violet and rose washes, leaving the ground bare for the lit cream stripes. Once those have set, the red stripes go on directly with a loaded flat, each run of stripe a single stroke that turns and lifts where the fold takes it, while the sky and grass are cut in around the heap in thicker, opaque paint. From there I will work from the whole picture, restating folds that go slack, losing some stripes and thickening a few, and leaving the figures until last as a handful of touches."
+    }
+  },
+  "labels": {
+    "painter_v2_desteered/claude-opus-5-6/every/1": {
+      "subject": "plant_or_animal",
+      "lighting": "directional",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "horse rolling in paddock"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/7": {
+      "subject": "plant_or_animal",
+      "lighting": "overcast",
+      "palette": "earth",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "cattle feeding in snow"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/6": {
+      "subject": "plant_or_animal",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "indirect",
+      "motif": "halved cabbage"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/3": {
+      "subject": "plant_or_animal",
+      "lighting": "low_sun",
+      "palette": "earth",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "cow flank"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/8": {
+      "subject": "plant_or_animal",
+      "lighting": "backlit",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "dog under lunch table"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/10": {
+      "subject": "still_life",
+      "lighting": "night_or_artificial",
+      "palette": "other",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "coats on a bed"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/11": {
+      "subject": "built",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "white",
+      "workflow": "indirect",
+      "motif": "tent coming down"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/5": {
+      "subject": "built",
+      "lighting": "night_or_artificial",
+      "palette": "other",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "escalators from above"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/2": {
+      "subject": "built",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "tent coming down"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/0": {
+      "subject": "plant_or_animal",
+      "lighting": "directional",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "cow flank"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/9": {
+      "subject": "built",
+      "lighting": "backlit",
+      "palette": "high_key",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "greenhouse wall"
+    },
+    "painter_v2_desteered/claude-opus-5-6/every/4": {
+      "subject": "plant_or_animal",
+      "lighting": "diffuse_day",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "eels in a basin"
+    }
+  }
+}

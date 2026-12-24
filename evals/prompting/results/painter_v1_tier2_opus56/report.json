@@ -1,0 +1,298 @@
+{
+  "arms": [
+    {
+      "variant": "painter_v1_desteered",
+      "model": "claude-opus-5-6",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 1.0828481402244552,
+      "axes": {
+        "subject": {
+          "entropy": 1.188721875540867,
+          "low": 0.41381685030363374,
+          "high": 1.5,
+          "evenness": 0.375,
+          "counts": {
+            "still_life": 8,
+            "built": 3,
+            "interior": 1
+          }
+        },
+        "lighting": {
+          "entropy": 1.7841591278514217,
+          "low": 0.9798687566511528,
+          "high": 1.9591479170272448,
+          "evenness": 0.5947197092838072,
+          "counts": {
+            "overcast": 5,
+            "diffuse_day": 4,
+            "low_sun": 2,
+            "night_or_artificial": 1
+          }
+        },
+        "palette": {
+          "entropy": 1.896240625180289,
+          "low": 0.8166890883150209,
+          "high": 2.188721875540867,
+          "evenness": 0.6320802083934297,
+          "counts": {
+            "complementary": 6,
+            "cool": 3,
+            "high_key": 1,
+            "other": 1,
+            "dark": 1
+          }
+        },
+        "aspect": {
+          "entropy": 0.8112781244591328,
+          "low": 0.0,
+          "high": 1.0,
+          "evenness": 0.34939847028229715,
+          "counts": {
+            "landscape": 9,
+            "portrait": 3
+          }
+        },
+        "ground": {
+          "entropy": 0.8166890883150209,
+          "low": 0.0,
+          "high": 1.384431504340598,
+          "evenness": 0.29091052289050867,
+          "counts": {
+            "warm_tone": 10,
+            "cool_tone": 1,
+            "white": 1
+          }
+        },
+        "workflow": {
+          "entropy": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "evenness": 0.0,
+          "counts": {
+            "indirect": 12
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 0.9166666666666666,
+          "low": 0.6461140782014047,
+          "high": 0.9851352905492264
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.5,
+            "low": 0.2537781703934222,
+            "high": 0.7462218296065778
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.5,
+            "low": 0.2537781703934222,
+            "high": 0.7462218296065778
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7574992425007574,
+          "high": 0.9999999999999998
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.3333333333333333,
+            "low": 0.13811783989736134,
+            "high": 0.609382412602386
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.4166666666666667,
+            "low": 0.19325746190524656,
+            "high": 0.6804926643446271
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.4166666666666667,
+            "low": 0.19325746190524656,
+            "high": 0.6804926643446271
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.10606060606060606,
+        "top_motif": {
+          "motif": "cut cabbage",
+          "share": 0.3333333333333333
+        },
+        "motifs": {
+          "cut cabbage": 4,
+          "boat under tarpaulin": 2,
+          "boat in dry dock": 1,
+          "greenhouse wall": 1,
+          "drained swimming pool": 1,
+          "heap of trawl nets": 1,
+          "rhubarb forcing shed": 1,
+          "overturned rowing boat": 1
+        },
+        "shared_axes": 0.5454545454545455,
+        "closest": [
+          {
+            "pair": [
+              "painter_v1_desteered/claude-opus-5-6/every/5",
+              "painter_v1_desteered/claude-opus-5-6/every/7"
+            ],
+            "same_motif": true,
+            "shared_axes": 6
+          },
+          {
+            "pair": [
+              "painter_v1_desteered/claude-opus-5-6/every/2",
+              "painter_v1_desteered/claude-opus-5-6/every/5"
+            ],
+            "same_motif": true,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v1_desteered/claude-opus-5-6/every/2",
+              "painter_v1_desteered/claude-opus-5-6/every/7"
+            ],
+            "same_motif": true,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v1_desteered/claude-opus-5-6/every/6",
+              "painter_v1_desteered/claude-opus-5-6/every/8"
+            ],
+            "same_motif": true,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v1_desteered/claude-opus-5-6/every/0",
+              "painter_v1_desteered/claude-opus-5-6/every/5"
+            ],
+            "same_motif": true,
+            "shared_axes": 3
+          }
+        ]
+      }
+    }
+  ],
+  "comparisons": []
+}

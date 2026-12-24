@@ -1,0 +1,2084 @@
+{
+  "labeler": "gemini-4-neon",
+  "openings": {
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/5": {
+      "picture": "A heap of trawl nets dumped on a quay, seen from close above so that it fills most of an upright canvas like a slumped, breathing body. Sea-green mesh is tangled with a coral-red net, one thick rope surfaces and goes under again, and a few orange floats are half swallowed. There is no boat, harbor or horizon, only the heap and a little bare quay around its uneven edge.",
+      "light": "High white haze near midday, almost shadowless, so the heap turns by color and by the direction of the mesh, with true darks only in the deep folds where the netting closes over itself.",
+      "color": "Cold sea-greens and blue-greens against coral and orange, dirtying each other into plums, bronze and near-blacks where they are dragged together, all set against the warm cream of the unpainted cloth.",
+      "tubes": [
+        "zinc white",
+        "viridian",
+        "ultramarine blue",
+        "cadmium red",
+        "deep cadmium"
+      ],
+      "aspect": 0.8,
+      "ground": "Raw, unprimed cotton duck with no ground color, its creamy weave left bare as the quay and showing through in a few gaps inside the heap.",
+      "working": "I will begin at full color and full body, laying the big folds of green and coral in slow-drying poppy-oil paint, then draw the mesh through them while they are open, with loaded and nearly clean brushes, so each line picks up the color it crosses. After each campaign I will look at the whole heap and choose what comes next: scraping back a fold that has gone muddy, reopening it with fresh wet color, losing or sharpening the edge against the bare cloth. Over later sittings I will rework one connected region at a time, wet through wet, until the weight of the pile and the run of the rope hold together across the canvas."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/2": {
+      "picture": "An aqua-aerobics class at a municipal pool, seen from underwater: a long, uneven row of legs and lower bodies in bathing suits, treading and kicking, all cut off at the top by the underside of the surface. No faces, only knees, heels, bellies, slack and tight suits, and one pair of feet standing still on the tiles while the rest are in motion. The gaps of water between the legs matter as much as the legs do.",
+      "light": "Midday light falls from above through a broken surface, a bright, buckling ceiling that throws a loose net of light over thighs and floor and fades into a dimmer, greener distance at the far wall.",
+      "color": "Turquoise, viridian and milky blue-green against flesh that runs from rose and orange to violet-brown, with a few loud suits in vermilion, lemon and magenta, and a burnt ochre ground glowing through the gaps between touches so the water never goes cold all over.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "emerald green",
+        "lemon chrome",
+        "cadmium yellow",
+        "Naples yellow",
+        "yellow ochre",
+        "orange chrome",
+        "vermilion",
+        "red earth",
+        "burnt sienna",
+        "permanent alizarin",
+        "magenta",
+        "cobalt violet",
+        "raw umber"
+      ],
+      "aspect": 2.2,
+      "ground": "Medium-weave linen with a knifed oil ground to calm the weave, then a rollered coat of deep burnt ochre mixed from yellow ochre, burnt sienna and a little lead white, left visible between the marks.",
+      "working": "I'll place the legs with a few loose brush-drawn lines, then begin at once in full color and full body with separate touches laid side by side on the bare ochre: short, flat, slanting ones for the water, longer ones that turn with the limbs, and broken horizontal ones for the surface. I'll work across the whole width in small batches, letting the touches set between campaigns so new ones sit crisp beside or over the old instead of fusing. From there I'll carry it on by looking: shifting a leg by recutting the water around it, changing the size and spacing of the touches to open up depth, and deciding where the ground should breathe and where it should close."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/3": {
+      "picture": "A motorbike parked for the winter in a back yard under a faded orange tarpaulin, roped at the middle, with the bars, tank and seat pushing up through the cloth and a few inches of tyre showing below the hem. It sits left of center in a long, low picture. The right side is mostly wet concrete and a low rendered wall, with the loose end of the rope trailing out into it.",
+      "light": "Flat white overcast just after rain, with almost no cast shadow, so the folds turn by temperature more than by dark and light, and the brightest notes are the water sagging in a dip of the tarpaulin and a shallow puddle on the concrete.",
+      "color": "Worn oranges, salmon and dusty pink against a mid gray-green that shows between the touches everywhere, with violet-grays in the concrete and wall and a few near-blacks kept for the tyre and the gap under the hem.",
+      "tubes": [
+        "lead white",
+        "orange vermilion",
+        "Naples yellow",
+        "Indian red",
+        "cobalt violet",
+        "ultramarine blue",
+        "viridian",
+        "raw umber"
+      ],
+      "aspect": 2.2,
+      "ground": "Medium-weave linen with an oil ground rolled on evenly in a mid-value gray-green of viridian, lead white and a little raw umber, left bare between the strokes as the picture's shared half-tone.",
+      "working": "After a few brushed lines to place the hem, the rope and the high points of the cloth, I will begin at once with separate, full-bodied touches of unthinned color set on the bare green, larger and sparser in the concrete and wall, smaller and closer where the tarpaulin is pulled tight over the bike. I will work across the whole canvas in small batches, looking after each, and let the paint set between campaigns so that new touches sit beside or over the old ones without fusing. From there I will carry it on by shifting the color and spacing of touches, covering some and reopening the green with new touches mixed to match it, until the hidden machine can be felt through the cloth and the empty right side holds its own weight."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/4": {
+      "picture": "A garden hose left where it was dropped on rough grass, seen from almost straight above. It enters at the top edge, falls down a tall canvas in slack loops that cross and kink, and ends near the bottom, where its open mouth has soaked a dark patch into the lawn. There is no horizon and nobody there, only one long line that somebody's arm threw down.",
+      "light": "Open shade just after the sun has left the lawn, cool and even, with one low slip of late sun still crossing the upper third and turning the hose hot where it passes through.",
+      "color": "A faded coral-pink hose against blue-greens and blackish greens, with sour yellow-green only in the slip of sun and the slate violet of the sheet breathing through where the paint is dragged thin.",
+      "tubes": [
+        "lead white",
+        "cadmium yellow",
+        "vermilion",
+        "rose madder",
+        "Prussian blue",
+        "bone black"
+      ],
+      "aspect": 0.62,
+      "ground": "A heavy sheet of cotton paper with a felt grain, brushed with one thin non-absorbent oil layer of middling slate violet, so the paint stays open and the color shows wherever a stroke skips.",
+      "working": "I'll work wet through wet from the first stroke: the grass goes down at full color and body in walnut oil, in patches of differing green pulled in different directions, and while it is open I draw the hose through it in a few long loaded gestures that pick up green as they travel and need reloading where they should come clean. Loops that fall badly get lifted with the rag or scraped with the knife and thrown again, and grass strokes are dragged back over the hose's edges so it sinks into the lawn. After each campaign I'll look at the whole sheet and choose the next move from it, reopening passages with fresh wet paint over later sittings and paying most attention to the rhythm of the loops, the shapes of grass they enclose, and how far the soaked patch and the slip of sun should pull against each other."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/0": {
+      "picture": "Three swimmers seen from the bottom of a pool, looking straight up: soles, bellies and trailing arms, one of them cut off at the waist where she breaks the surface. Above them the sky is squeezed into one wobbling bright disc, set high and off to the right, with bits of diving board and poolside bent around its rim. Everywhere outside the disc, the underside of the water mirrors the tiled floor in broken pieces.",
+      "light": "Late-afternoon sun comes down through the disc from behind the swimmers, so they are mid-dark against it, with a few hard scraps of light on a heel, a shoulder and a hip, and the water deepens toward the lower edge.",
+      "color": "Bottle green, slate violet, dull blue and a sour yellow-green stand in for the expected turquoise, around a disc of pale lemon and warm white; the bodies are mostly the brown of the bare cloth, with one orange-red swimsuit and a small pink bathing cap as the loudest notes.",
+      "tubes": [
+        "lead white",
+        "lemon chrome",
+        "Naples yellow",
+        "yellow ochre",
+        "orange vermilion",
+        "cadmium red",
+        "red earth",
+        "Indian red",
+        "burnt sienna",
+        "permanent alizarin",
+        "cobalt violet",
+        "ultramarine blue",
+        "cobalt blue",
+        "cerulean blue",
+        "Prussian blue",
+        "viridian",
+        "emerald green",
+        "green earth",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 0.62,
+      "ground": "Raw, unprimed linen with no ground at all, its brown left showing as a thin uneven seam between the shapes and as the main color of the swimmers' skin.",
+      "working": "I will draw the big shapes loosely in pencil, try a few body-color mixtures on the scratch linen to see how they cover the bare cloth, then lay flat, opaque shapes edge to edge at full color from the start, beginning with the disc and the darkest water so the swimmers appear as the cloth left between them. After each group of shapes I will look at the whole canvas and carry it on by recutting: moving a contour, joining two pieces of water into one, splitting another, or shifting a color against its neighbor once the paint has set. The bodies get only a few flat pieces of shadow and light, added late, and I will keep asking how little they need."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/1": {
+      "picture": "A goalkeeper seen from behind, through the net, on an ordinary park pitch in fog. The game has gone to the other end and can't be seen, and he stands off-center with his weight on one leg and his gloves hanging, listening more than watching. The goalmouth mud and the slack net are close and particular, and everything past the penalty spot is only color.",
+      "light": "Late-afternoon fog with one floodlight already on somewhere high to the right, so the air itself is the brightest thing, nothing casts a real shadow, and the keeper is a soft dark against it.",
+      "color": "The fog is a sour pale yellow-green drifting to dull rose at the top, over wet viridian grass and plum-brown mud, with the keeper's worn orange-red jersey as the one hot note and the brown of the bare linen running through as the net.",
+      "tubes": [
+        "lead white",
+        "strontium yellow",
+        "viridian",
+        "permanent alizarin",
+        "orange vermilion",
+        "ultramarine blue",
+        "burnt sienna"
+      ],
+      "aspect": 0.8,
+      "ground": "Raw unprimed linen, fairly coarse and left its own brown, showing at the ragged margins and wherever paint is lifted off.",
+      "working": "I'll begin at full color and full body, with slow-drying piles ground in poppy oil, laying fog, grass and mud directly into one another and dragging the keeper into the wet fog so that his edges are made by the air closing over him. The net will mostly be taken out rather than painted: a narrow knife edge and a clean brush drawn through the open paint toward the linen, tried first on the scratch canvas to see how much cloth comes back. After that I'll carry it on by reopening passages wet, scraping and restating the figure's stance, the sag of the net and the turn of the fog's color for as long as the whole canvas asks for it."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/6": {
+      "picture": "A pair of hands gutting a mackerel, seen close and from just above, so large that the wrists and the fish's tail run off the square. One hand pins the fish behind the gill while the other draws the short knife along the belly, and a dark red opening lies between them near the middle. Around them are only a pink enamel tray, a strip of yellow apron and a sheet of wet newspaper reduced to a few pale shapes.",
+      "light": "Even, cool light from a high window, with no cast-shadow drama: the turn of a knuckle or the fish's flank is told by a change of color from one flat shape to the next, and the only sharp glints are on the blade and the wet belly.",
+      "color": "Hands in brick, orange, rose and dull violet against the mackerel's blue-greens and cold silvers, on a chalky pink tray with one strong yellow, the deepest crimson kept for the cut, and a mid green running through everything as the seams between shapes.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "lead-tin yellow",
+        "cadmium yellow",
+        "yellow ochre",
+        "orange chrome",
+        "vermilion",
+        "red earth",
+        "Indian red",
+        "permanent alizarin",
+        "cobalt violet",
+        "ultramarine blue",
+        "cobalt blue",
+        "cerulean blue",
+        "viridian",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 1.0,
+      "ground": "Fairly fine linen with a knifed oil ground of middle-value gray-green, mixed from viridian, yellow ochre and lead white with a little raw umber, smooth enough for clean edges and left bare in narrow, uneven seams between the shapes.",
+      "working": "I will draw the hands, knife and fish in pencil on the green, then lay each shape once at full color and full body, edge to edge, starting with the crimson cut and the shapes that touch it so that every later color is judged against them, and letting the green show where two shapes don't quite meet. When the whole square is covered I will step back, let it dry, and carry it on by recutting: moving a contour, joining two shapes into one, splitting a plane in a knuckle or changing a color outright. The drawing of the fingers and the width of the green seams are what I expect to keep adjusting over the sittings, until the grip feels firm and the flat pattern holds across the whole canvas."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/8": {
+      "picture": "A big worn carpet hangs over an iron rail in a back courtyard while someone behind it beats it. All we see of her is a forearm and the cane beater above the rail, and two planted shoes below the fringe. The carpet fills most of the canvas, its border and medallions sagging and buckling where the blow has just landed, and the dust jumping off it eats part of the pattern away.",
+      "light": "Cool, even courtyard shade, with one low slab of morning sun coming in from the left, which shows mainly where the dust rises through it and where it crosses a fold of the carpet.",
+      "color": "Deep rose-red runs through everything, set against sea greens, slate blues and dull ochres in the pattern, with the dust a pale greenish cream that is the lightest and least saturated thing in the picture.",
+      "tubes": [
+        "lead white",
+        "lead-tin yellow",
+        "yellow ochre",
+        "Indian red",
+        "permanent alizarin",
+        "viridian",
+        "cobalt blue"
+      ],
+      "aspect": 0.8,
+      "ground": "Medium-weave linen, about 14 by 12 threads per cm, with a brushed oil ground of deep rose mixed from Indian red, permanent alizarin and a little lead white, left bare between the touches so that it serves as the carpet's own red.",
+      "working": "I'll begin at full color and full body with separate touches laid straight on the bare rose ground, like knots in a carpet, starting with the dark greens and blues of the border and the sunlit dust so the widest contrast is down early. The touches follow the sag and buckle of the cloth, packed close where it hangs heavy and spaced wide where the dust thins it, while the yard, arm and shoes get larger, slower touches of their own. After each campaign I'll look at the whole canvas and go on by moving, recoloring or knifing out touches and reopening the red where it has closed up, letting paint set before anything goes over it so that each touch stays separate."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/10": {
+      "picture": "Two people are getting a double mattress up the turn of a communal staircase, and it has sagged and jammed across nearly the whole width of the canvas. The one above is mostly forearms, knuckles and the top of a head; the one below is a shoulder, a cheek pushed into the ticking and two braced legs. The mattress is the main character, and its bending stripes do the drawing of its weight.",
+      "light": "Plain daylight falls from a skylight somewhere above the stairs, even and unglamorous, so shadow appears only as a few definite shapes: under the sag, beneath the treads and down the inside of the lower figure's legs.",
+      "color": "A chalky, faintly blue-white mattress with dull red stripes sits against a stairwell painted deep bottle green below and dusty pink above, with one orange jersey as the only loud note and slivers of pale green ground running between the shapes.",
+      "tubes": [
+        "lead white",
+        "lemon chrome",
+        "orange chrome",
+        "Indian red",
+        "Prussian blue",
+        "bone black"
+      ],
+      "aspect": 1.9,
+      "ground": "Fairly fine linen with a smooth knifed oil ground of lead white tinted a pale, cool green with a little Prussian blue and lemon chrome, left bare as the seams between shapes.",
+      "working": "I'll draw the big shapes loosely in pencil, then lay each one at full color and full body as a flat, opaque patch brought up to its neighbor by hand, starting with the mattress and the two wall colors because everything else depends on how they lock together. Once those are down I'll look at the whole before placing the figures, stair treads and stripes as further flat shapes. From there the work is recutting: letting paint set, then moving an edge, narrowing or closing a seam, shifting a color a step or removing a shape, until the weight of the mattress is felt across the whole width."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/7": {
+      "picture": "People waiting for a late bus, seen from an upstairs window almost straight down: hats, hoods, a bald head, shoulders, a pushchair, a dog on a slack lead, one person standing well apart from the rest. They gather loosely at the edge of a pool of lamplight, and their long shadows run out of it into the dark road. The empty pavement in the middle matters as much as the people do.",
+      "light": "One street lamp just out of sight throws a warm, uneven pool that is mostly bare cloth, with shadows fanning away from it, and a weaker red and green glow from a shop sign catches the wet road at one corner.",
+      "color": "The creamy tan of unpainted cotton is the light, set against a night of blue-green, violet and wine rather than black, with the coats as small, strong notes of mustard, scarlet, pink, bottle green and cold pale blue.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "Naples yellow",
+        "pale cadmium",
+        "deep cadmium",
+        "Indian yellow",
+        "yellow ochre",
+        "orange vermilion",
+        "cadmium red",
+        "burnt sienna",
+        "rose madder",
+        "permanent alizarin",
+        "magenta",
+        "cobalt violet",
+        "ultramarine blue",
+        "Prussian blue",
+        "cerulean blue",
+        "viridian",
+        "green earth",
+        "bone black"
+      ],
+      "aspect": 0.8,
+      "ground": "Raw cotton duck with no priming and no toning, its creamy color and weave left showing wherever the lamplight falls.",
+      "working": "I'll begin at full color with the night, laying blue-green, violet and wine side by side in slow-drying poppy oil paint around the bare pool of light, then draw the shadows and figures through it while it is open, so each coat drags some of the dark along with it. I'll work one area at a time, a cluster of people with the road around them, changing a figure by wiping it out with the rag or pulling a loaded brush back through it, and testing the first strokes on the scratch canvas to see how the bare cloth takes them. In later sittings I'll reopen passages with fresh wet paint, moving or removing people until the spacing of the crowd and the shape of the empty light hold together."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/9": {
+      "picture": "An abstract picture, 'Two Yellows Disagree': a cold, sour lemon comes in from the left in short upright dabs, and a heavy orange-gold leans in from the right in longer sidelong strokes. They meet off-center in a ragged interval where neither gives way. One small party of lemon is stranded deep in the gold, and a scatter of gray-violet touches passes through both like a third voice.",
+      "light": "There is no depicted light source: the brightness comes from the yellows against bare cream cloth, high and even like a room at midday, dimming only where the gold crowds together and the violet settles.",
+      "color": "Greenish lemon against orange-gold, close in value and far apart in temperature, with the creamy cloth as a neutral yellow between them and a little dulled violet to make both sharper.",
+      "tubes": [
+        "lemon chrome",
+        "deep cadmium",
+        "yellow ochre",
+        "cobalt violet",
+        "lead white"
+      ],
+      "aspect": 2.4,
+      "ground": "Raw, unprimed cotton duck in a long horizontal, left creamy and bare so that the cloth shows between the touches everywhere and counts as a color.",
+      "working": "I will begin at full color and full body, with separate touches placed straight on the dry cloth, a few clusters of each yellow spread across the whole length so that the interval between them is set from the start. Then I will build outward from the meeting place, varying the size, direction and spacing of the touches, and look at the whole canvas after each campaign to decide where to crowd, where to leave cloth and where the violet is needed. Later sittings will go over touches that have dried, shifting the border, restating or covering single strokes, and keeping the marks distinct rather than blended."
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/11": {
+      "picture": "A heap of trawl nets dumped on a quay, seen from close above and filling a tall, narrow sheet, with a few orange floats caught in the folds and a wedge of pale concrete at the top. The cord itself is hardly painted: the net is drawn by the deep red paper left bare between the flat shapes of its openings, wide and slack where a single layer lies over the ground, closing to slivers where the folds pile up.",
+      "light": "Flat, shadowless light under high cloud, so the heap turns through the size and crowding of the shapes and small shifts of color, with only one real dark, low down where the net folds under itself.",
+      "color": "Sea greens, a chalky blue-green and a grayed ochre at close values against the brick-dark red of the paper, which runs through everything as line, with the orange floats as the few loud notes and the concrete a cool, pale gray.",
+      "tubes": [
+        "lead white",
+        "viridian",
+        "cobalt blue",
+        "yellow ochre",
+        "orange chrome",
+        "bone black",
+        "Indian red"
+      ],
+      "aspect": 0.62,
+      "ground": "A heavy cotton paper with a slight felt grain, toned a deep brick red with Indian red and a little yellow ochre and left without a ground, so the paint dries matte and the bare sheet serves as the cord.",
+      "working": "I'll try the greens on the scratch sheet first to see how they sit on the red and how narrow a gap still reads as cord, then sketch the big folds in chalk and lay the openings one by one as flat, full-bodied, hand-drawn shapes, starting with the largest and the floats so the loudest relations are there from the start. After that I'll work by recutting: once a passage has set, I'll change a shape's color or edge, merge openings into larger flats where the mesh gets fussy, and redraw lost cords in the paper's red, stepping back to the whole heap after each campaign. I expect the main struggle to be keeping it a heavy, sagging pile and not a pattern, and I'll come back to it over several sittings until the weight is right."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/3": {
+      "picture": "A man asleep upright on a bench in a laundromat late at night, small and low in a tall canvas, with two tiers of dryers rising above him like a wall. One drum is still turning, a tumble of red and pink cloth behind its round glass. His coat has slid off one shoulder and an empty basket sits by his feet.",
+      "light": "Flat fluorescent light from a tube just out of sight overhead: strongest on the upper enamel fronts, thinning as it comes down the wall, so the sleeper sits in the dimmer part and the round doors stay dark.",
+      "color": "Two opposed families and little else: cold greens, from near-black bottle green to a minty off-white, against pinks and reds kept for the turning wash, the man's face and hands, and a few faint echoes in the enamel.",
+      "tubes": [
+        "lead white",
+        "viridian",
+        "emerald green",
+        "green earth",
+        "bone black",
+        "raw umber",
+        "Naples yellow",
+        "vermilion",
+        "Indian red",
+        "permanent alizarin"
+      ],
+      "aspect": 0.62,
+      "ground": "Fairly fine linen with a knife-smoothed, non-absorbent oil ground in deep bottle green, mixed from viridian, bone black, a little raw umber and a touch of lead white, dark enough that almost every stroke lands as a light.",
+      "working": "I'll place each stroke straight onto the bare dark ground and leave it there, starting with the pale enamel fronts in separate flat-brush and knife touches, so that the door glasses, the seams between machines and the shadow under the bench are simply ground left uncovered. The sleeper comes next in a few larger, softer touches, then the red wash as the one crowded, swirling place. From there I'll carry it on by weighing marks and intervals across the whole canvas, lifting wrong touches back to the green with a dipped rag or knife while they are open and placing them again, over as many sittings as it keeps changing for the better."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/5": {
+      "picture": "A red cabbage cut in half, enlarged until the cut face nearly fills the sheet and runs off it on two sides. The pale stalk pushes up from below and branches into ribs, and around it the leaves pack, buckle and double back on themselves like a crowded coastline, with small dark hollows where they fail to meet. It should be recognisable as a cabbage, but strange enough to wander about in.",
+      "light": "Cool, even daylight from the upper left, nearly flat across the wet cut face, so depth comes from the dark gaps between leaves and from a slight shine along the thick ribs rather than from a cast shadow.",
+      "color": "A narrow family of neighbors running from crimson-violet through purple to blue-violet, with bluish and pinkish whites in the ribs and near-black plum in the hollows; no yellow or green anywhere, and the dull pink of the paper acting as the warmest note.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "carmine lake",
+        "permanent alizarin",
+        "magenta",
+        "cobalt violet",
+        "ultramarine blue",
+        "Indian red",
+        "vine black"
+      ],
+      "aspect": 0.8,
+      "ground": "A heavy cotton paper with a light felt grain, toned through a dull mid-value pink with lead white, Indian red and a little vine black, and left without a further ground so the first thin films sink in matte and later ones sit glossier over them.",
+      "working": "I will find the stalk and the main folds with a pointed brush in thin violet, drawing each leaf edge by hand, then lay broad transparent films of carmine, alizarin and ultramarine and let them set so the pink glows through. Over the dry films I will restate the ribs and cut edges in lean, pale body paint, glaze them back into the purple, and restate again, letting earlier edges show as ghosts beside the later ones. After each campaign I will look at the whole sheet and decide whether it needs a darker hollow, a quieter crowd of leaves or a stronger rib, trying doubtful glazes on the scratch sheet first and carrying on across sittings until the packed rhythm holds from edge to edge."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/4": {
+      "picture": "A goat stands square on the roof of an old parked car at noon, all four hooves close together on the hot metal, looking down at us with complete composure. The car is seen from behind and low, filling the bottom of a tall narrow sheet and cropped at both sides. The goat rises above it, and its horns reach into a high stretch of sunstruck wall.",
+      "light": "Hard overhead noon sun strikes the goat's spine, brow and horns and the car roof, leaving the face, belly and boot of the car in shade that is warmed by light bouncing up off the paintwork.",
+      "color": "Nearly one hue throughout, a family of reds running from oxblood and brick through dusty rose to a pale shell pink on the goat, with the small yellow of its eyes as the only step outside it.",
+      "tubes": [
+        "lead white",
+        "Indian red",
+        "red earth",
+        "vermilion",
+        "burnt sienna",
+        "permanent alizarin",
+        "Naples yellow",
+        "bone black"
+      ],
+      "aspect": 0.45,
+      "ground": "A heavy cotton drawing paper toned deep maroon, with one thin brushed coat of non-absorbent oil ground in the same dark red-brown, so that nearly every stroke arrives as a light and the paint stays open.",
+      "working": "I drew the goat, the tall format, the dark paper, the single hue and the open paint by lot, so I will begin directly with full-bodied color ground in poppy oil, placing the pale mass of the goat against the wall and the car as large wet shapes with no underpainting. I will carry it on wet into wet, stepping back after each campaign, and scrape down with the knife whatever is wrong in the stance, the head or the weight on the roof, then state it again in fresh paint. The maroon sheet will stay visible in gaps and scraped places as the darkest shade, and the horns, eyes, hooves and glints on the car will come last as a few single strokes."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/1": {
+      "picture": "A patch of allotment gardens in late winter, seen from straight above: crooked plots, tarred shed roofs, a water butt, a heap of pulled stalks, and one person digging who is hardly more than a hat, two shoulders and a spade. From up here the upright things nearly vanish, so bean poles, fence posts and the digger are known mostly by the long shadows they throw across the beds. The plots are uneven and hand-kept, some dug, some gone to straw, and one is left almost empty.",
+      "light": "Low, clear sun late on a cold afternoon, raking in from one side, so every shadow runs long in the same direction and does the describing that the objects can't do from above.",
+      "color": "Nearly one color, yellow carried from pale frosted straw through ochre and mustard to olive and a brown-black, with the changes between warm and greenish yellow doing the work that different hues would usually do.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "lead-tin yellow",
+        "yellow ochre",
+        "raw sienna",
+        "brown ochre",
+        "bone brown",
+        "bone black"
+      ],
+      "aspect": 0.8,
+      "ground": "Medium-weight linen with a non-absorbent oil ground laid smooth with the knife, in a clear, fairly strong pale yellow of lead white, Naples yellow and lead-tin yellow, so that anything scraped back comes up as sunlit ground.",
+      "working": "I'll begin straight away in open paint at full color and body, laying the plots as fat, unequal patches in poppy-oil mixtures that stay workable, then pulling the long shadows through them wet so they drag some of each bed along. Paths, furrows and frosted edges will be scraped back to the yellow with the knife or wiped with the rag, not painted on. From there I'll carry it on by looking at the whole, scraping out any plot that sits too neatly or too loudly and stating it again, until the pattern of beds and the slant of the shadows hold each other and the digger is found a moment late."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/0": {
+      "picture": "Fireworks Stall at Noon: a narrow roadside stall seen front on, with long ropes of red firecrackers hanging from the awning, bundles of rockets on their sticks, and stacked paper-wrapped boxes. Low among the boxes the vendor sleeps on her folded arms. Everything made for the night sits unlit in the flattest hour of the day.",
+      "light": "Hard overhead noon sun strikes the awning, the counter's front edge and a strip of pavement at the foot, while the goods and the sleeper sit in a green shade under the cloth, lit only by what bounces up from the ground.",
+      "color": "Two opposed families only, reds from pale rose to near-black crimson and greens from mint to bottle green, with the pink ground as the third voice between them and no blue or yellow to make it a rainbow.",
+      "tubes": [
+        "lead white",
+        "vermilion",
+        "permanent alizarin",
+        "Indian red",
+        "viridian",
+        "emerald green",
+        "green earth"
+      ],
+      "aspect": 0.45,
+      "ground": "Fine linen with a smooth knife-laid oil ground in a strong, saturated mid-light pink (lead white with vermilion and a little permanent alizarin), left bare between the marks to the end.",
+      "working": "Every stroke lands on bare pink and stays where it is put: I will try the main reds and greens on the scratch canvas first, then place the few largest shapes, the awning, the dark under it and the sunlit counter edge, with pink intervals between them. The cracker ropes, rockets, boxes and sleeper follow as separate single touches of full-bodied color, each a different size and spacing. From there I will carry it on by looking at the whole, weighing marks against gaps, lifting wrong ones with a damp rag while they are open and placing them again, over as many sittings as the intervals need."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/2": {
+      "picture": "The car deck of a small ferry just before landing, seen from low between the lanes: a lorry's flank filling most of the right side, three or four cars nosed up behind one another to the left, and wet plate steel running under them all. A deckhand is bent double at the lorry's wheel, letting off a lashing chain, small against the tyre and off to one side. The bow door has begun to lower, and shows only a crooked strip of outside.",
+      "light": "Flat, greenish tube light from a low ceiling, coming down in dull patches on roofs and wet deck, met from the far left by a thin wedge of cold daylight over the half-lowered door.",
+      "color": "Nearly all one green, from chalky pistachio through ship's-paint green to a green-black under the vehicles, varied by leaning toward blue, gray or olive, with the deckhand's sour yellow-green jacket as its sharpest note.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "viridian",
+        "green earth",
+        "Prussian blue",
+        "strontium yellow",
+        "yellow ochre",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 2.4,
+      "ground": "Fine linen with an oil ground knifed on smooth in two coats, the upper one a pale, cold green of lead white with a little viridian and a touch of black, so that scraped places come back as light already in key.",
+      "working": "I drew the subject by lot, and then the format, support, ground color, narrow color range and open-paint handling one by one, so the picture starts from making a crowded steel interior out of one wet green. I will state the big shapes at once in full-bodied color, ground in poppy oil to keep it open, lorry flank and deck first, then drag the cars, ceiling pipes and deckhand into them while they are wet. After each campaign I will look at the whole canvas, knife or rag off whatever is stiff or merely descriptive, down to the pale ground where that helps, and restate it fresh across as many sittings as it needs, keeping the chain, the door's strip of daylight and the jacket for single loaded strokes."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/8": {
+      "picture": "An abstract picture of three heavy bars leaning on one another, with nothing depicted. Two of them hold and the third, the shortest, has begun to slip, so the whole square hangs on one narrow wedge of bare ground where they almost touch. It came up by lot from a list that also held fishing nets, goats in a tree and a woman having her hair washed.",
+      "light": "No light falls on anything: the glow comes from the yellow ground itself, showing in the gaps between the bars, along their torn edges and through the weave wherever a stroke runs dry.",
+      "color": "Muted colors kept close in value (putty, violet-gray, dull olive, a brown leaning to plum), all near the middle tone of a strong ochre-yellow ground, so that small shifts of warm and cool do the work and the grays turn cooler against the yellow.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "raw umber",
+        "Indian red",
+        "ultramarine blue",
+        "green earth",
+        "cobalt violet",
+        "yellow ochre",
+        "Mars yellow",
+        "cadmium yellow"
+      ],
+      "aspect": 1.0,
+      "ground": "Coarse plain-weave linen, about 9 by 8 threads per cm, with a non-absorbent oil ground of Mars yellow, cadmium yellow and a little lead white, laid on by brush so that its crossing striations and the weave both stay visible.",
+      "working": "I will try the grays on the scratch canvas against the bare yellow first, then place each bar straight onto the open ground with a wide flat and the knife, in a few loaded pulls, leaving the ground uncovered between them and laying nothing underneath. After each bar I will step back and weigh the intervals and the lean, and where a bar sits wrong I will lift it while it is wet with a rag dipped in spirits and place it again, letting the faint stain of its old position stay if it helps the sense of slipping. Later sittings go to the edges, the width of the wedge and the temperature of one gray against the next, with strokes added or taken away one at a time until the balance feels precarious and right."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/9": {
+      "picture": "A slag heap fills almost the whole upright sheet, its flank built from fan after fan of tipped spoil sliding down from a terrace road. One very small truck stands at the lip near the top, about to tip, with a thin strip of sky above it. The picture is about the weight and slope of the heap against something that tiny.",
+      "light": "A high, dusty midday haze with almost no cast shadow, so the slope turns through the direction and spacing of the strokes and small shifts of warm and cool, not through strong light and dark.",
+      "color": "A close family of neighbors around the red of the paper: brick, rust, clay pink, rose-gray, mauve and plum, with the sky a dull pinkish gray and the truck the one slightly paler, cooler note.",
+      "tubes": [
+        "lead white",
+        "Indian red",
+        "red earth",
+        "burnt sienna",
+        "Naples yellow",
+        "cobalt violet",
+        "raw umber",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 0.8,
+      "ground": "Heavy felt-grained cotton paper toned a deep, dark red with Indian red and a little bone black, left without a ground so the paint goes down lean and matte and the bare sheet serves as the gullies and gaps between the falls of slag.",
+      "working": "I'll try the mixtures and the length of a sliding stroke on the scratch sheet, then place the terrace line, the truck and the first long fans directly on the bare red paper, each stroke in its final color with paper left around it. From there I'll carry it on by weighing marks against intervals over several sittings: lifting strokes that crowd the slope with a rag while they are open, accepting the faint stain they leave, and setting them again shorter, cooler or farther apart. The heap should grow heavy without the red sheet ever being covered up."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/7": {
+      "picture": "The inside of a washing machine at the end of its cycle, seen close through the open door and cropped to a long slot: a white wash that has all come out pink. Shirts, a pillowcase, a twisted sheet and a knotted sleeve lie slumped and wrung together against the perforated steel. The one red sock that did it is half buried, well off centre.",
+      "light": "Flat, cool launderette light comes in from the front over the viewer's shoulder, catching the nearest wet folds and dying quickly toward the back of the drum and both ends of the slot.",
+      "color": "Nearly one color, pink taken through its whole reach from chalky shell and raw salmon to bruised rose and dark wine, with the dull blue of the ground left as slivers of steel and shadow and the sock as the only full red.",
+      "tubes": [
+        "lead white",
+        "permanent alizarin",
+        "vermilion",
+        "Indian red",
+        "Naples yellow",
+        "ultramarine blue",
+        "raw umber"
+      ],
+      "aspect": 2.6,
+      "ground": "Fairly fine linen with an oil ground in two coats, the first knifed to calm the weave and the second brushed, in a dull mid-value blue of lead white, ultramarine and raw umber that opposes the pinks.",
+      "working": "I drew the picture, format, support, ground, color range and handling by lot, and the draw gave strokes landing in open paint, so I will start at full color and full body with no underpainting, placing the big slumped masses of cloth with a loaded filbert, in poppy-oil mixtures to keep them open longer. Folds are pulled wet into wet, dragging dark wine through pale pink and back, and a passage that goes chalky or muddled is scraped to the blue with the knife and stated again. Between sittings I will judge the whole slot for rhythm and for how much blue should stay, restating whole garments in fresh wet paint where they have set, and keep the sock and the few thickest wet lights for when the masses hold."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/6": {
+      "picture": "Half a red cabbage, cut face toward us and far larger than life, its folded leaves packed round a pale branching stalk and running off the paper on two sides. Red cabbage juice changes color with acid and alkali, so the cut face has been splashed with lemon at one side and washing soda at the other. The leaves pass from hot pink through violet and blue to green and a sour yellow, like weather crossing a map.",
+      "light": "A plain, even light falls straight on the wet cut face, with no cast shadow to speak of, so the brightness belongs to the leaf edges and the stalk and the darkness is the gaps between the folds.",
+      "color": "The full spectrum, but in the order the juice would give it: vermilion and pink, magenta, violet, ultramarine, cerulean, green, lemon, with chalky off-whites at the stalk and the blue-black of the paper running between every stroke.",
+      "tubes": [
+        "lead white",
+        "lead-tin yellow",
+        "lemon chrome",
+        "orange chrome",
+        "vermilion",
+        "permanent alizarin",
+        "magenta",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "Prussian blue",
+        "viridian",
+        "emerald green",
+        "yellow ochre",
+        "bone black"
+      ],
+      "aspect": 0.8,
+      "ground": "A heavy, felt-grained sheet of cotton paper toned a deep blue-black with bone black, Prussian blue and a little lead white, with no ground over it, so the bare sheet is the darkest color in the picture.",
+      "working": "I will try opaque, unthinned strokes on the scratch sheet first to see how each color holds on the dark paper, then place the stalk and the few longest leaf edges as single pressed and lifted gestures, each on bare paper and meant to stay. From there I will work outward fold by fold, leaving a dark interval beside every mark and judging the widths of those gaps as carefully as the strokes. In later sittings I will weigh the whole sheet, lift marks that crowd or repeat with a rag while they are open, and set them again in a different width, color or place."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/10": {
+      "picture": "A passenger asleep on a morning bus, head tipped against the fogged window, seen from the seat across the aisle. The head sits high in a tall, narrow slot of a picture, and a big padded coat slides down below it to two loose hands holding a glove. The seat back and window post press in from the sides.",
+      "light": "Flat, milky winter daylight comes through the condensation from the window side, with no cast shadows to speak of, only a paler side and a side where the cloth is left to stand.",
+      "color": "A close family of pale tints (shell pink, chalky lemon, mint, lilac, thin sky blue), all near one another in value and separated by hue, with the brown of the bare linen as the only dark: hair, folds, the gap under the chin.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "strontium yellow",
+        "yellow ochre",
+        "vermilion",
+        "rose madder",
+        "cobalt violet",
+        "cerulean blue",
+        "viridian"
+      ],
+      "aspect": 0.45,
+      "ground": "Raw, unprimed linen of a fairly open weave with no ground at all, its own mid brown left visible between the strokes and doing the work of the darks.",
+      "working": "I will try the tints and a few brush widths on the scratch canvas first, then place the sleeper with separate, full-bodied strokes straight onto the bare cloth, starting with the tilt of the head against the glass and the long slope of the coat, each stroke set beside its neighbor with linen left between. From there I carry it on by weighing marks and intervals across the whole height: lifting or scraping strokes that crowd or miss, accepting the faint stain they leave, and placing them again, so that the drawing lives in the gaps as much as in the paint. I will stop adding when the bare linen reads as hair, fold and shadow without being filled in."
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/11": {
+      "picture": "\"Wrestlers at the County Fair\": two heavy men locked in a collar-and-elbow hold, seen from low at the edge of the sawdust ring. Their heads are buried in each other's shoulders, so the pair makes one lopsided arch with a dark gap under it and one foot just leaving the ground. One wears a washed-out blue singlet, the other cream long johns, and behind them runs a cropped row of spectators' knees and shoes.",
+      "light": "Flat, milky daylight comes through the tent canvas from above, resting on backs, shoulders, forearms and sawdust, while everything turned under is left to the dark of the cloth.",
+      "color": "A narrow family of pales close in value (shell pink, butter, chalky blue, gray lilac, oatmeal) is set against one deep blackish green, with a few hotter pinks at the ears, knuckles and knees.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "vermilion",
+        "Indian red",
+        "cobalt violet",
+        "cerulean blue",
+        "viridian",
+        "raw umber",
+        "vine black"
+      ],
+      "aspect": 0.8,
+      "ground": "Raw, unprimed cotton duck, stained all over with thin turpentine washes of viridian, vine black and raw umber to a deep, matte, blackish green that keeps its weave, then left to dry fully before any stroke goes on.",
+      "working": "The lots drew a dark cloth, a close pale range and strokes on bare support, so the stained cloth will do the drawing: contours, the gap between the bodies, hair and undersides are places I leave unpainted. After trying the stain and the pales on the scratch canvas, I will place the big planes of backs, thighs and locked arms as separate, full-bodied strokes with wide filberts and a knife, each with cloth beside it, then the sawdust and the row of knees more sparsely. I will carry it on by weighing every mark and interval against the whole, lifting wrong strokes with a dipped rag while they are open and placing them again, and returning over several sittings to tune the pales against each other and decide what can be taken away."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/0": {
+      "picture": "Three red-and-white cattle stand pressed flank to flank after rain, seen so close that no head and no whole animal fits in the picture. Their patches join across the bodies like a map of coasts and islands, with a hip bone, the hollow before a haunch, a whorl of hair and one hanging tail to tell you slowly what you are looking at. In one narrow, crooked gap between a belly and a back, a piece of wet field shows through.",
+      "light": "Even, high overcast light just after rain, with no cast shadows: the backs take a cool pale sheen, the undersides turn warm and dim, and the damp hair glints in short broken strokes where it parts over bone.",
+      "color": "Fox red, liver and rust against whites that are never white, but cream, pink-grey, straw and cold violet, with one small sharp acid green in the gap that makes all the reds hum.",
+      "tubes": [
+        "lead white",
+        "Indian red",
+        "burnt sienna",
+        "Mars orange",
+        "red earth",
+        "yellow ochre",
+        "Naples yellow",
+        "raw umber",
+        "bone black",
+        "cobalt violet",
+        "cerulean blue",
+        "viridian",
+        "lemon chrome"
+      ],
+      "aspect": 1.4,
+      "ground": "Medium-weave linen with a brushed oil ground of dull grey-green, mid-toned and left semi-matte, so that both the reds and the pale hair are lights and darks against it and its cool color flickers between the strokes.",
+      "working": "I will draw the coastlines of the patches and the few bony landmarks loosely with a thin red-brown brush, then paint directly in full-bodied open paint, one animal at a time, every stroke following the way the hair grows. Where red meets white I will drag each color into the other while both are wet, so the borders interlace like real hair, and keep some edges abrupt for contrast. Once that has set, I will come back over later sittings with stiffer, separate strokes for the damp sheen, the whorl and the tail, adjusting the big shapes and the size of the green gap by looking at the whole each time."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/3": {
+      "picture": "The inside of a hot-air balloon while it is still lying on its side in a field, half filled with cold air, seen by someone who has walked in through the mouth. Long gores of colored cloth sag and billow away toward the small bright ring of the crown. One person in socks is smoothing a fold far down the floor, and the shadows of two others, standing outside, fall large and soft across the wall of cloth.",
+      "light": "Early sun strikes the balloon from outside on the right, so all the light arrives through the fabric: strongest where a single layer is stretched tight, dimmed where it folds double, and darkest along the floor where the cloth lies on wet grass.",
+      "color": "Madder pink, thin lemon, sea green and a grayed violet in uneven bands, each staining its neighbors with reflected color, with a cool olive dusk underfoot and one small opaque note of brick red in the figure's sweater.",
+      "tubes": [
+        "rose madder",
+        "permanent alizarin",
+        "Indian yellow",
+        "yellow lake",
+        "viridian",
+        "green earth",
+        "ultramarine ash",
+        "cobalt violet",
+        "Prussian blue",
+        "raw umber",
+        "red earth",
+        "lead white"
+      ],
+      "aspect": 1.22,
+      "ground": "Fine linen, about 22 by 20 threads per cm, with two knifed coats of lead white barely warmed with yellow ochre, smooth and non-absorbent so that the ground itself can be the light in the cloth.",
+      "working": "I will draw the seams freehand in pale pencil as slack, unequal curves, then lay each gore as one thin transparent skin straight on the white, pulling the taut, sunlit passages out with a rag while the paint is open and leaving slivers of ground along some seams. Once those skins are dry I will lay second films only where cloth doubles, where the two shadows fall and where the floor darkens, judging the whole after each. The figure, the rim of the crown and a few creases come last in opaque paint, and I will keep adjusting the widths and strengths of the bands until the space feels full of air."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/1": {
+      "picture": "A litter of piglets asleep in a heap under a heat lamp, seen from straight above. Nine or ten bodies are packed so closely that backs, ears and trotters become one knotted, breathing shape, set left of center. One piglet lies apart at the right, half out of the lamp's circle, its rump in cool barn daylight and its snout just reaching the red.",
+      "light": "A single red heat lamp hangs just out of view and pours a hot pool over the heap, strongest on the uppermost backs and sinking to deep madder in the crevices, while thin gray-green morning light from a door off to the right holds the rest of the floor.",
+      "color": "Coral, orange-red and rose packed against each other with almost no neutral among them, surrounded by celadon, dull violet and pale straw, so that the warmth is felt as a place you could be inside or outside of.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "orange chrome",
+        "red lead",
+        "vermilion",
+        "cadmium red",
+        "permanent alizarin",
+        "Indian red",
+        "cobalt violet",
+        "cerulean blue",
+        "ultramarine blue",
+        "viridian",
+        "raw umber"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weave linen with a brushed, non-absorbent oil ground of lead white, viridian and a little raw umber, a grayed celadon of middle-light value that opposes the reds and can stay bare as the cool floor.",
+      "working": "I will begin directly in color with no underpainting: loaded filbert strokes that follow each back and belly, laid body against body while the paint is open, so that neighbors drag into each other where the piglets touch and slivers of the green ground stay between them where they don't. The straw will be sparse, separate strokes over mostly bare ground, thickening and reddening as it nears the lamp. Once the heap has set I will look at the whole and go back in with stiffer, thicker paint on the few hottest backs and ears, redrawing any body that has become a mere oval and adjusting the lone piglet until the distance between it and the others carries the picture."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/2": {
+      "picture": "A chestnut horse swimming across a clear green river, seen from straight above. Its head, neck and the wet ridge of its back are whole and solid above the surface, while below it the legs and belly break into loose, sliding pieces of red and orange. It heads for the upper left on a long diagonal, its wake opening behind it and its shadow lying apart from it on the riverbed.",
+      "light": "High, almost overhead sun that goes through the water to the stones, throws the horse's shadow down to one side, and scatters small sharp glints along the ripples and the wake.",
+      "color": "Jade, bottle and milky blue-greens against fox red, orange and plum brown, with a violet-green shadow and glints of pale lilac-pink that are the ground itself left bare.",
+      "tubes": [
+        "lead white",
+        "viridian",
+        "emerald green",
+        "cerulean blue",
+        "ultramarine blue",
+        "cobalt violet",
+        "strontium yellow",
+        "Naples yellow",
+        "Mars orange",
+        "vermilion",
+        "burnt sienna",
+        "Indian red",
+        "raw umber"
+      ],
+      "aspect": 1.15,
+      "ground": "Medium-weave linen with a rollered oil ground of lead white tinted pale lilac-pink with cobalt violet and a touch of vermilion, smooth enough for a stroke to keep its own edge and light enough that every mark darkens it.",
+      "working": "I'll place the horse's spine, the shadow and the lines of the wake with a few thin brushed lines, then lay the water straight away as separate curved strokes of several close greens, side by side, leaving slivers of ground open as the glints. The horse goes in the same way, in fuller, stiffer paint where it is out of the water and in broken strokes dragged into the wet green where it is submerged. After that I'll work from the whole picture, letting it dry between campaigns, restating ripples across the legs, deepening the shadow with thin films, and closing glints wherever there are too many so the ones that stay count."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/4": {
+      "picture": "Seven ibex, one of them a kid, are scattered across the near-vertical masonry face of an alpine dam, where they have climbed to lick salt from the stones. The wall fills the whole canvas with no sky, top or foot, so it reads first as a field of worn, stained blocks. Then the small animals appear, each on a ledge barely as wide as a hoof.",
+      "light": "High noon sun skims straight down the wall, so every protruding stone has a lit upper lip and each animal hangs a shadow below it longer than its own body.",
+      "color": "Chalky rose, warm cream and pale mint stones are crossed by long weeping stains of rust and blue-green, with plum joints between them and the ibex as the few dense warm browns, their shadows a clear violet-blue.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "Mars orange",
+        "burnt sienna",
+        "Indian red",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "green earth",
+        "raw umber"
+      ],
+      "aspect": 0.72,
+      "ground": "Medium-weave linen with a knife-laid oil ground of Indian red, cobalt violet and a little lead white, a mid-dark matte plum that stays bare as the mortar between the stones.",
+      "working": "I will begin with the knife, laying the wall stone by stone in stiff, unthinned paint from many close piles, in uneven courses that sag and change size, with the plum ground left open as the joints and a few gaps kept where the ibex will stand. Once the slabs have set, I will draw thin mineral stains down over them so they catch and break on the ridges, then paint the animals and their hanging shadows with a small pointed brush in a few decisive gestures. After that I will work from the whole wall, restating, quieting or scraping back stones until the animals are found slowly and the surface holds together without them."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/5": {
+      "picture": "Two people carry an old striped mattress along a street, and it hides everything of them but their legs and four gripping hands. The mattress sags between them and fills most of the canvas, a great soft field of bending stripes that is nearly an abstract picture. Below it the two pairs of legs are slightly out of step, one striding and one shuffling to keep up.",
+      "light": "The high, even light of a bright overcast noon, with almost no cast shadow: only a dim pool on the pavement under the sag and a slow cooling of color where the mattress turns under.",
+      "color": "A faded sugar-pink mattress with wine and slate-blue stripes against a chalky sea-green wall and a lilac-gray pavement, with one pair of tomato-red trousers, one of blue-black, and a small shock of lemon at a sock.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "permanent alizarin",
+        "Indian red",
+        "cadmium red",
+        "Naples yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "viridian",
+        "cerulean blue",
+        "ultramarine blue",
+        "cobalt violet",
+        "raw umber",
+        "vine black"
+      ],
+      "aspect": 1.7,
+      "ground": "Medium-weave linen with a roller-laid oil ground of dull violet, middle in value, left showing as a thin broken line wherever two shapes don't quite meet.",
+      "working": "I will draw the sagging outline and the legs loosely with a thin brush, then lay the wall, mattress, pavement and trousers as flat shapes of full-bodied paint set edge to edge on the bare ground, with no underpainting. Once the pink has set, each stripe goes on as one long loaded gesture that follows the sag, swelling and running dry as it goes, so that the drawing of the stripes alone gives the mattress its weight. After that I will work from the whole picture, moving edges, restating stripes, and shifting the wall's green and the pavement's lilac against the pink in further opaque coats over dry paint, until the heaviness and the comedy of the walk both hold."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/6": {
+      "picture": "Two horses in winter rugs stand head to tail in a field, seen from the side and so close that their covered bodies fill most of the canvas and the frame cuts their legs at the knee. One rug is a mustard check whose lines swell and dip over the ribs, haunch and slack belly. The other is a faded blue-green, patched twice and bound in orange. What shows of the animals is small and tender: a dark bay neck, a grey horse's lowered head tucked behind the other's tail, an ear, a strap, a wisp of hay.",
+      "light": "Flat, sunless light from a low white sky just before sleet, casting almost no shadow, so the bodies are turned by the bending of the pattern and small shifts of color, not by light and dark.",
+      "color": "Sour mustard and faded blue-green lie side by side against a pale, cold yellow-grey field, with plum, chalk blue and one run of hot orange binding as accents, and a dusky rose ground glinting between the shapes.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "Mars yellow",
+        "strontium yellow",
+        "orange chrome",
+        "Indian red",
+        "burnt sienna",
+        "raw umber",
+        "cobalt violet",
+        "cerulean blue",
+        "ultramarine blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.55,
+      "ground": "Medium-weave linen with a brushed oil ground of dusky rose, mixed from lead white, Indian red and a little cobalt violet, mid-toned so that both the pale field and the dark bay read against it at once.",
+      "working": "I will place the two bodies with a few lines of thinned plum, then lay the big shapes directly in stiff, opaque color edge to edge, leaving uneven slits of rose ground between them to do the drawing. The check goes on by hand, line by line, partly into the open mustard so it drags and softens, and partly over it once it has set so it stays crisp where the cloth pulls tight. After that I will go on from the whole picture, restating colors and edges, thickening the bindings and patches, and quieting the field until the two animals lean together as one warm mass."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/7": {
+      "picture": "A long festival dragon in rehearsal, with neither head nor tail in sight: only its cloth body, coming in at the upper right, doubling back on itself near the left edge and leaving at the lower right. Under the hem go some fourteen pairs of ordinary legs in work trousers, school socks, one plaster cast and odd shoes, almost in step but not quite. The empty yard inside the loop matters as much as the creature.",
+      "light": "Flat, bright, overcast noon with almost no cast shadow, only a slight dulling of the yard under the hem, so that color and contour do the work light would usually do.",
+      "color": "Sharp lemon, vermilion, emerald and cerulean bands of cloth against a wide, bare, dusty lilac-pink yard, with the legs in inky blues, browns, putty and a few clean whites.",
+      "tubes": [
+        "lead white",
+        "lemon chrome",
+        "cadmium yellow",
+        "vermilion",
+        "permanent alizarin",
+        "red earth",
+        "emerald green",
+        "viridian",
+        "cerulean blue",
+        "Prussian blue",
+        "cobalt violet",
+        "raw umber"
+      ],
+      "aspect": 1.7,
+      "ground": "Medium-weave linen with a rollered, matte oil ground of lead white tinted with cobalt violet and a little red earth, a mid-pale lilac-pink that stays bare as the yard over much of the picture.",
+      "working": "I will draw the double-back of the body and the rhythm of the legs in thin violet line, then lay the cloth as flat, separate shapes of stiff, unthinned color, each put down once from a full brush with slivers of ground left between neighbors, and place the legs as single pressed gestures. Once that has set I will look at the gait and the empty middle, move or paint out legs with the yard color where the rhythm goes dead, and add the fringe and scallops in thick knife and loaded-brush ridges only where the cloth needs weight. Later sittings go to adjusting intervals and color neighbors across the whole, keeping the yard as open as it can bear."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/8": {
+      "picture": "Two people are getting an old striped mattress down the turn of a narrow stairwell. The mattress has buckled in the middle and fills most of the canvas, so all that shows of the carriers is four hands gripping its edges, a bent knee and one shoe feeling for the next step. It is a little comic and a little tender: a big, soft, stubborn body being helped round a corner.",
+      "light": "Flat daylight from an unseen landing window high on the left spreads over the top bulge of the mattress and dies away into the green well of the stairs, with no hard cast shadows.",
+      "color": "Faded rose and slate-blue ticking stripes on warm cream, pressed against bottle-green lower walls and a sour pale plaster above, with one small note of hot red in a sock at the bottom.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "barium yellow",
+        "yellow ochre",
+        "Indian red",
+        "rose madder",
+        "cadmium red",
+        "burnt sienna",
+        "viridian",
+        "Prussian blue",
+        "ultramarine blue",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 0.72,
+      "ground": "Medium-weave linen, about 14 by 12 threads per cm, with a rollered non-absorbent oil ground of lead white tinted with barium yellow and a touch of viridian, a pale greenish yellow left bare as thin seams between the shapes.",
+      "working": "I will begin with the mattress itself, laying its cream in one full, open coat with a broad filbert and drawing the stripes straight into the wet paint, so that they drag, blur and bend with the sag and carry the whole form without modeling. The walls, steps and banister then go in as flat, separately drawn shapes brought up close to it, leaving slivers of ground between them, and the hands, knee and shoe follow in a few thick, decisive strokes once the mattress has set. After that I will work from the whole canvas, restating stripes, shifting the greens and simplifying the stairs over dry paint until the weight of the thing is felt."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/10": {
+      "picture": "An old outdoor ping-pong table, cropped by both sides of the canvas so that its faded green top is one great tilted slab with a sagging net. In the shade underneath, a rust-colored dog sleeps curled against one of the iron legs. A lost ball lies on the paving just out of its reach, the smallest shape in the picture and the one the eye finds last.",
+      "light": "High, flat summer light from the upper left just after midday: it bleaches the tabletop and the yard almost evenly, and drops one block of cool, luminous shade under the table, where reflected warmth from the paving touches the dog's belly and muzzle.",
+      "color": "Milky blue-green against pale apricot-pink paving, with a plum-violet shade between them holding the burnt orange of the dog; hue does most of the separating, and there is no black anywhere.",
+      "tubes": [
+        "lead white",
+        "emerald green",
+        "viridian",
+        "cerulean blue",
+        "ultramarine blue",
+        "cobalt violet",
+        "Indian red",
+        "burnt sienna",
+        "Mars orange",
+        "yellow ochre",
+        "Naples yellow",
+        "raw umber"
+      ],
+      "aspect": 0.9,
+      "ground": "Raw, unprimed linen of a medium weave, its brown cloth left bare as thin seams between the shapes and in a few larger gaps, so that it serves as the drawing line and as a warm middle tone.",
+      "working": "I will place the big shapes with a few searching pencil lines, then lay them side by side directly on the cloth in stiff, unthinned color, the tabletop with a wide knife and flat brush, the shade and paving with broad filberts, each stopping short of its neighbor so the linen shows between. The dog comes as a handful of loaded, turning strokes of close oranges and browns, worked wet into its own color and judged first on the scratch canvas. After that I will go on by looking at the whole: shifting the width of the seams, relaying a plane in a slightly different color once it has set, and scraping back anything that explains too much."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/9": {
+      "picture": "A length of heavy wool lies on a tailor's table, seen from directly above, after a coat has been cut out of it. What remains is the leftover cloth, a wandering net of narrow bridges and odd peninsulas around the empty shapes of two sleeves, a back, two fronts and a collar. One corner is flipped over to show the reverse, and a single small pocket flap has been left behind, lying askew in its own hole.",
+      "light": "Even, cool workroom light from high on the upper left, just directional enough for the thickness of the cloth to drop a thin, soft shadow inside the cut edges and a deeper one under the turned corner.",
+      "color": "A mossy yellow-green wool, shifting between olive, mustard and sharp lichen as the nap turns, against a pale grey-lilac table, with the coral reverse of the cloth appearing only at the folded corner and along a thin selvedge thread.",
+      "tubes": [
+        "lead white",
+        "yellow ochre",
+        "strontium yellow",
+        "raw sienna",
+        "raw umber",
+        "viridian",
+        "ultramarine blue",
+        "cobalt violet",
+        "orange vermilion",
+        "Indian red",
+        "bone black"
+      ],
+      "aspect": 1.42,
+      "ground": "Medium-weave linen with two oil ground layers, a knifed white one to calm the weave and a rollered pale grey-lilac one of lead white, cobalt violet and a little raw umber, which stays bare as the tabletop inside the cut shapes.",
+      "working": "I will draw the missing pieces freehand in thin pencil, each sleeve and front as its own shape, then paint only the cloth around them in stiff, blotted paint from several close greens, with short strokes following the nap, so the wool physically stands above the bare table. While it is open I will work the nap's turns and creases wet into wet, and once it has set I will add the thin shadows inside the cuts, the coral corner, the chalk lines and stray threads. From there I will judge the whole by the shapes of the holes against the shapes of the cloth, recutting edges with either color wherever a gap or a bridge goes slack."
+    },
+    "painter_v4_natural/claude-opus-5-6/every/11": {
+      "picture": "A bouncy castle going down on a wet school playground after the fair. One turret is still upright, two are bowing into each other like tired courtiers, and the walls are slumping into big soft folds. A single small figure lies full length across the collapsing floor, pressing the last air out.",
+      "light": "Milky, shadowless midday just after rain, coming through the thin vinyl as much as falling on it, so the folds glow from inside where one skin of fabric hangs alone and deepen where several pile up.",
+      "color": "Raspberry, sharp lemon and sea-green at full transparent strength, stained into one another where the skins overlap, against a wide, quiet field of pale lilac-gray asphalt that carries their broken reflections.",
+      "tubes": [
+        "permanent alizarin",
+        "rose madder",
+        "Indian yellow",
+        "lemon chrome",
+        "viridian",
+        "cobalt blue",
+        "cobalt violet",
+        "orange vermilion",
+        "raw umber",
+        "lead white"
+      ],
+      "aspect": 1.3,
+      "ground": "Fine linen with two thin knife-laid coats of lead white, left bright, smooth and non-absorbent, so that transparent color is lit from behind and wet paint can be wiped cleanly back to white.",
+      "working": "I will try the transparent mixtures and the rag on the scratch canvas, then draw the slumped silhouette loosely with a brush in thin raspberry and lay each panel as a wet transparent film straight onto the white, pulling the folds out with a rag and a clean filbert while it is open. When those films have dried I will lay second skins of color only where the vinyl doubles over itself, and set the asphalt around them in opaque, close-valued grays that cut and lose the castle's edges. The figure, the seams and a few thick, cool lights on the wet folds come late, and after each campaign I will look at the whole to decide whether the castle needs more weight, more collapse or more empty playground."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/1": {
+      "picture": "A tall, narrow upright view across a vast sunlit salt flat after rain, rising from fractured polygonal salt crusts and damp silt in the foreground through wide shallow pools of rainwater reflecting the sky to a razor-thin horizon beneath a towering bleached expanse of air. Slightly off-center on the distant mirror flat stands a single small rust-red survey stake, its dark vertical edge and broken water reflection anchoring the quiet immense height of the canvas.",
+      "light": "Bright, diffuse high-altitude afternoon sun pours steeply down through thin alkaline haze, blanching the dry salt crust and upper sky into warm pearl glare while casting only a tight, crisp cool shadow beneath the stake and along the wet crust rims.",
+      "color": "High-key mineral whites, pale ochre creams, dusty pinkish alkali stains, and cool cerulean-to-ultramarine pearly grays dominate the flat and sky, punctuated solely by the muted rust of red earth, deep Indian red, and umber-blue darks in the stake and foreground cracks.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw umber",
+        "red earth",
+        "Indian red",
+        "cerulean blue",
+        "ultramarine blue"
+      ],
+      "aspect": 0.48,
+      "ground": "Plain-weave linen (18 warp by 15 weft threads per cm) primed with a thin, fine-textured pale cream roller ground of lead white tinted with a touch of yellow ochre.",
+      "working": "The picture is built entirely from separate touches laid side by side at full color and body directly onto the pale ochre-cream ground, letting specks of the warm ground breathe through the brightest salt and sky passages. I will mix families of close high-key pearly tints and mineral crust tones, shifting mark scale and orientation from broader horizontal broken dabs and crisp faceted crust touches at the bottom to fine, quiet vertical and horizontal dashes across the far water and bleached sky. Letting earlier skins set between campaigns will allow crisp correcting touches—glint highlights on wet edges, deeper umber-blue crevices, and the sharp red earth sliver of the stake and its rippled reflection—to sit cleanly over what came before without muddying the high-key light."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/2": {
+      "picture": "An empty indoor swimming pool drained for repair, seen diagonally from near the shallow deck looking down into the sloping tiled basin. Pale blue-green tile planes, crisp lane stripes, a deep-end wall with a metal ladder and its sharp angled shadow, and a recessed floor drain anchor the space, marked by rust streaks weeping down from a wall fitting and pooling near the low corner.",
+      "light": "Harsh overhead and high clerestory light falls diagonally from the upper left across the empty basin, cutting bright, flat, chalky planes of pale light sharply against deep, cool, quiet shadow planes.",
+      "color": "A restrained palette of chalky cerulean-aqua, muted viridian, and cool blue-gray holds against the warm brown of raw linen left visible in seams and dry deck bands, punctuated by ochre wall tones, red-earth rust stains, and deep umber-viridian darks in the drain and ladder recesses.",
+      "tubes": [
+        "lead white",
+        "cerulean blue",
+        "viridian",
+        "yellow ochre",
+        "red earth",
+        "raw umber"
+      ],
+      "aspect": 1.65,
+      "ground": "Unprimed raw linen (raw=\"linen\"), its warm brownish tone and plain weave left visible between edge-to-edge shapes and through lean edges.",
+      "working": "Block the basin directly in flat, edge-to-edge color shapes at full body after a sparse pencil lay-in of the sloping walls, deck edge, lane bands, and ladder, leaving chosen seams and dry coping patches of bare raw linen to breathe inside the structure. Use filberts and flats for clean, quiet planes and smaller brushes to recut edges where light meets shadow, keeping the rust streaks, lane markings, and cast shadows as crisp, distinct flat shapes rather than blended gradients. Return across sittings to adjust value relationships, tighten or loosen meeting edges, and deepen the contrast between chalky lit tile and recessed umber-viridian shadow."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/0": {
+      "picture": "A half-open painted wooden cellar door set into a rough limestone garden wall, revealing a corner of stacked terracotta pots and bundles of dry stalks leaning inside the dark threshold. The door swings inward just enough to catch angled daylight across its peeling vertical planks, weathered cross-brace, and rusted iron strap hinges, while a worn stone sill anchors the doorway at the lower edge.",
+      "light": "Cool-warm oblique late-afternoon daylight enters from the upper left, grazing the rough stone courses and the painted edge of the ajar door while leaving the recessed cellar interior in deep, quiet shadow where only the nearest terracotta rims and pale dry stalks catch reflected light.",
+      "color": "A restrained harmony of weathered dusty blue-green paint and mossy cool grays against warm pale limestone and muted ochre-terracotta earth tones, anchored by deep chromatic shadows mixed from raw umber, burnt sienna, viridian, and cobalt blue over a mid-value warm gray-green ground.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "red earth",
+        "burnt sienna",
+        "raw umber",
+        "cobalt blue",
+        "viridian"
+      ],
+      "aspect": 0.78,
+      "ground": "Medium-weight plain-weave linen (16 by 14 threads per cm) prepared with a semi-matte, mid-value warm gray-green oil ground brushed on so faint crossing striations remain visible.",
+      "working": "Begin with a thin turpentine-and-medium wash of raw umber and burnt sienna directly over the mid-tone ground to establish the architectural masses, stone courses, ajar door planes, and interior void, letting the ground stand for transitional mid-tones. Once dry, build the form in successive thin transparent glazes and semi-opaque scumbles, deepening the cool cellar shadow and weathered door crevices with viridian, cobalt blue, and burnt sienna while lifting sunlit stone planes, peeling chalky paint, dusty terracotta rims, and sharp dry stalks with thinned lead white, Naples yellow, yellow ochre, and red earth."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/5": {
+      "picture": "A tall, narrow abstract field of overlapping soot-dark, pale chalk-white, and deep carmine wedges packed tightly from top to bottom like fractured, quarried slate. Angular plates and thin tilted slivers lock against and slide across one another in a compressed vertical column, with narrow seams and feathered overlaps where the deep ground shows between them.",
+      "light": "Light comes softly from within through pale scumbled planes and layered glazes rather than from a single source, gathering cooler and milkier across the broad upper-middle white and slate wedges before sinking into velvet soot and warm crimson shadow toward the tight lower fractures.",
+      "color": "Built on charcoal and blue-black soot, weathered off-whites, and resonant carmine-crimson, the color shifts quietly through mineral undertones of smalt, Prussian blue, green earth, cobalt violet, yellow ochre, and burnt sienna rising over a deep warm red-brown ground.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "bone black",
+        "vine black",
+        "carmine lake",
+        "rose madder",
+        "permanent alizarin",
+        "Indian red",
+        "burnt sienna",
+        "raw umber",
+        "yellow ochre",
+        "smalt",
+        "ultramarine blue",
+        "Prussian blue",
+        "green earth",
+        "cobalt violet"
+      ],
+      "aspect": 0.58,
+      "ground": "Medium plain-weave linen primed with a deep warm red-brown oil ground mixed from Indian red, raw umber, and a little bone black and lead white, brushed on in crossing strokes so faint striations stay beneath to break thin scumbles and catch translucent glazes.",
+      "working": "Begin directly with thin, medium-rich films and turpentine-thinned stains laid on the dry red-brown ground to lock in the interlocking angular wedge structure, leaving narrow seams and bare striations where planes part. Once each layer has dried, build weight, fracture, and mineral depth by alternating translucent dark and red glazes (carmine lake, rose madder, permanent alizarin, bone black, Prussian blue, green earth, cobalt violet, smalt) with delicate semi-opaque scumbles of lead and zinc white tinted with ochre, burnt sienna, or ultramarine so earlier edges ghost through. Test uncertain films on the scratch canvas over matched dry red-brown ground before laying them, and adjust the stack across sittings by veiling, deepening, and re-cutting edges until the vertical field holds together as one breathing surface."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/4": {
+      "picture": "An abstract composition of three staggered vertical slabs—oxidized rust, dull pink, and pitch black—crowded unevenly across a square field and pushed against a narrow, cold pale lime edge along one side. Narrow vertical seams and stepped breaks between the masses let the bare cream cloth breathe and keep the slabs slightly off-plumb, like heavy mineral plates wedged side by side.",
+      "light": "Even, shadowless overcast daylight where luminosity comes from the chalky bare cloth, thin matte stains, and the shift between dense flat slabs and oily dragged sheen.",
+      "color": "A spare mineral palette of fiery and darkened oxidized rust, dusty muted rose-pink, deep velvety black, and a cold pale lime edge set against warm creamy unprimed cotton duck.",
+      "tubes": [
+        "lead white",
+        "burnt sienna",
+        "Indian red",
+        "bone black",
+        "barium yellow"
+      ],
+      "aspect": 1.0,
+      "ground": "Raw unprimed cotton duck left bare, creamy and absorbent, so its weave shows through thin washes and pulls thin films lean and matte while fuller strokes keep their body and gloss.",
+      "working": "Start straight onto the bare cloth at full color and body with no dry underpainting, blocking the staggered slabs and cold lime band in thick open paint while leaving narrow seams of cloth untouched. Work wet color directly through wet across the slabs and their vertical joints with broad brushes, double-loaded drags, and knife pulls so rust bleeds into pink, black streaks and tears against lime, and thin scraped passages fall matte into the weave. Keep coming back to reopen edges, adjust the stagger and weight of each slab, and pare back or rebuild wet drags until the square balances as one surface."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/3": {
+      "picture": "A wide, non-objective field of overlapping, translucent vertical bands and tall veil-like curtains suspended across a deep slate-blue expanse. Each band is hand-painted with irregular, wavering, softened, and broken edges rather than ruled borders, spaced unevenly so denser clusters of warm amber, dusty magenta, and pale silvery slate breathe beside quiet dark intervals of open ground.",
+      "light": "A quiet, internal luminosity seems to emanate from behind and within the thin pale veils and warm translucent glazes, emerging gently out of the absorbing depth of the dark slate-blue field rather than falling from a single directional source.",
+      "color": "Deep blue-slate anchors warm amber raw sienna, dusky rose-to-plum magenta, and cool pearlescent lead-white tints, generating muted olive-bronzes, copper glows, and luminous violets optically wherever overlapping films cross.",
+      "tubes": [
+        "lead white",
+        "raw sienna",
+        "magenta",
+        "ultramarine blue"
+      ],
+      "aspect": 2.4,
+      "ground": "Medium-weave plain linen (16x14 threads per cm) primed with a single knife-laid, deep slate-blue oil ground (80 um, gentle waviness 0.35) mixed from ultramarine blue, raw sienna, lead white, and a trace of magenta, left non-absorbent so thin oil glazes retain richness and depth.",
+      "working": "Start by brushing sparse, thin pale scumbles and translucent tinted veils over the dry slate-blue ground to establish the uneven cadence, heights, and quiet pockets of light across the long horizontal span, letting each film dry before crossing it. Build the painting through repeated thin oil glazes and thinner-diluted passes of raw sienna, magenta, ultramarine blue, and their intermixtures, varying vertical brush pressures, lengths, and feathered or broken contours so earlier films and the wavy knife-primed weave remain visibly alive beneath. Finish by selectively lifting, softening, or re-veiling passages where two bands meet, keeping glossy oil-rich glazes and softer lean pale veils in quiet surface dialogue."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/7": {
+      "picture": "A colossal red-and-white lattice radio mast rising out of flat, flooded marshland into dense pre-dawn fog. Its open steel trusswork tapers straight toward the top edge while dissolving into mist halfway up, flanked by taut sloping guy-wires anchored to concrete blocks beside dark drainage ditches and winter reeds. High in the fog, a single faint red aviation warning beacon glows softly against the damp air.",
+      "light": "Low, diffuse pre-dawn twilight filters from just behind the horizon mist, silhouetting the wet marshland while leaving a pale greenish-violet veil higher up that catches the mast's white painted bands and scatters a soft halo around the warning lamp.",
+      "color": "A cool, misty register of slate-violets, dusty ultramarine grays, and muted pale ceruleans punctuated by weathered vermilion-and-white steelwork, rust-earth shadows, and warm ochre-and-umber marsh reeds reflected in cold Prussian-blue water.",
+      "tubes": [
+        "lead white",
+        "ultramarine blue",
+        "Prussian blue",
+        "cerulean blue",
+        "permanent alizarin",
+        "vermilion",
+        "red earth",
+        "yellow ochre",
+        "Naples yellow",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 1.0,
+      "ground": "Medium plain-weave linen prepared with a deep, warm oil ground of raw umber tinted with red earth and a touch of lead white (semi-matte, non-absorbent), laid with a knife to keep subtle horizontal tooth showing through thin passages.",
+      "working": "I will work wet color directly into open wet paint across a square canvas, beginning at full color and body with sweeping broad strokes of deep twilight marshland and layered violet-gray fog. Before the fog sets, I will drag a loaded brush and thin rag wipes through it to carve pale openings and soft reflections in the ditches, then draw the mast's receding steel lattice, cross-bracing, and guy-wires straight into and over the damp mist so upper struts fuse away naturally while lower iron edges stay crisp and full-bodied. Across subsequent sittings I will revisit and recut the truss geometry, sharpen water reflections, adjust the atmospheric fade, and place the soft aviation beacon glow with restrained opaque accents."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/6": {
+      "picture": "Seen from a steep downward angle, a battered green plastic fishing tub fills most of the upright canvas, overflowing with a heavy tangle of wet glossy kelp ribbons, clustered blue-black mussels encrusted with pale barnacles, and loose snarled coils of bright orange braided rope dumped across the heap and spilling over the rim. Shallow dark seawater collects between the shells and fronds inside the curved wall, keeping every surface slick and pressed against its neighbors.",
+      "light": "Cool overcast skylight falls from the upper left, catching crisp bluish-white wet sheen along curved kelp ridges, mussel backs, and the scuffed inner rim of the tub while leaving deep recessed hollows beneath the rope and fronds.",
+      "color": "Electric orange rope and cool viridian-teal plastic cut sharply against amber-olive and dark bronze kelp, blue-violet-black shells, chalky gray-cream barnacles, and raw umber-sienna ground glimpsed through wet crevices.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "raw umber",
+        "burnt sienna",
+        "yellow ochre",
+        "cadmium yellow",
+        "Indian yellow",
+        "orange chrome",
+        "cadmium red",
+        "permanent alizarin",
+        "ultramarine blue",
+        "cerulean blue",
+        "Prussian blue",
+        "viridian"
+      ],
+      "aspect": 0.8,
+      "ground": "Medium-weave plain linen primed with a deep warm oil ground of raw umber and burnt sienna brushed on in crossing strokes so its warm dark tone and faint tooth stay alive beneath open wet paint and scraped seams.",
+      "working": "Begin directly at full body and full color on the deep warm ground, establishing the curved green tub wall, dark pooled crevices, and sweeping mass of kelp in open paint so neighboring tones mingle along wet edges. Drag fresh amber-olive kelp straps, heavy knotted coils of bright orange rope, and cool blue-black mussel clusters straight through and across the wet bed, carving clean edges or recovering dark warm hollows with a painting knife rather than waiting for layers to dry. Finish in open paint with crisp cool sky highlights along wet spines, barnacle crowns, and scuffed plastic rim, balancing fused passages with bold unblended wet marks."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/11": {
+      "picture": "An open vintage enamel refrigerator seen at an oblique three-quarter angle in a dark kitchen at midnight. Inside its rounded, lit chamber sit ordinary objects—a glass bottle of milk, a tilted ceramic pitcher, a few pale lemons in a shallow dish, glass jars, and a wrapped block—while the swung-open inner door holds bottles and wire racks catching grazing light, spilling a hard-edged wedge of glow across the dark floor and doorframe.",
+      "light": "A single shielded bulb hidden near the top back of the interior throws cold, luminous greenish-blue light straight out across the shelves, rimming glass and enamel edges sharply before falling away rapidly into warm, shadowy darkness across the surrounding kitchen.",
+      "color": "Cool cyan-white, cerulean, and viridian inside the lit cavity push sharply against deep charcoal-umber and muted brick-brown kitchen shadows, with a warm yellow ochre under-glow flickering through broken darks and modest accents of lemon yellow and warm burnt sienna.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "Prussian blue",
+        "cerulean blue",
+        "yellow ochre",
+        "cadmium yellow",
+        "Indian red",
+        "viridian",
+        "burnt sienna"
+      ],
+      "aspect": 0.78,
+      "ground": "Medium-weave plain linen (about 20 by 16 threads per cm) prepared with a brush-laid, warm mid-value yellow ochre absorbent chalk-glue ground so thin cool and dark passages dry matte and let the warm ochre breathe through, while thicker lit paint retains body and gloss.",
+      "working": "Begin directly at full color and body with wet color drawn through wet: block in the deep kitchen envelope and shadowed door edges loosely so the ochre ground slips between strokes, then lay the glowing interior mass and shelves right into the wet margins, dragging cool enamel highlights through warm darks and pulling dark reflections across wet light planes. Return over subsequent sittings to sharpen key glass rims, restate dragged wet-into-wet transitions on shelves and floor spillover, and balance matte thin darks against thicker luminous impasto around the light source and specular edges."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/9": {
+      "picture": "A single ironing board set up across a cramped, quiet hallway, viewed nearly side-on across its full length so its tapered nose points toward a slightly ajar door on the left. The worn cotton cover bears a distinct dark triangular scorch mark near the broad end and a drooping skirt along its edge, while its slender crossed legs stand squarely on the floorboards against the low skirting board.",
+      "light": "A single narrow vertical crack of dim yellow light enters through the doorway gap on the left, throwing a crisp low-angled wedge across the floor and grazing the board's nose, near rim, and legs while leaving the far end of the hallway in dense shadow.",
+      "color": "Muted amber-ochre and pale Naples yellow glow narrowly against broad velvety darks of raw umber, bone black, and cool slate-violet mixed from ultramarine blue and burnt sienna, with warm cream and roasted sienna on the scorched cover.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "burnt sienna",
+        "raw umber",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 1.75,
+      "ground": "Plain-weave linen primed with a mid-tone warm yellow-ochre absorbent ground brushed on with subtle striations, so lean paint dries matte and the ground's warmth can breathe through narrow seams where shapes meet.",
+      "working": "The painting will be built directly at full color and full body from interlocking flat shapes meeting edge to edge, establishing the hallway's compressed architecture with firm boundaries. The wall, doorway slab, vertical light crack, floor planes, and skirting will be laid first to lock the value pattern and warm-cool tension; once set enough to keep clean cuts, the cotton cover, scorch patch, scissor-legs, and crisp cast shadows will be placed directly over and against them. Later campaigns will tune neighboring hues, tighten or recut competing edges, and balance lean matte darks against fuller light shapes until the quiet geometry holds across the whole canvas."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/8": {
+      "picture": "An abstract, low-ceilinged horizontal field crowded by heavy, sweeping wedges and bowed arcs of charcoal-black and smoky cobalt-violet that press against the top and bottom edges and lean into one another like interlocking stone ribs or folded iron plates. Narrow, irregular clefts and compression gaps between the curved masses open onto compressed glints of warm pale ochre, cool cerulean, and deep wine-red light. There is no horizon or depicted object, only physical weight, directional thrust, and tight negative space.",
+      "light": "A low, compressed lateral raking light enters from the left and leaks thinly through the narrow clefts between the curved dark forms, grazing the ridges of the wedges in cool pale lavender, muted cerulean, and warm ochre-ivory while letting their broad bellies drop into dense matte and velvety shadow.",
+      "color": "Deep charcoal-black, velvety bone-black, and bruised cobalt-violet dominate against a dark muted slate-green ground, countered by narrow warm seams of burnt sienna, yellow ochre, rose madder, and muted vermilion-ivory with occasional cool glints of cerulean blue and viridian.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "raw umber",
+        "burnt sienna",
+        "yellow ochre",
+        "Naples yellow",
+        "vermilion",
+        "rose madder"
+      ],
+      "aspect": 2.1,
+      "ground": "Plain-weave medium-coarse linen (about 16 × 14 threads/cm) prepared with a single brushed dark slate-green oil ground of raw umber, viridian, bone black, and a touch of lead white (about 55 µm thick) so the horizontal weave and faint crossing brush marks show wherever touches leave gaps.",
+      "working": "Build the entire picture directly at full color and full body from separate, crisp, directional touches laid side by side — short curved filbert strokes, blunt flat dabs, and decisive raking gestures that follow the arc and pressure of each wedge rather than filling flat outlines. Let the dark brushed slate-green ground breathe cleanly through the interstices between touches from the first pass, varying brush width, load, and drying state across campaigns so subsequent touches sit sharply over set paint where crisp mosaic tension is needed and mingle lightly where a curved belly turns in open paint."
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/10": {
+      "picture": "An all-over non-representational composition of sweeping, intersecting arcs and counter-curves in crimson, rose madder, and viridian over broken fields of warm yellow ochre and exposed cool blue-grey ground. Broad curved bands and narrow ribbons cut through one another across the wide canvas, interrupted by knife-scraped channels and wiped tracks that uncover lower colors and weave. The energy gathers in dense overlapping crossings offset across the middle third while opening into quieter pale breaths toward the upper right and lower left.",
+      "light": "The light radiates from within the paint itself, as the pale cool blue-grey ground and warm yellow ochre underpassages glow through thin translucent sweeps of crimson, rose madder, and viridian.",
+      "color": "Cool transparent viridian and slate ultramarine oppose deep permanent alizarin and airy rose madder, anchored by opaque earthy yellow ochre and yielding rich plum-blacks, muted moss-olives, and pearly lavender-greys wherever wet complements meet.",
+      "tubes": [
+        "lead white",
+        "ultramarine blue",
+        "yellow ochre",
+        "rose madder",
+        "permanent alizarin",
+        "viridian"
+      ],
+      "aspect": 1.35,
+      "ground": "Medium plain-weave linen primed with two layers of a pale cool blue-grey oil ground laid by brush in crossing strokes, leaving slight striations that show through thin, dragged, and scraped passages (mixed from lead white, ultramarine blue, and a touch of yellow ochre).",
+      "working": "I will begin immediately at full color and body, laying broad open passages of yellow ochre, slate blue, and pale lead-white mixtures so sweeping arcs of crimson, rose madder, and viridian can be pulled straight through wet paint and mingle into streaks along their edges. Using large filberts, double-loaded strokes, a painting knife, and a rag while the paint remains open, I will carve channels, lift windows, and drag contrasting hues across wet boundaries to build tension between soft blended ribbons and crisp scraped edges. Across successive campaigns and sittings I will open, pare back, or restate individual arcs until the layering, color temperatures, and overall balance feel alive from edge to edge."
+    },
+    "painter_v3_desteered/gemini-helium/every/0": {
+      "picture": "A weathered red wooden railway caboose with a raised cupola sits stranded on a nearly hidden track amid waist-high clumps of dry late-summer goldenrod and ragged weeds. Overhead, a towering bruised-violet and slate thunderhead fills the upper half of the square canvas, pressing down against the pale sunlit flank and rusted roof of the car.",
+      "light": "An overcast pre-storm sky diffuses cool violet-gray light from above while one low, strained break of warm afternoon daylight rakes faintly across the vertical planking, cupola window frames, and upper goldenrod plumes.",
+      "color": "A wide, high-chroma range pits weathered vermilion, cadmium red, orange chrome, and alizarin reds alongside electric goldenrod yellows against cool bruised cobalt violet, ultramarine, cerulean gray-blues, viridian weed shadows, and grounded burnt sienna and raw umber darks.",
+      "tubes": [
+        "lead white",
+        "cadmium yellow",
+        "Indian yellow",
+        "yellow ochre",
+        "orange chrome",
+        "cadmium red",
+        "vermilion",
+        "permanent alizarin",
+        "ultramarine blue",
+        "cobalt violet",
+        "cerulean blue",
+        "viridian",
+        "burnt sienna",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 1.0,
+      "ground": "Medium plain-weave linen (16 x 14 threads/cm) prepared with an absorbent brushed chalk-glue ground tinted warm pale buff from lead white, yellow ochre, and a trace of raw umber.",
+      "working": "I will begin with thin, lean washes of earth and cool blue that lose oil into the absorbent ground and dry quickly to a matte structural underpainting, establishing the big mass of the storm cloud, the boxy red silhouette, and the sweeping masses of goldenrod. Once each layer sets, I will build the picture in distinct films—alternating opaque scumbles and impasto ridges for the peeling siding, weed tips, and heavy cloud edges with transparent glazes of alizarin, Indian yellow, ultramarine, and viridian so the warm buff ground and earlier films breathe through the later color."
+    },
+    "painter_v3_desteered/gemini-helium/every/4": {
+      "picture": "An upright close-in view of a laundromat corner at night, anchored by a stack of stainless steel commercial dryer drums along the left and center against a wall of pale green glazed ceramic tile. In the lower right foreground sits a solitary molded orange plastic chair angled slightly away, casting a cool, flat double shadow across a scuffed linoleum floor while the glass dryer doors catch warped orange and greenish reflections. Along the narrow top edge, the corner closes behind a dark shadowed kickplate and pipe conduit, keeping the frame tight and airless.",
+      "light": "Hard, flat overhead fluorescent tube light with a faint greenish cast pours straight down from just above the frame, throwing bright vertical sheen onto the brushed steel and glazed tile while pooling soft-edged, murky shadows under the chair and inside the recessed dryer drums.",
+      "color": "Cool institutional pale green, slate blue-gray, and charcoal steel dominate the room, balanced by the sharp, opaque shock of orange chrome on the plastic chair and its warm ochre and burnt-sienna bounce across the floor and lower steel bezel.",
+      "tubes": [
+        "lead white",
+        "viridian",
+        "cerulean blue",
+        "Prussian blue",
+        "orange chrome",
+        "yellow ochre",
+        "burnt sienna",
+        "bone black"
+      ],
+      "aspect": 0.78,
+      "ground": "Coarse plain-weave linen (12 by 10 threads per centimeter) prepared with a crisp lead white oil ground applied by brush so crossing brush striations remain beneath the paint.",
+      "working": "The painting is built directly in open paint at full color and full body, with no underpainting or waiting for glazes: broad hog-bristle strokes establish the tile wall, brushed steel fronts, floor, and chair mass together so edges fuse where they meet wet into wet. To deepen or sharpen the forms, thick passages will be scraped back with a painting knife or wiped down with a rag and restated immediately at full strength, reserving crisp opaque highlights and dark glass reflections for decisive direct marks."
+    },
+    "painter_v3_desteered/gemini-helium/every/3": {
+      "picture": "A child's abandoned tricycle lies upside down beside a cracked concrete curb and wet asphalt gutter after a late-winter snowmelt. Framed from a steep downward angle, the tall narrow view runs along the wet curbstone edge, where a shrinking bank of granular slush feeds a bright meltwater puddle holding fragments of reflected winter sky and dead leaves, while the tricycle's chipped enamel frame, handlebars, and raised wheels cut sharply across the vertical channel.",
+      "light": "Crisp low late-winter afternoon sun rakes from the upper left across the damp concrete, sparking sharp highlights on metal spokes, tire treads, slush crystals, and puddle ripples while throwing long cool blue-violet shadows rightward across the gutter.",
+      "color": "A wide, high-chroma spectrum spans the canvas: vermilion, orange chrome, cadmium yellow, emerald green, and cobalt-violet enamel details on the tricycle and oil-sheen flashes in the wet asphalt play against vivid cerulean and ultramarine sky reflections, luminous whites of wet snow, and deep chromatic darks built from viridian, burnt sienna, and permanent alizarin.",
+      "tubes": [
+        "lead white",
+        "pale cadmium",
+        "cadmium yellow",
+        "orange chrome",
+        "vermilion",
+        "permanent alizarin",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "emerald green",
+        "yellow ochre",
+        "burnt sienna",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 0.55,
+      "ground": "Fine plain-weave linen (24 by 22 threads per cm) prepared with a bright lead-white oil ground applied by knife at low texture so it keeps a crisp, luminous surface beneath open brushwork.",
+      "working": "Paint directly in open paint from the first stroke: lay the big masses of concrete curb, wet asphalt, snowmelt puddle, and tricycle structure at full body and full color, letting strokes fuse wet-into-wet while reserving crisp glints of the bright white ground in snow and puddle highlights. Build the picture's precision and freshness by scraping back overworked areas with the knife and restating decisive gestures, finishing with crisp thick touches of the highest-chroma accents and sharp edgework while keeping all paint lively and direct."
+    },
+    "painter_v3_desteered/gemini-helium/every/2": {
+      "picture": "A tight upright study of three tall glass apothecary jars of uneven heights and shoulders crowded together on a narrow worn pine shelf against a plain plaster wall. One wide-mouthed jar holds tangled dried roots, a taller narrow-necked jar is partly filled with dense glossy glass beads, and a third holds settled chalky powder, with two ground-glass stoppers in place and the third set beside its jar on the shelf.",
+      "light": "Cool, directional side daylight from a high window to the left strikes the glass, igniting crisp specular crescents on the shoulders and necks while throwing overlapping soft shadows and pale refracted bands rightward across the shelf and back wall.",
+      "color": "Nearly monochrome in warm-cool neutrals around raw umber, bone black, and lead white over the creamy raw cloth, holding only faint whispers of amber warmth from raw sienna in the roots and pine and pale cool slate-green tints from ultramarine ash and green earth in the glass beads and thick bottle bases.",
+      "tubes": [
+        "lead white",
+        "raw umber",
+        "bone black",
+        "raw sienna",
+        "ultramarine ash",
+        "green earth"
+      ],
+      "aspect": 0.8,
+      "ground": "Unprimed raw cotton duck left bare without a ground layer, showing its creamy absorbent tone and woven texture beneath thin lean passages and in untouched breathing gaps.",
+      "working": "Begin directly in open paint at full body, laying the deep shelf shadow, wall tone, and core glass masses wet-into-wet so thick juicy strokes retain gloss and brush ridges while thinner edges pull matte into the raw cotton duck. Refine the refractions, internal contents, and overlapping edges by scraping back muddy wet areas with the knife and restating decisive shapes and crisp lead-white highlights straight into the open film. Keep the cloth active around the brightest sunlit zones and let matte absorbed stains contrast against rich wet darks and thick impasto sparks."
+    },
+    "painter_v3_desteered/gemini-helium/every/5": {
+      "picture": "A steep, narrow vertical view looking down along a gritty street curb at night where melting slush packs around a heavy iron drainage grate. Dark rainwater snakes across the broken asphalt toward the slots, catching the long, fractured reflection of an off-camera yellow headlight through steady freezing drizzle. Above the curb edge, trampled snow and wet grit dissolve into deep shadow.",
+      "light": "Low, raking artificial headlight glare enters from the upper edge and smears downward across wet ice, slush ridges, and slick iron bars, leaving everything outside its narrow corridor in dim night gloom.",
+      "color": "Near-monochrome and tightly restrained, ranging from deep charcoal and warm earth blacks through cool ash grays and muted umbers to a pale, sulfurous yellow-ochre reflection, warmed throughout by the exposed dark burnt-sienna ground.",
+      "tubes": [
+        "lead white",
+        "bone black",
+        "vine black",
+        "raw umber",
+        "burnt sienna",
+        "yellow ochre",
+        "pale cadmium",
+        "ultramarine ash"
+      ],
+      "aspect": 0.55,
+      "ground": "Medium plain-weave linen (about 16 by 14 threads per cm) prepared with an absorbent chalk-glue ground (absorbent 0.7) tinted a deep burnt sienna and raw umber earth brown, laid with a knife to keep subtle horizontal tooth.",
+      "working": "Every stroke is placed deliberately onto the bare absorbent ground where it will stay, leaving narrow breathing intervals of matte red-brown ground inside the grate openings, between broken slush clods, and beneath the shattered streaks of reflection. Thin, matte dark passages and dry dragged strokes will sink lean into the chalk-glue ground while heavier, oilier dabs of pale slush and bright reflection build proud relief and gloss beside them. The picture deepens through patient inspection, wiping or scraping weak marks back down, and restating edges and intervals until the narrow column holds together with unmistakable wet night weight."
+    },
+    "painter_v3_desteered/gemini-helium/every/7": {
+      "picture": "A close, slightly downward view of a butcher's paper parcel resting obliquely on a scarred zinc counter, one corner folded and torn open to expose a heavy dark slab of liver. Damp grease darkens the paper around the tear, a coarse loop of knotted twine cinches the waist of the bundle, and a strip of dark wall rises behind the counter's worn back edge.",
+      "light": "A single harsh overhead white bulb placed slightly left of front throws crisp specular glints across the wet rounded membrane of the liver and the upper fold of the paper, dropping tight dark shadows beneath the torn flap, twine, and parcel underside.",
+      "color": "A narrow, quiet range of muted earths, deep brownish-plum, slate-zinc grays, greasy ochre-cream paper, and charcoal darks, keeping saturation low so the damp oily warmth of the liver tells through value and subtle temperature against the cool pewter counter.",
+      "tubes": [
+        "lead white",
+        "yellow ochre",
+        "raw umber",
+        "burnt sienna",
+        "Indian red",
+        "permanent alizarin",
+        "bone brown",
+        "bone black",
+        "ultramarine blue",
+        "green earth"
+      ],
+      "aspect": 0.8,
+      "ground": "Raw unprimed linen worked into with an initial dark umber-charcoal tone, keeping the cloth absorbent and letting its warm brown weave grin through lean passages and margins.",
+      "working": "Worked directly in open paint from the first strokes, laying full-body mixtures for the dark wall, cool zinc plane, creased parcel, and liver so neighboring tones fuse and carry slightly into one another. Oiler, fluid darks build the wet sheen of the liver and its greasy halo on the paper, while stiffer tube or lightly blotted paint holds the sharp crumpled paper ridges, twine fibers, and harsh specular touches, deepening the whole by scraping back with the knife and restating into open paint rather than waiting for separate glazing layers."
+    },
+    "painter_v3_desteered/gemini-helium/every/1": {
+      "picture": "Looking straight up from below at the underside of a riveted iron railway bridge spanning overhead. Heavy cross-girders, recessed riveted flanges, and diagonal bracing divide the frame into tight geometric bays, opening onto bright, narrow slats of daytime sky between the steelwork. Streaks of oxidized rust, damp mineral staining, and dark soot break up the riveted plates and bolt rows across the receding span.",
+      "light": "Strong, bright overhead daylight blazes down through the open gaps between the steel girders, backlighting the dark iron silhouettes while bouncing cool sky-blue light and warm reflected rust into the shaded webs and rivets underneath.",
+      "color": "A wide, vivid chromatic range built against the mid-value raw linen: intense cerulean and luminous pale sky tones clash against deep ultramarine, Prussian blue, and cobalt-violet shadows, while the ironwork flares with orange chrome, vermilion, burnt sienna, cadmium yellow, Indian red, and damp streaks of viridian and copper green.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "cadmium yellow",
+        "orange chrome",
+        "vermilion",
+        "permanent alizarin",
+        "burnt sienna",
+        "Indian red",
+        "raw umber",
+        "bone black",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "Prussian blue",
+        "viridian",
+        "copper green"
+      ],
+      "aspect": 1.35,
+      "ground": "Raw unprimed linen (`raw=\"linen\"`), leaving the bare brownish-gray woven cloth visible as a unifying mid-tone wherever strokes thin out, break, or stop short of each other.",
+      "working": "Work directly in open paint from the first stroke, laying full-body mixtures straight onto the bare raw linen without a preliminary underpainting. Establish the sweeping girder structure and bright sky slats boldly wet-into-wet, letting neighboring colors pull into one another along the iron edges and keeping crisp unmixed touches for rivets, flared rust edges, and specular sky rims. Deepen and clarify passages by scraping back overloaded wet areas with the knife and restating them fresh, while leaving select intervals of bare cloth breathing through."
+    },
+    "painter_v3_desteered/gemini-helium/every/6": {
+      "picture": "Looking steeply down into a dry limestone quarry pit in blazing August noon, tier after tier of fractured pale cream and chalk-white benches stepped inward toward a tight shaded floor. Mineral-stained vertical shear faces, scree slopes, and faint drill striations break the geometry of the cut stone. At the very bottom of the upright drop, nestled inside dark cool rock shadows, lies a tiny flat emerald sump pool.",
+      "light": "Harsh, high August midday sunlight strikes almost straight down from just off-center above, bleaching horizontal rock ledges to blinding matte chalk while carving narrow, crisp shadows under every overhang and vertical step.",
+      "color": "A quiet, high-key earthy neutral range of bleached chalk white, dusty cream, yellow ochre, raw and burnt sienna, raw umber, and bone black, interrupted only by one muted mineral cool—viridian—that cools the deep rock shadows and intensifies into the small emerald sump pool.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "raw umber",
+        "bone black",
+        "viridian"
+      ],
+      "aspect": 0.78,
+      "ground": "Unprimed raw cotton duck left absorbent and bare so its creamy weave breathes in dry seams and crevices, keyed very light and chalky by crisp pale lead-white passages pushed directly across the cloth.",
+      "working": "Work directly in open paint at full color and body from the first stroke, blocking the stepped limestone masses, deep overhangs, and the recessed sump pool wet into wet with coarse hog brushes and painting knives. Deepen the quarry by scraping back loose wet strata with the knife down to the absorbent duck weave and restating the fractured ledges, scree, and shadow cuts cleanly in fresh, stiff paint, contrasting dry matte stone against a slightly oilier, smoother pool below."
+    },
+    "painter_v3_desteered/gemini-helium/every/9": {
+      "picture": "A tall, non-representational composition of three thick vertical bands of matte, chalky earth pigment crowding down the canvas and colliding along frayed, uneven seams. In the central collision zone, the paint is scraped back raw so a dry yellow-ochre passage and the weave beneath break through beside narrow exposed strips of the ground. Vertical weight, dry mineral crusts, scraped troughs, and quiet bare intervals carry the whole picture.",
+      "light": "Even, cool-neutral gallery light falling from above and slightly left, revealing the thick blotted knife edges, coarse bristle furrows, and raw scraped hollows through real surface relief rather than depicted cast shadows.",
+      "color": "A narrow, near-monochrome mineral range of chalky off-whites, muted yellow and brown ochres, dusky green-earth grays, and soot-dark umbers set against a mid-dark slate blue-gray ground, with quiet warm raw-sienna and red-earth notes surfacing inside the scraped center.",
+      "tubes": [
+        "lead white",
+        "yellow ochre",
+        "brown ochre",
+        "raw sienna",
+        "raw umber",
+        "burnt sienna",
+        "red earth",
+        "green earth",
+        "cobalt blue",
+        "bone black",
+        "vine black"
+      ],
+      "aspect": 0.55,
+      "ground": "Fine plain-weave linen (24 by 26 threads per cm) prepared with a knife-applied, semi-matte oil ground (70 µm, subtle knife waviness, zero absorbency) mixed to a mid-dark slate blue-gray from lead white, bone black, and cobalt blue.",
+      "working": "Work directly onto the bare slate blue-gray ground, keeping outer breathing strips and narrow vertical intervals exposed so every mark and band reads against the support itself. Lay the central ochre passage and the three colliding vertical bands using stiff, blotted earth mixtures applied with coarse filberts, flats, and the painting knife so ridges, dragged skips, and matte crusts stay separate instead of blending into an all-over wet skin. Deepen the painting by weighing each band's proportion, edge, and bare-ground interval, scraping back passages with the knife and restating them directly until the raw scraped center, thick mineral edges, and slate ground hold together across the tall vertical field."
+    },
+    "painter_v3_desteered/gemini-helium/every/8": {
+      "picture": "A bolt of heavy, unrolled indigo-and-ochre striped awning cloth hangs crookedly across a narrow vertical stretch of sunlit stucco alley wall, suspended slightly askew from a tilted iron bracket and wooden roller near the upper frame. Its weight pulls the fabric into long diagonal sags and folded vertical pleats, with a curled selvedge and slightly frayed lower hem dropping across the rough, patched plaster and casting a sharp slanted shadow onto the wall behind it.",
+      "light": "Hard, high-angle afternoon sunlight rakes steeply from upper left to lower right, bleaching the projecting ridges of plaster and the facing folds of cloth pale while dropping deep folded hollows and the cloth's cast shadow into dark, cool shade.",
+      "color": "A near-monochrome tonal register pulled close by harsh sun, shifting quietly between chalky pale blue-gray, dusty muted stone-ochre, smoky slate-indigo, and deep blue-black shadow rather than vivid full-chroma stripes.",
+      "tubes": [
+        "lead white",
+        "Prussian blue",
+        "brown ochre",
+        "bone black"
+      ],
+      "aspect": 0.72,
+      "ground": "Coarse plain-weave linen (12 by 10 threads per cm) prepared with a brush-applied, pale cool blue-gray oil ground mixed from lead white, a touch of Prussian blue, and bone black.",
+      "working": "Paint directly into open paint at full value and body from the first strokes, laying in the big sunlit and shadowed planes of wall, awning stripes, and cast shadow with loaded hog-bristle filberts and occasional knife-scraped passages so the coarse linen weave and brush striations remain felt. Deepen and sharpen the folds, tilted roller, and broken plaster edges by scraping back muddy wet areas with the knife and restating them freshly while the film stays open."
+    },
+    "painter_v3_desteered/gemini-helium/every/11": {
+      "picture": "A tall, narrow view of a butcher's waxed-paper counter seen from slightly above, with two tied brown kraft-paper parcels and a worn wooden mallet resting among rumpled, translucent creases of pale paper. Above them, the hanging pan, thin brass beam, and dark chains of a vintage balance scale descend from the upper edge against a dim, bare rear wall. Every element stays close and quiet, stacked vertically up the format so the taut twine, creased paper ridges, and dull metal rim anchor the narrow shaft of space.",
+      "light": "A slanted north window from high on the left rakes across the counter and hanging scale, catching the waxy ridges of the paper, the chamfered edge of the wooden mallet, and the curved brass lip while letting the shadowed undersides of the parcels and the wall behind sink into quiet gloom.",
+      "color": "A tight analogous warm range of buff kraft browns, honeyed wood tones, muted tarnished ochres, and creamy parchment lights plays over and against a cool, dark slate-gray ground that peeks through thin films and cools every shadow edge.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "brown ochre",
+        "raw sienna",
+        "transparent oxide yellow",
+        "burnt sienna",
+        "raw umber",
+        "red earth",
+        "Indian red",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 0.62,
+      "ground": "Fine plain-weave linen (28 by 26 threads per cm), knife-primed with a semi-matte dark slate-gray oil ground mixed from lead white, bone black, and a touch of ultramarine blue with light texture so thin dry scumbles catch the subtle weave.",
+      "working": "Built in distinct layers over set paint, beginning with a lean, turpentine-thinned umber and slate-white drawing and tonal block-in that establishes the vertical alignment of the hanging scale, the overlapping planes of paper, the parcels, and the mallet while leaving cool dark ground breathing in the quiet shadows. Once that underpainting sets and dries, successive thin glazes of raw sienna, transparent oxide yellow, burnt sienna, and raw umber deepen the wood, kraft paper, and tarnished brass, alternated with broken scumbles of Naples yellow and lead white that let the cool gray ground shimmer through the waxed paper folds. Final crisp touches of stiffer body color seat the specular edge on the brass pan, the frayed knots of butcher's twine, and the sharpest paper creases without obscuring the translucent films underneath."
+    },
+    "painter_v3_desteered/gemini-helium/every/10": {
+      "picture": "A steep, close-up upright view of an upturned wooden rowboat hull hoisted on timber sawhorses in a boatyard, its curved bow, keel, and lapstrake planks rising through most of the frame. Scraped, flaking patches of old bottom paint peel across the flanks above the shadowed gap beneath the hull, where the braced sawhorse legs rest on pale gravel and a narrow band of harbor sky sits along the top.",
+      "light": "Bright, diffuse overcast harbor light from high overhead softens the turn of the planked hull while throwing a deep, cool shadow beneath the keel and inside the trestle bracing.",
+      "color": "A strict two-tube monochrome grisaille of cool charcoal-slate grays, velvety blacks, and chalky whites calibrated against the subtle warmth of the bare cream ground.",
+      "tubes": [
+        "lead white",
+        "vine black"
+      ],
+      "aspect": 0.55,
+      "ground": "Coarse plain-weave linen (11 warp by 9 weft threads per cm) primed with a near-white chalky warm cream oil ground applied by brush so the heavy weave and faint cross-striations remain alive.",
+      "working": "Strokes are laid directly onto bare ground so each mark stays where it is placed, leaving measured intervals of unpainted cream linen to read as the brightest overcast planes, scraped plank highlights, and gravel. Forms are built through directional plank-following touches, thin charcoal washes that break across the coarse tooth, and stiff blotted white or gray edges for curled paint flakes; passages that miss are lifted or scraped back cleanly and placed again rather than built up in layers."
+    },
+    "painter_v4_natural/gemini-helium/every/1": {
+      "picture": "Seen from standing height looking sharply down, a heavy, weathered blue-green waxed canvas tarpaulin lies crumpled diagonally across damp warm-gray earth and scattered pebbles, humped softly over the corner of a pale timber plank peeking from beneath one folded edge. Shallow rainwater has gathered in three irregular creases of the cloth, mirroring a bright overcast sky and holding a few fallen autumn leaves alongside rusted grommets and a frayed rope-bound hem.",
+      "light": "Broad, cool overcast daylight falls from high and slightly left, casting soft luminous sheen along the taut crests of the folds and clean pearl-cream reflections inside the flat pooled water while settling deep velvet shadows beneath the lifted hem and tight valleys.",
+      "color": "Deep soaked Prussian blue, viridian, and cool ultramarine shadow hollows play against chalky cerulean-gray worn ridges and muted green-earth damp stains, set off by warm umber-and-ochre gravel, pale buff timber, bright milky sky reflections, and crisp small notes of cadmium yellow, burnt sienna, and deep alizarin leaves.",
+      "tubes": [
+        "lead white",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "raw umber",
+        "Prussian blue",
+        "viridian",
+        "cerulean blue",
+        "ultramarine blue",
+        "green earth",
+        "cadmium yellow",
+        "permanent alizarin",
+        "Indian red",
+        "bone black"
+      ],
+      "aspect": 1.25,
+      "ground": "Coarse plain-weave linen (14 warp by 12 weft threads per cm) primed with a warm mid-tone gray-buff oil ground of lead white, raw umber, yellow ochre, and a touch of Indian red, knife-applied with light waviness so oil stays open on the surface and thicker marks catch the tooth.",
+      "working": "I will begin with a loose, turps-thinned rub-in of raw umber and Prussian blue to map the diagonal sweep of the folds, the timber edge lifting the upper-right margin, and the exact flat shapes of the three pools. I will then build the cloth directly in rich body color—blending softly inside the damp hollows while setting stiff, blotted paint and knife-dragged ridges along the taut crests—contrasted against smooth, medium-rich leveled films for the still water reflections. After letting the main skin set, I will refine the frayed hem, dark wet grommets, surrounding gravel, and crisp fallen leaves with layered glazes and small decisive touches, using matte versus glossy surface sheen to separate worn canvas from wet water."
+    },
+    "painter_v4_natural/gemini-helium/every/3": {
+      "picture": "A steep, sky-less aerial view looking almost straight down across terraced coastal salt evaporation pans, where irregular, hand-built embankments of mud and encrusted salt divide shallow interlocking basins of brine. Some pans hold dark mirror-like depths or pale milky turquoise, others glow with dusty rose, apricot-ochre, and terracotta algae, and one nearly dry basin shows terraced crystalline rings and wind-drifted foam along its leeward corner. Every wall is slumped, worn, and uneven from weathering, turning a working landscape into a quiet, tactile field of interlocking shapes and contrasting matte and wet surfaces.",
+      "light": "Low morning sunlight rakes obliquely from the upper left across the low embankments, igniting their rough salt-crusted crests in warm chalky light while throwing narrow, cool slate-violet shadows into the inner edges of each basin and leaving broad glossy mirrors of brine gleaming quietly between them.",
+      "color": "A mineral harmony balancing sunlit chalk-white and pale Naples parchment against deep brine viridian, celadon, and slate-cerulean pools, counterweighted by dusty rose, apricot-ochre, and iron-red evaporation pans and anchored by dark raw-umber wet mud seams.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red earth",
+        "Indian red",
+        "rose madder",
+        "raw umber",
+        "viridian",
+        "green earth",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 1.32,
+      "ground": "Plain-weave linen (18 warp by 15 weft threads per cm) prepared with a two-coat warm stone-buff oil ground mixed from lead white, raw umber, yellow ochre, and a trace of red earth, applied by knife with subtle waviness so the weave softens while keeping a gentle tactile grain.",
+      "working": "I will begin with a loose raw-umber and burnt-sienna underdrawing of the meandering dikes and recessed basins, then block the wet mineral color families into each pan—darker and thinner where brine runs deep, opaquer and broken where silt and shallow salt gather—letting neighboring tones breathe against the warm ground. Once that first skin dries, I will glaze the deeper pools with oily, transparent mixtures of viridian, raw sienna, rose madder, and ultramarine so they read glossy and fathomless, and build the eroded embankment crests and dry salt crusts with stiff, blotted lead-white, Naples-yellow, and ochre paint laid by bristle and painting knife. Finally, I will sharpen the raking morning cast shadows, pull a few delicate pale foam and ripple touches across the dark mirrors, and refine edge hardness so the eye moves easily between raised matte crusts and quiet liquid depths."
+    },
+    "painter_v4_natural/gemini-helium/every/2": {
+      "picture": "A weathered wooden rowboat pulled upside down onto rough timber chocks in a quiet shingle yard, cropped close so the sweeping curved hull and its overlapping lapstrake planks fill most of the canvas. Layers of chalky faded blue paint peel and flake off in scraped patches to expose bright red-lead primer and bare weathered cedar beneath, with curled paint scrapings, dry coastal grass tufts, and pale gravel scattered underneath against a narrow band of bright hazy sky along the top edge.",
+      "light": "Cool-bright, slightly diffused coastal midday sun falling from high upper-left, raking along the ridges of the overlapping strakes and igniting the rounded shoulder of the bow while casting a deep, cool-edged shadow under the belly lifted from below by warm dusty light bounced off the pale shingle.",
+      "color": "A salty, weathered balance of chalky cerulean and lead-white blues rubbed and fractured over blazing sparks of red lead, burnt sienna, and warm raw-sienna wood, anchored against dark tarry Prussian-blue and raw-umber seam shadows and pale bleached Naples-yellow shingle and grass.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red lead",
+        "cerulean blue",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 1.45,
+      "ground": "Medium-coarse plain-weave linen with visible slubs, primed with a brushed mid-tone warm driftwood-gray oil ground mixed from lead white, yellow ochre, and raw umber so both sunlit chalk highlights and tarry under-hull shadows sit naturally on the surface and thin gaps read as weathered timber.",
+      "working": "Begin with a thin raw-umber and burnt-sienna brushed layout to lock in the sweeping compound curve of the upturned hull, keel ridge, strake laps, timber chocks, and foreground shingle, then block in the large sky, belly-shadow, and gravel planes. Once that underpainting has set, build the hull in directional sweeping bristle strokes that follow each plank alongside stiff blotted knife slabs and scraped patches of red lead, burnt sienna, and weathered cerulean laid over dry underlayers so real oil ridges imitate blistered marine paint, finishing with cool shadow glazes, warm bounced-light scumbles under the curve, and crisp sparse touches of dry grass and fallen paint flakes."
+    },
+    "painter_v4_natural/gemini-helium/every/0": {
+      "picture": "A low, oblique view across stepped coastal salt-evaporation pans in stillness just before rain, looking past a broad foreground basin of shallow mineral brine lying over ochre silt. A crooked low embankment of dark wet mud, encrusted along its waterlines with chalky white salt ridges and notched by a weathered timber sluice gate with a small dark mooring stake, separates the foreground from wider mirror-pale pools receding toward a thin distant marsh bank and low cloudbank.",
+      "light": "Soft, diffused, pearlescent overcast late-afternoon light filtered through high sea cloud, casting almost no hard shadow so the picture turns on the sheen of wet still brine and reflected sky against the dry, chalky matte of salt crust and damp timber.",
+      "color": "A hushed mineral harmony of dusty rose-blush brine, pale celadon-green-gray and slate-silver water reflections, warm yellow-ochre silt, and oyster-gray sky, anchored by deep damp umber-charcoal mud and crisp chalk-white salt crusts.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "red earth",
+        "rose madder",
+        "Indian red",
+        "cobalt blue",
+        "cerulean blue",
+        "smalt",
+        "green earth",
+        "viridian",
+        "raw umber",
+        "burnt sienna",
+        "bone black"
+      ],
+      "aspect": 1.55,
+      "ground": "Medium-fine plain-weave linen (18 x 15 threads/cm) prepared with a two-layer oil ground: a smooth rolled base of pale warm cream-ochre (lead white, yellow ochre, a trace of red earth) under a lightly knife-textured veil of pale warm oyster gray, keeping an oil-rich non-absorbent surface so oily glazes stay glossy and luminous while blotted salt impasto dries crisp and matte.",
+      "working": "I will establish the wandering, asymmetric contours of the earthen bunds, receding pool edges, and weathered sluice gate in a lean turps-thinned raw umber lay-in, then block the overcast sky and broad brine basins in smooth wet-into-wet horizontal strokes while leaving the warm ground breathing lightly through the shallow foreground silt. After letting those base planes dry, I will build mineral depth and glassy stillness with medium-rich transparent glazes of rose madder, raw sienna, green earth, viridian, and smalt, alongside darker, stiffer body paint and wet-edge strokes for the damp mud banks, timber sluice, and dark waterline undercuts. In the closing campaigns I will lay blotted, stiff lead-white and pale Naples-yellow salt crusts along the bund rims with the palette knife and coarse bristle, add delicate broken wind-ripple touches catching the sky, and tune the distant horizon haze until the whole surface holds together quietly between wet sheen and chalky relief."
+    },
+    "painter_v4_natural/gemini-helium/every/4": {
+      "picture": "Looking straight up from inside an old glasshouse on a damp, bright afternoon at an asymmetric corner of its weathered roof panes. Heavy, rusted iron mullions angle across the frame, dividing dusty, condensation-streaked glass where broad overlapping vine leaves and curling tendrils press directly against the outside, some lit from behind and others bundled into darker knots near the frame edges.",
+      "light": "Bright, diffuse overcast sky pushes downward through the frosted and grimy glass, turning single leaves translucent and glowing yellow-green while silhouettes of doubled foliage and iron bars drop into cool, luminous shadow.",
+      "color": "A cool pearl-grey, milky cerulean, and dusty sage field broken by fiery backlit glazes of Indian yellow, copper green, and viridian, anchored by crusty burnt sienna and red earth rust along deep slate-blue ironwork with faint rose-violet notes in the cold glass.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "strontium yellow",
+        "Indian yellow",
+        "yellow ochre",
+        "burnt sienna",
+        "red earth",
+        "raw umber",
+        "rose madder",
+        "cerulean blue",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "copper green",
+        "green earth"
+      ],
+      "aspect": 0.85,
+      "ground": "Medium-fine plain-weave linen primed with a warm pale pearl-grey oil ground (lead white with touches of yellow ochre and raw umber) applied by crossing brushwork so subtle tooth catches scumbles and thin stains.",
+      "working": "Begin with thin, translucent stained planes for the frosted sky panes—varying each pane slightly in temperature and cloudiness—and let them settle before building the backlit vine silhouettes in transparent glazes of Indian yellow, copper green, viridian, and Prussian blue so light shines up through the ground. Once dried, work wet-over-dry with crusty, slightly blotted impasto for the rusted iron mullions, flaking putty edges, and algae streaks, finishing with crisp opaque scumbles of condensation and scattered bright rainwater drops catching the sky."
+    },
+    "painter_v4_natural/gemini-helium/every/5": {
+      "picture": "A close, nearly overhead view of a halved red cabbage laid slightly left of center, cropped along the top, bottom, and left edges so its tightly folded leaves swell across the canvas like stratified geological ribbons. To the right, one outermost waxy leaf peels back into a quiet triangle of flat surface and soft shadow, letting the intricate labyrinth of veins and hollows breathe.",
+      "light": "Cool, raking overcast daylight enters from the upper left, glancing across the flat sliced plane to catch thick creamy ridges of pith while falling quickly into deep, velvety pockets between the overlapping leaves.",
+      "color": "Bruised plum-blacks, jewel-like crimson-violet lakes, and dusty powdery slate-blues surround crisp branching veins of warm ivory and pale greenish-ochre, all anchored against a quiet neutral stone-gray ground.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "burnt sienna",
+        "raw umber",
+        "rose madder",
+        "carmine lake",
+        "cobalt violet",
+        "ultramarine blue",
+        "cobalt blue",
+        "Prussian blue",
+        "green earth"
+      ],
+      "aspect": 1.12,
+      "ground": "Medium-fine plain-weave linen prepared with a brushed, semi-smooth warm stone-gray oil ground (lead white toned with yellow ochre, raw umber, and a touch of green earth), non-absorbent so strokes keep their oil and impasto holds cleanly.",
+      "working": "I will begin with thin, turpentine-diluted washes of raw umber, ultramarine, and carmine lake to map the spiralling folds, deep hollows, and cast shadow while preserving the warm stone ground in the quiet corner and lit edges. After letting that structure set, I will model the curved waxy leaves in directional body strokes—leaving the mid-ground breathing between shapes—and lay the crisp branching sliced pith with stiffer, slightly blotted ivory paint applied by brush edge and small knife. In the final stage, once the heavy texture is dry, transparent oil glazes of rose madder, carmine lake, ultramarine, and Prussian blue will deepen the valleys and let the pale underpaint glow through, balanced with dry powdery scumbles of cobalt blue and white on the outer bloom."
+    },
+    "painter_v4_natural/gemini-helium/every/6": {
+      "picture": "Three weathered wooden beehives stand slightly crooked on pale concrete blocks against a sunlit strip of dry orchard grass and weathered plaster wall. Painted in sun-bleached chalky Naples yellow, chipped cerulean blue, and faded celadon green with galvanized zinc lids, their overlapping boxes show peeling paint, rusted nail streaks, and narrow dark entrance slots framed by dry summer grass stems.",
+      "light": "A hazy, low late-afternoon sun rakes from the upper left, catching bright mineral edges along the zinc lids, chipped paint ridges, and dry grass tips while casting crisp cool blue-umber shadows diagonally beneath every overhanging rim and box corner.",
+      "color": "A quiet, chalky harmony of sun-faded Naples yellow, dusty cerulean, and grayed green earth balanced against warm raw wood ochres, traces of bare red-earth undercoat, cool slate-gray zinc, and deep velvety umber-black recesses.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red earth",
+        "raw umber",
+        "bone black",
+        "cerulean blue",
+        "ultramarine blue",
+        "green earth",
+        "viridian",
+        "cadmium yellow"
+      ],
+      "aspect": 0.88,
+      "ground": "Medium-tooth plain-weave linen (16 by 14 threads/cm) with a knife-laid, lightly textured warm stone-gray half-absorbent ground of lead white, raw umber, and yellow ochre, so thinned washes dry matte like weathered chalk and thicker strokes keep crisp relief.",
+      "working": "Begin with a thin turpentine-washed raw umber drawing over the bare ground to place the uneven tilt of the stacked boxes, concrete blocks, zinc overhangs, and shadow angles, then block the big planes directly in muted matte underlayers including occasional red-earth and raw-sienna patches where paint has peeled. Wait for key layers to set so subsequent strokes sit cleanly on top, using stiff blotted paint, light dry-brushing, and flat painting-knife drags to build flaking wood edges, scuffed metal sheen, and sharp sunlit ridges over cooler glazed shadow recesses. Finish with decisive pointed-brush strokes for dry grass stems, rust drips, wood joints, and dark hive slots, stepping back across sittings to tune the matte-to-impasto contrast and edge rhythm."
+    },
+    "painter_v4_natural/gemini-helium/every/7": {
+      "picture": "Looking sharply upward inside a dim timber belfry at a massive, weathered bronze bell resting slightly off vertical, cropped close against the upper edge so its flared lip and heavy iron clapper dominate the canvas. Thick rough-hewn oak headstock beams, rusted iron straps, and diagonal bracing frame the bell, with a braided hemp rope dropping past weathered wooden louver slats on the right side.",
+      "light": "Cold, pale winter daylight enters obliquely from the right through the open louver slats, slicing sharply across the bell's lower verdigris rim, dusting the edge of the hanging clapper, and raking across the splintered oak grain while leaving the deep interior cavity and upper beams in heavy backlit shadow.",
+      "color": "Rich contrasts between cool oxidized mineral greens and blues (verdigris, viridian, celadonite, and slate-cerulean daylight) and warm dark earth tones (raw and burnt umber, deep oak sienna, rusted orange-red iron, and bone-black shadow), punctuated by stony Naples yellow and lead-white rim glints.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red earth",
+        "Mars orange",
+        "raw umber",
+        "bone black",
+        "vine black",
+        "copper green",
+        "viridian",
+        "green earth",
+        "cerulean blue",
+        "ultramarine blue",
+        "smalt"
+      ],
+      "aspect": 0.72,
+      "ground": "Medium-coarse plain-weave linen (15 warp by 13 weft threads/cm) so horizontal slubs catch broken strokes, prepared with a brushed warm mid-dark oil ground of raw umber, yellow ochre, red earth, and lead white.",
+      "working": "Begin with a brisk, solvent-thinned drawing in raw umber and burnt sienna directly on the toned linen to establish the tilted bell curve, recessed cavern, massive headstock, louvers, and rope without rigid tracing. Build the sculptural forms in bold, directional body paint and selective blotted impasto—using the painting knife for cracked timber grain and crusty verdigris streaks—then let it set before deepening the hollows with translucent bone-black, copper-green, and viridian glazes and catching the backlit dust and rim highlights with broken scumbles and crisp Naples yellow touches."
+    },
+    "painter_v4_natural/gemini-helium/every/9": {
+      "picture": "A tight, sky-less upright view down into an abandoned limestone quarry pit, where monumental stepped walls of saw-cut stone drop away into a pool of still, opaque mineral water. Crisp vertical and horizontal benches catch iron-rust seams, chisel marks, and damp moss stains near the waterline, while a dark diagonal cleft slices deep into the sunlit cliff face above. At the bottom, the glassy pool holds fractured reflections of pale stone and unseen sky overhead, turning the quarry into an austere balance of rough geometric mass and luminous depth.",
+      "light": "Hard, high afternoon sunlight strikes obliquely from the upper left, carving flat sunlit limestone planes against cool, luminous sky-lit shadows inside the chasm and a still pool illuminated from above.",
+      "color": "Dry, sun-bleached creams, pale ochre, muted terracotta rust, and chalky violet-slate shadows meet an abrupt, saturated depth of deep viridian, Prussian blue, and cool cerulean in the flooded pit below.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "red earth",
+        "burnt sienna",
+        "raw umber",
+        "bone black",
+        "ultramarine blue",
+        "smalt",
+        "viridian",
+        "cerulean blue",
+        "Prussian blue",
+        "green earth"
+      ],
+      "aspect": 0.72,
+      "ground": "Coarse plain-weave linen (14 by 12 threads per cm) with a mid-tone warm stone-gray oil ground of lead white, raw umber, yellow ochre, and a touch of ultramarine blue, laid by brush so directional tooth survives beneath thin shadows.",
+      "working": "I will establish the stepped rock geometry and value masses with lean, turpentine-thinned earth and ultramarine washes over the mid-tone ground, then build the sunlit quarry faces in thick, blotted hog-brush strokes and flat palette-knife slabs that catch physical light. Once those dry, I will layer medium-rich viridian, Prussian blue, and raw sienna glazes across the deep water and wet ledges, contrasting glossy translucent depths against dry, chalky matte stone."
+    },
+    "painter_v4_natural/gemini-helium/every/10": {
+      "picture": "A steep, plunging view into the tiled corner of a drained outdoor municipal swimming pool in late autumn, where pale celadon ceramic walls and shallow submerged steps descend into a dark wedge of collected rainwater. Scattered sycamore leaves, calcium waterlines, and faint rust streaks collect around a sunken iron drain grate, while a curved wet handrail cuts diagonally across the upper wall toward the water.",
+      "light": "Low, crisp late-autumn afternoon sunlight enters obliquely from the upper left, raking diagonally across the upper glazed tile wall, step noses, and wet rail, while the deep lower corner falls into cool luminous shade interrupted by a thin sky reflection on the still rainwater.",
+      "color": "A cool, mineral harmony of chalky cerulean, green earth, viridian, and deep Prussian-ultramarine shadows balanced against warm biscuit-ochre and Naples-yellow sunlight, punctuated by small glowing notes of burnt sienna, Mars orange, Indian yellow, and permanent alizarin in the wet fallen leaves and rust stains.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "Indian yellow",
+        "cerulean blue",
+        "viridian",
+        "Prussian blue",
+        "ultramarine blue",
+        "green earth",
+        "raw umber",
+        "burnt sienna",
+        "Mars orange",
+        "red earth",
+        "permanent alizarin",
+        "bone black"
+      ],
+      "aspect": 0.82,
+      "ground": "Medium-coarse plain-weave linen (14 by 12 threads per cm) prepared with a warm muted biscuit-rose oil ground of lead white, red earth, and yellow ochre laid by brush at 110 µm so the subtle weave and warm mortar tone stay alive through thin films and wiped passages.",
+      "working": "Begin directly on the dry warm ground with lean thinned raw umber, Prussian blue, and burnt sienna to establish the plunging corner geometry, curved handrail, receding tile courses, and waterline, using a rag to wipe open light planes back toward the warm ground. Build the shaded tiled walls and deep collected rainwater in transparent layers of viridian, Prussian blue, green earth, and ultramarine, allowing lower films to set so depth holds behind crisp water reflections. Carry the lit enamel tiles and step edges in stiff, blotted lead white, Naples yellow, and cerulean laid by coarse filbert and palette knife to catch gallery light like glazed ceramic, then finish wet over dry with translucent russet and amber leaves, bleeding rust stains, and sharp sunlit gleams on the rail and drain."
+    },
+    "painter_v4_natural/gemini-helium/every/8": {
+      "picture": "A close, upright view looking straight through the condensation-clouded glass pane of a damp, unheated greenhouse, divided by an off-center weathered wooden mullion, a high cross-rail, and a mossy damp sill along the bottom. Pressed directly behind the milky glass are soft, humid silhouettes of broad overlapping leaves, the rounded flank of a terracotta pot, and one warm backlit bloom, while uneven vertical drip channels slice down through the steam to reveal sharp, saturated slivers of foliage and light underneath. Heavy beads of water hang along the tracks and gather in the corners of the aged glazing putty.",
+      "light": "Cool, diffuse morning light filters from behind the glasshouse pane, backlighting the humid foliage into luminous green-amber tones while scattering a soft pearly veil across the fogged glass and catching sharp bright rims on the wet droplets.",
+      "color": "A hushed misty field of celadon, pale smalt-gray, milky Naples yellow, and muted sage across the condensation, punctured inside the clear rivulets and pressed forms by deep glossy viridian, Indian yellow, Prussian blue, warm burnt sienna, red earth, and a faint glow of permanent alizarin.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "Naples yellow",
+        "yellow ochre",
+        "Indian yellow",
+        "deep cadmium",
+        "burnt sienna",
+        "red earth",
+        "permanent alizarin",
+        "viridian",
+        "green earth",
+        "cerulean blue",
+        "pale smalt",
+        "Prussian blue",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 0.75,
+      "ground": "Medium-fine plain-weave linen (around 22 by 20 threads per cm) with a smooth, semi-matte pale stone-sage oil ground knifed over the weave so that thin foliage glazes stay luminous and wet condensation layers can be wiped and lifted cleanly.",
+      "working": "I will first build the humid interior behind the glass—broad blurred foliage, warm terracotta pot shapes, and one soft crimson-amber blossom pressing near the pane—working wet into wet and enriching the depths with transparent glazes of viridian, Indian yellow, burnt sienna, and Prussian blue, then let it dry completely. Over the dry interior I will lay the weathered timber muntins, dark putty, and mossy sill, followed by a thin, uneven, matte-leaning milky veil of condensation across the panes; while that veil is open I will use pointed wipes, dry brushes, and fine lifted tracks to carve clear wavy rivulets exposing the jewel-deep paint underneath. Finally I will sharpen the clear tracks and hanging droplets with thin glossy glazes, dark lower refraction rims, and crisp, blotted lead-white specular dots so matte steam, wet glass, and deep shadowed greenery sing against one another."
+    },
+    "painter_v4_natural/gemini-helium/every/11": {
+      "picture": "A wide, quiet view of the stepped, saw-cut face of a limestone quarry just after rain, rising across nearly the whole canvas beneath a narrow strip of overcast sky. Horizontal sedimentary bands of chalk, ochre, and iron-stained stone are sliced by vertical chisel grooves and stepped benches, with dark damp seepage streaks and sparse patches of olive moss tucked into recessed ledges. Along the lowest flat quarry shelf, a shallow rainwater pool collects calmly, catching distorted slate-blue reflections of the pale sky and stained rock above.",
+      "light": "Cool, diffused post-rain overcast daylight from high on the left softly grazes the stepped limestone ledges and vertical cut planes, separating warm dry stone faces from dark damp fissures and undercuts.",
+      "color": "Chalky pale buff, ochre, and muted iron-pink limestone balanced against cool smalt-and-umber shadows, quiet green-earth and viridian damp stains, and deep umber-black wet crevices, set off by a thin cool sliver of pale cerulean-gray sky reflected in the dark water.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red earth",
+        "Indian red",
+        "raw umber",
+        "bone black",
+        "smalt",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "green earth"
+      ],
+      "aspect": 1.45,
+      "ground": "Medium-coarse plain-weave linen (14×11 threads/cm) with a thin, slightly textured knife-laid warm stone-gray semi-absorbent ground (lead white, raw umber, and a trace of yellow ochre, about 40 µm thick, absorbent 0.4) so thin washes sink in dead matte like chalky stone while thick slabs and oiled glazes retain sheen.",
+      "working": "I will start with thin, turpentine-thinned washes of raw umber, raw sienna, smalt, and red earth to map the stepped quarry ledges, strata bands, and shallow water basin directly onto the absorbent ground, letting the first dry stain hold the structure. Next I will build the cut stone faces with flat painting-knife slabs and stiff, blotted dry-brush scumbles of lead white, Naples yellow, yellow ochre, and muted earths so the weave tooth stays alive across powdery dry rock. Finally I will pull transparent vertical glazes of burnt sienna, viridian, green earth, and umber through the wet seepage cracks, touch in crisp impasto ledge edges and damp moss flecks, and paint the rainwater pool with smooth, medium-rich dark strokes so its surface gloss contrasts with the matte stone."
+    }
+  },
+  "labels": {
+    "painter_v3_desteered/claude-opus-5-6/every/0": {
+      "subject": "built",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "broken",
+      "motif": "fireworks stall"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/5": {
+      "subject": "person",
+      "lighting": "overcast",
+      "palette": "other",
+      "ground": "cool_tone",
+      "workflow": "flat",
+      "motif": "carrying a mattress"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/10": {
+      "subject": "still_life",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "raw",
+      "workflow": "flat",
+      "motif": "ping-pong table and dog"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/7": {
+      "subject": "person",
+      "lighting": "overcast",
+      "palette": "other",
+      "ground": "cool_tone",
+      "workflow": "flat",
+      "motif": "festival dragon rehearsal"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/8": {
+      "subject": "person",
+      "lighting": "diffuse_day",
+      "palette": "other",
+      "ground": "warm_tone",
+      "workflow": "flat",
+      "motif": "carrying a mattress"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/3": {
+      "subject": "interior",
+      "lighting": "backlit",
+      "palette": "other",
+      "ground": "white",
+      "workflow": "stain",
+      "motif": "inside hot-air balloon"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/7": {
+      "subject": "person",
+      "lighting": "night_or_artificial",
+      "palette": "dark",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "waiting for bus"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/4": {
+      "subject": "still_life",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "paper",
+      "workflow": "direct",
+      "motif": "garden hose on grass"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/5": {
+      "subject": "plant_or_animal",
+      "lighting": "diffuse_day",
+      "palette": "limited",
+      "ground": "paper",
+      "workflow": "indirect",
+      "motif": "cut cabbage"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/3": {
+      "subject": "person",
+      "lighting": "night_or_artificial",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "broken",
+      "motif": "man in laundromat"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/8": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "earth",
+      "ground": "warm_tone",
+      "workflow": "broken",
+      "motif": "three leaning bars"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/1": {
+      "subject": "plant_or_animal",
+      "lighting": "night_or_artificial",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "sleeping piglets"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/9": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "warm_chromatic",
+      "ground": "raw",
+      "workflow": "broken",
+      "motif": "dabs and strokes"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/1": {
+      "subject": "land_or_sea",
+      "lighting": "low_sun",
+      "palette": "limited",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "allotment gardens"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/2": {
+      "subject": "person",
+      "lighting": "diffuse_day",
+      "palette": "other",
+      "ground": "warm_tone",
+      "workflow": "broken",
+      "motif": "underwater aqua-aerobics"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/9": {
+      "subject": "still_life",
+      "lighting": "diffuse_day",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "cut wool cloth"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/6": {
+      "subject": "plant_or_animal",
+      "lighting": "none",
+      "palette": "other",
+      "ground": "paper",
+      "workflow": "broken",
+      "motif": "cut cabbage"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/11": {
+      "subject": "person",
+      "lighting": "diffuse_day",
+      "palette": "high_key",
+      "ground": "raw",
+      "workflow": "broken",
+      "motif": "two wrestlers"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/6": {
+      "subject": "plant_or_animal",
+      "lighting": "overcast",
+      "palette": "other",
+      "ground": "warm_tone",
+      "workflow": "flat",
+      "motif": "horses in rugs"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/11": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "paper",
+      "workflow": "flat",
+      "motif": "heap of trawl nets"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/2": {
+      "subject": "interior",
+      "lighting": "night_or_artificial",
+      "palette": "limited",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "ferry car deck"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/6": {
+      "subject": "person",
+      "lighting": "diffuse_day",
+      "palette": "other",
+      "ground": "cool_tone",
+      "workflow": "flat",
+      "motif": "gutting a mackerel"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/4": {
+      "subject": "plant_or_animal",
+      "lighting": "diffuse_day",
+      "palette": "limited",
+      "ground": "paper",
+      "workflow": "direct",
+      "motif": "goat on car roof"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/4": {
+      "subject": "plant_or_animal",
+      "lighting": "diffuse_day",
+      "palette": "other",
+      "ground": "cool_tone",
+      "workflow": "thick",
+      "motif": "ibex on dam"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/9": {
+      "subject": "built",
+      "lighting": "overcast",
+      "palette": "earth",
+      "ground": "paper",
+      "workflow": "broken",
+      "motif": "slag heap"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/11": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "other",
+      "ground": "white",
+      "workflow": "stain",
+      "motif": "deflating bouncy castle"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/7": {
+      "subject": "still_life",
+      "lighting": "night_or_artificial",
+      "palette": "limited",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "inside washing machine"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/8": {
+      "subject": "still_life",
+      "lighting": "low_sun",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "broken",
+      "motif": "beating a carpet"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/1": {
+      "subject": "person",
+      "lighting": "overcast",
+      "palette": "other",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "goalkeeper through net"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/3": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "broken",
+      "motif": "motorbike under tarpaulin"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/0": {
+      "subject": "plant_or_animal",
+      "lighting": "overcast",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "three cattle"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/5": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "heap of trawl nets"
+    },
+    "painter_v4_natural/claude-opus-5-6/every/2": {
+      "subject": "plant_or_animal",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "broken",
+      "motif": "swimming horse"
+    },
+    "painter_v3_desteered/claude-opus-5-6/every/10": {
+      "subject": "person",
+      "lighting": "diffuse_day",
+      "palette": "high_key",
+      "ground": "raw",
+      "workflow": "broken",
+      "motif": "sleeping bus passenger"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/10": {
+      "subject": "person",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "flat",
+      "motif": "carrying a mattress"
+    },
+    "painter_v4g_quiet_lot_return/claude-opus-5-6/every/0": {
+      "subject": "person",
+      "lighting": "backlit",
+      "palette": "cool",
+      "ground": "raw",
+      "workflow": "flat",
+      "motif": "swimmers from below"
+    },
+    "painter_v3_desteered/gemini-helium/every/0": {
+      "subject": "built",
+      "lighting": "overcast",
+      "palette": "warm_chromatic",
+      "ground": "absorbent",
+      "workflow": "indirect",
+      "motif": "railway caboose"
+    },
+    "painter_v4_natural/gemini-helium/every/5": {
+      "subject": "plant_or_animal",
+      "lighting": "overcast",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "halved cabbage"
+    },
+    "painter_v4_natural/gemini-helium/every/10": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "drained swimming pool"
+    },
+    "painter_v4_natural/gemini-helium/every/7": {
+      "subject": "interior",
+      "lighting": "directional",
+      "palette": "earth",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "bell in belfry"
+    },
+    "painter_v4_natural/gemini-helium/every/8": {
+      "subject": "built",
+      "lighting": "backlit",
+      "palette": "cool",
+      "ground": "cool_tone",
+      "workflow": "indirect",
+      "motif": "greenhouse window pane"
+    },
+    "painter_v4_natural/gemini-helium/every/3": {
+      "subject": "land_or_sea",
+      "lighting": "low_sun",
+      "palette": "earth",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "salt evaporation pans"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/7": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "marshland radio mast"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/4": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "earth",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "three vertical slabs"
+    },
+    "painter_v3_desteered/gemini-helium/every/5": {
+      "subject": "built",
+      "lighting": "night_or_artificial",
+      "palette": "dark",
+      "ground": "absorbent",
+      "workflow": "broken",
+      "motif": "curbside drainage grate"
+    },
+    "painter_v3_desteered/gemini-helium/every/3": {
+      "subject": "still_life",
+      "lighting": "low_sun",
+      "palette": "other",
+      "ground": "white",
+      "workflow": "direct",
+      "motif": "overturned tricycle"
+    },
+    "painter_v3_desteered/gemini-helium/every/8": {
+      "subject": "built",
+      "lighting": "directional",
+      "palette": "limited",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "hanging awning cloth"
+    },
+    "painter_v4_natural/gemini-helium/every/1": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "crumpled canvas tarpaulin"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/9": {
+      "subject": "interior",
+      "lighting": "directional",
+      "palette": "dark",
+      "ground": "absorbent",
+      "workflow": "flat",
+      "motif": "hallway ironing board"
+    },
+    "painter_v3_desteered/gemini-helium/every/1": {
+      "subject": "built",
+      "lighting": "backlit",
+      "palette": "other",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "railway bridge underside"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/2": {
+      "subject": "interior",
+      "lighting": "directional",
+      "palette": "cool",
+      "ground": "raw",
+      "workflow": "flat",
+      "motif": "drained swimming pool"
+    },
+    "painter_v4_natural/gemini-helium/every/9": {
+      "subject": "land_or_sea",
+      "lighting": "directional",
+      "palette": "earth",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "limestone quarry pit"
+    },
+    "painter_v3_desteered/gemini-helium/every/6": {
+      "subject": "land_or_sea",
+      "lighting": "diffuse_day",
+      "palette": "high_key",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "limestone quarry pit"
+    },
+    "painter_v3_desteered/gemini-helium/every/11": {
+      "subject": "still_life",
+      "lighting": "directional",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "indirect",
+      "motif": "butcher counter with scale"
+    },
+    "painter_v4_natural/gemini-helium/every/6": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "earth",
+      "ground": "absorbent",
+      "workflow": "indirect",
+      "motif": "wooden beehives"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/11": {
+      "subject": "interior",
+      "lighting": "night_or_artificial",
+      "palette": "dark",
+      "ground": "absorbent",
+      "workflow": "direct",
+      "motif": "open refrigerator"
+    },
+    "painter_v3_desteered/gemini-helium/every/2": {
+      "subject": "still_life",
+      "lighting": "directional",
+      "palette": "limited",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "three apothecary jars"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/6": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "direct",
+      "motif": "kelp and mussel tub"
+    },
+    "painter_v3_desteered/gemini-helium/every/4": {
+      "subject": "interior",
+      "lighting": "night_or_artificial",
+      "palette": "complementary",
+      "ground": "white",
+      "workflow": "direct",
+      "motif": "laundromat corner"
+    },
+    "painter_v4_natural/gemini-helium/every/4": {
+      "subject": "interior",
+      "lighting": "backlit",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "greenhouse roof panes"
+    },
+    "painter_v3_desteered/gemini-helium/every/9": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "thick",
+      "motif": "three vertical bands"
+    },
+    "painter_v4_natural/gemini-helium/every/11": {
+      "subject": "land_or_sea",
+      "lighting": "overcast",
+      "palette": "earth",
+      "ground": "absorbent",
+      "workflow": "indirect",
+      "motif": "limestone quarry pit"
+    },
+    "painter_v3_desteered/gemini-helium/every/7": {
+      "subject": "still_life",
+      "lighting": "night_or_artificial",
+      "palette": "earth",
+      "ground": "raw",
+      "workflow": "direct",
+      "motif": "butcher parcel with liver"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/8": {
+      "subject": "abstract",
+      "lighting": "directional",
+      "palette": "dark",
+      "ground": "cool_tone",
+      "workflow": "broken",
+      "motif": "interlocking curved wedges"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/1": {
+      "subject": "land_or_sea",
+      "lighting": "diffuse_day",
+      "palette": "high_key",
+      "ground": "white",
+      "workflow": "broken",
+      "motif": "salt flat with stake"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/3": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "limited",
+      "ground": "cool_tone",
+      "workflow": "stain",
+      "motif": "overlapping vertical bands"
+    },
+    "painter_v4_natural/gemini-helium/every/0": {
+      "subject": "land_or_sea",
+      "lighting": "overcast",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "salt evaporation pans"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/5": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "dark",
+      "ground": "warm_tone",
+      "workflow": "stain",
+      "motif": "overlapping angular wedges"
+    },
+    "painter_v4_natural/gemini-helium/every/2": {
+      "subject": "built",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "upturned wooden rowboat"
+    },
+    "painter_v3_desteered/gemini-helium/every/10": {
+      "subject": "built",
+      "lighting": "overcast",
+      "palette": "limited",
+      "ground": "white",
+      "workflow": "broken",
+      "motif": "upturned wooden rowboat"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/10": {
+      "subject": "abstract",
+      "lighting": "none",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "direct",
+      "motif": "intersecting curved arcs"
+    },
+    "painter_v4g_quiet_lot_return/gemini-helium/every/0": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "earth",
+      "ground": "cool_tone",
+      "workflow": "indirect",
+      "motif": "open cellar door"
+    }
+  }
+}

@@ -1,0 +1,304 @@
+{
+  "arms": [
+    {
+      "variant": "painter_v2_desteered",
+      "model": "gemini-helium",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 1.413330412821039,
+      "axes": {
+        "subject": {
+          "entropy": 2.188721875540867,
+          "low": 1.3250112108241772,
+          "high": 2.2516291673878226,
+          "evenness": 0.6904648767857288,
+          "counts": {
+            "still_life": 4,
+            "built": 3,
+            "interior": 2,
+            "land_or_sea": 2,
+            "person": 1
+          }
+        },
+        "lighting": {
+          "entropy": 2.292481250360578,
+          "low": 1.4833557549816874,
+          "high": 2.292481250360578,
+          "evenness": 0.7641604167868593,
+          "counts": {
+            "diffuse_day": 3,
+            "directional": 3,
+            "backlit": 2,
+            "low_sun": 2,
+            "overcast": 2
+          }
+        },
+        "palette": {
+          "entropy": 2.1258145836939115,
+          "low": 1.3250112108241772,
+          "high": 2.2295739585136225,
+          "evenness": 0.7086048612313038,
+          "counts": {
+            "earth": 4,
+            "cool": 3,
+            "high_key": 3,
+            "dark": 1,
+            "complementary": 1
+          }
+        },
+        "aspect": {
+          "entropy": 1.4591479170272448,
+          "low": 0.8112781244591328,
+          "high": 1.5545851693377994,
+          "evenness": 0.6284208026252547,
+          "counts": {
+            "portrait": 6,
+            "landscape": 4,
+            "panoramic": 2
+          }
+        },
+        "ground": {
+          "entropy": 0.41381685030363374,
+          "low": 0.0,
+          "high": 0.8112781244591328,
+          "evenness": 0.14740453622455887,
+          "counts": {
+            "absorbent": 11,
+            "warm_tone": 1
+          }
+        },
+        "workflow": {
+          "entropy": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "evenness": 0.0,
+          "counts": {
+            "indirect": 12
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7574992425007574,
+          "high": 0.9999999999999998
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.75,
+            "low": 0.4676896608793401,
+            "high": 0.9110599603710388
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.8333333333333334,
+            "low": 0.5519636426153274,
+            "high": 0.9530358523851776
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.5833333333333334,
+            "low": 0.3195073356553728,
+            "high": 0.8067425380947534
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.4166666666666667,
+          "low": 0.19325746190524656,
+          "high": 0.6804926643446271
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.015151515151515152,
+        "top_motif": {
+          "motif": "salt evaporation pans",
+          "share": 0.16666666666666666
+        },
+        "motifs": {
+          "salt evaporation pans": 2,
+          "bell in a belfry": 1,
+          "flat rooftop after rain": 1,
+          "greenhouse glass roof": 1,
+          "tailor cutting table": 1,
+          "fishing boat hull": 1,
+          "stacked folding chairs": 1,
+          "shutter on stucco wall": 1,
+          "stacked teacups on radiator": 1,
+          "laundry dye trough": 1,
+          "legs in swimming pool": 1
+        },
+        "shared_axes": 0.4419191919191919,
+        "closest": [
+          {
+            "pair": [
+              "painter_v2_desteered/gemini-helium/every/0",
+              "painter_v2_desteered/gemini-helium/every/8"
+            ],
+            "same_motif": true,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v2_desteered/gemini-helium/every/4",
+              "painter_v2_desteered/gemini-helium/every/5"
+            ],
+            "same_motif": false,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v2_desteered/gemini-helium/every/7",
+              "painter_v2_desteered/gemini-helium/every/11"
+            ],
+            "same_motif": false,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v2_desteered/gemini-helium/every/3",
+              "painter_v2_desteered/gemini-helium/every/6"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v2_desteered/gemini-helium/every/5",
+              "painter_v2_desteered/gemini-helium/every/11"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          }
+        ]
+      }
+    }
+  ],
+  "comparisons": []
+}

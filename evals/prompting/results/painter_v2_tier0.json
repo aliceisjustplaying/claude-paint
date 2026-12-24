@@ -1,0 +1,641 @@
+{
+  "variant": "painter_v2_desteered",
+  "axis": "v1, plus choosing the picture away from the first idea and deciding format, support and handling separately",
+  "commit": "5524c7f8a458341695001b36dde5b99d44c60423",
+  "prompts_sha256": "83a05bd14dafecd05e0dbf02f7645f976094188120dbf40a72939c6938680aef",
+  "summary": {
+    "attractors_present": 3,
+    "attractors_known": 20,
+    "hits": 9,
+    "by_severity": {
+      "high": 2,
+      "medium": 1
+    },
+    "by_kind": {
+      "subject": 1,
+      "representation": 1,
+      "lighting": 1
+    },
+    "tokens_estimate": {
+      "painter": 36517,
+      "critic": 1784,
+      "atelier": 2389,
+      "agy": 577
+    }
+  },
+  "attractors": [
+    {
+      "id": "A6",
+      "severity": "high",
+      "kind": "subject",
+      "effect": "A landscape-shaped scene API with no note that it is neutral.",
+      "hits": [
+        {
+          "path": "notes/easel_guide.md",
+          "line": 792,
+          "quote": "world{eye=<m>",
+          "bundles": [
+            "painter"
+          ]
+        },
+        {
+          "path": "notes/easel_guide.md",
+          "line": 802,
+          "quote": "`horizon` (the canvas y of eye level)",
+          "bundles": [
+            "painter"
+          ]
+        },
+        {
+          "path": "notes/easel_guide.md",
+          "line": 805,
+          "quote": "`sun` (`{azimuth=",
+          "bundles": [
+            "painter"
+          ]
+        },
+        {
+          "path": "notes/easel_guide.md",
+          "line": 807,
+          "quote": "`v:water()`",
+          "bundles": [
+            "painter"
+          ]
+        },
+        {
+          "path": "notes/easel_guide.md",
+          "line": 808,
+          "quote": "`v:land()` and `v:sky()`",
+          "bundles": [
+            "painter"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A9",
+      "severity": "high",
+      "kind": "representation",
+      "effect": "Critics asked to look for illusionistic drawing, atmosphere and depth in every picture.",
+      "hits": [
+        {
+          "path": "harness/painter/critic_system_prompt.md",
+          "line": 15,
+          "quote": "in drawing, tonal structure, spatial depth, edges or surface conviction",
+          "bundles": [
+            "critic"
+          ]
+        },
+        {
+          "path": "harness/painter/critic_system_prompt.md",
+          "line": 15,
+          "quote": "the drawing, light, color, atmosphere and paint handling",
+          "bundles": [
+            "critic"
+          ]
+        },
+        {
+          "path": "harness/painter/visit.ts",
+          "line": 152,
+          "quote": "its drawing, light, paint handling or secondary passages",
+          "bundles": [
+            "critic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A15",
+      "severity": "medium",
+      "kind": "lighting",
+      "effect": "Relief light fixed to the upper left by default.",
+      "hits": [
+        {
+          "path": "harness/easel_mcp/server.py",
+          "line": 602,
+          "quote": "default \"135,25\"",
+          "bundles": [
+            "critic"
+          ]
+        }
+      ]
+    }
+  ],
+  "cleared": [
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A7",
+    "A8",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A16",
+    "A17",
+    "A18",
+    "A19",
+    "A20"
+  ],
+  "contradictions": [
+    {
+      "id": "C2",
+      "summary": "Without a critic, a sitting with no marks is told it left no open passages, whatever the journal lists.",
+      "evidence": [
+        {
+          "path": "harness/easel_mcp/sittings.py",
+          "line": 171,
+          "quote": "journal_open_passages_none(journal) or not painted"
+        },
+        {
+          "path": "harness/easel_mcp/finishing-message-self.txt",
+          "line": 1,
+          "quote": "You left no open passages at the end of your last sitting"
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "summary": "The critic is told that building in stages or painting directly is not its business, then to catch thin or flat block-in.",
+      "evidence": [
+        {
+          "path": "harness/painter/critic_system_prompt.md",
+          "line": 9,
+          "quote": "that is the painter's choice, not something you judge"
+        },
+        {
+          "path": "harness/painter/critic_system_prompt.md",
+          "line": 13,
+          "quote": "thin or flat block-in passages"
+        }
+      ]
+    }
+  ],
+  "bundles": {
+    "painter": {
+      "tokens_estimate": 36517,
+      "files": [
+        {
+          "path": "harness/painter/system_prompt.md",
+          "sha256": "93603d0be345ca46997011bcb76d703841fca3ce0017c1ff9d2219e1085011ba",
+          "tokens_estimate": 431,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "scripts/claude_easel",
+          "sha256": "b72c7082dcf548f5917ab9bc11bb89f32ab793f2d24f9a197dae6e126847d07d",
+          "tokens_estimate": 162,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "notes/round29/runner/brief_template.md",
+          "sha256": "c150ec03853a40284db0f16438cb2711d7451d6ea3cf22db33562a8f97fc7976",
+          "tokens_estimate": 1699,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/house/r21_chains.py",
+          "sha256": "4a565a1386569818519d30846cad5d5b77c697e295b22d1b15819cd94d7532dc",
+          "tokens_estimate": 130,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/house/r21_chains.py",
+          "sha256": "b648de15cbe01c1c4a65b88a04b3675b0166d2e05803c0b096a32c8afda30d1c",
+          "tokens_estimate": 62,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/launch-message.txt",
+          "sha256": "1869671c388173fe21cb8d584d70c501e756a225afcaefc8b4b99ccdfbfa011b",
+          "tokens_estimate": 359,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/sitting-message.txt",
+          "sha256": "3dae08addb4693f9c9179b448abd5191010f43c87e4d2b8ae4491caf17667d35",
+          "tokens_estimate": 727,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/finishing-message.txt",
+          "sha256": "636f04bef4d139e8d79fd2718bd3cfa27b3605c93d1d42875122d877fd8ad72d",
+          "tokens_estimate": 205,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/finishing-message-council.txt",
+          "sha256": "5ac5838f02a129c45f4a4b4ca733a6e47c6b2bc8245329316b335531d7b647a7",
+          "tokens_estimate": 206,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/finishing-message-self.txt",
+          "sha256": "1fccd482b69cc77f9f3989032f66bd4deb3b78a2b78b7a53f2245bfbb1e1da39",
+          "tokens_estimate": 179,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/tools.json",
+          "sha256": "1fdc6f486ff0bcee294ae054d0713b500f3e18fd7ffc7640493eae6ab1729bf0",
+          "tokens_estimate": 2435,
+          "words": {
+            "subject": 0,
+            "lighting": 1,
+            "pigment": 0,
+            "workflow": 2
+          },
+          "top": {
+            "lighting": {
+              "raking": 1
+            },
+            "workflow": {
+              "glaze": 1,
+              "scumble": 1
+            }
+          }
+        },
+        {
+          "path": "harness/easel_mcp/sitting-tools.json",
+          "sha256": "89d6298982c898b092a4a13caa7a721f192480ff214e9a8b7a9b4f5f1b3ad40e",
+          "tokens_estimate": 348,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/critic-tools.json",
+          "sha256": "3415e2acd310c3d014dc1dd6e1cd84bcad66fc172801f6693b20f6fd78b663e8",
+          "tokens_estimate": 180,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "notes/easel_guide.md",
+          "sha256": "f9ad501e5ff3f4a7680d80be5de2b1ef99fbaa80c13946c861c563a692e31987",
+          "tokens_estimate": 15592,
+          "words": {
+            "subject": 23,
+            "lighting": 4,
+            "pigment": 1,
+            "workflow": 14
+          },
+          "top": {
+            "subject": {
+              "water": 5,
+              "land": 4,
+              "field": 4,
+              "sky": 3,
+              "lands": 2
+            },
+            "lighting": {
+              "sun": 2,
+              "aerial": 2
+            },
+            "pigment": {
+              "smalt": 1
+            },
+            "workflow": {
+              "glaze": 5,
+              "turpentine": 4,
+              "scumble": 3,
+              "impasto": 2
+            }
+          }
+        },
+        {
+          "path": "notes/techniques.md",
+          "sha256": "52140adc04310f3ddc4327ff2fadd6e177b9b01b40999bb78f5774aa8ac35cc9",
+          "tokens_estimate": 5176,
+          "words": {
+            "subject": 0,
+            "lighting": 1,
+            "pigment": 0,
+            "workflow": 23
+          },
+          "top": {
+            "lighting": {
+              "raking": 1
+            },
+            "workflow": {
+              "glaze": 7,
+              "impasto": 6,
+              "wet into wet": 2,
+              "scumble": 2,
+              "alla prima": 1
+            }
+          }
+        },
+        {
+          "path": "notes/round29/runner/studio_notes.md",
+          "sha256": "54912d6695dbffe6f2c5e2db130afb87d44f2f7b12723f0acbda4f3b157a4d45",
+          "tokens_estimate": 2208,
+          "words": {
+            "subject": 5,
+            "lighting": 0,
+            "pigment": 1,
+            "workflow": 7
+          },
+          "top": {
+            "subject": {
+              "field": 3,
+              "bridges": 1,
+              "land": 1
+            },
+            "pigment": {
+              "lead white": 1
+            },
+            "workflow": {
+              "glaze": 3,
+              "scumble": 2,
+              "wet into wet": 1,
+              "glazing": 1
+            }
+          }
+        },
+        {
+          "path": "notes/research/every_materials.md",
+          "sha256": "70cd65574b56a7c4df4b31d2db6f59a0b65634b30452e43bbe328dcc95966aa4",
+          "tokens_estimate": 4419,
+          "words": {
+            "subject": 17,
+            "lighting": 0,
+            "pigment": 147,
+            "workflow": 14
+          },
+          "top": {
+            "subject": {
+              "lake": 12,
+              "lakes": 5
+            },
+            "pigment": {
+              "lead white": 16,
+              "cadmium": 16,
+              "vermilion": 13,
+              "smalt": 12,
+              "chrome yellow": 9
+            },
+            "workflow": {
+              "glazing": 3,
+              "glaze": 3,
+              "glazes": 3,
+              "scumble": 2,
+              "scumbling": 2
+            }
+          }
+        },
+        {
+          "path": "notes/research/oil_paint_physics.md",
+          "sha256": "ad16f9117ce23e35b31b287a4f35688042ed31b64bfdaf86b4c82a43cdc21d4e",
+          "tokens_estimate": 1999,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 3,
+            "workflow": 4
+          },
+          "top": {
+            "pigment": {
+              "lead white": 3
+            },
+            "workflow": {
+              "impasto": 2,
+              "glaze": 1,
+              "scumble": 1
+            }
+          }
+        }
+      ]
+    },
+    "critic": {
+      "tokens_estimate": 1784,
+      "files": [
+        {
+          "path": "harness/painter/critic_system_prompt.md",
+          "sha256": "7071368e033ab4e71d4d0569eb7f7ec9c9fdf7bd5d0acb7668ad60dbadc9b9b1",
+          "tokens_estimate": 878,
+          "words": {
+            "subject": 0,
+            "lighting": 1,
+            "pigment": 0,
+            "workflow": 1
+          },
+          "top": {
+            "lighting": {
+              "atmosphere": 1
+            },
+            "workflow": {
+              "block-in": 1
+            }
+          }
+        },
+        {
+          "path": "harness/painter/visit.ts",
+          "sha256": "cb46befdcd5f9cdcc7b911e93cd6eb7341b61f426743935c401043ac4106ec8c",
+          "tokens_estimate": 563,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "harness/easel_mcp/server.py",
+          "sha256": "52a09e5bfd5a53aff653a66a7ba911633de9c02eb4fb7a84b9b97d546ff7e2d5",
+          "tokens_estimate": 343,
+          "words": {
+            "subject": 0,
+            "lighting": 1,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {
+            "lighting": {
+              "raking": 1
+            }
+          }
+        }
+      ]
+    },
+    "atelier": {
+      "tokens_estimate": 2389,
+      "files": [
+        {
+          "path": "atelier/texts/system_prompt.md",
+          "sha256": "b1c6ce08ae7259fe19b7b6c8fa61f64dc9580fa229b67cceeb970ac5e14750ce",
+          "tokens_estimate": 232,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/texts/brief_template.md",
+          "sha256": "b13f4ca63a94ce02db2264ddde760544515bee94e6d2d84674973e22809536d0",
+          "tokens_estimate": 1101,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/texts/opening_free.md",
+          "sha256": "b15a995a3ce037230288455285b812865f476d5d156dd14ab540d9593388facc",
+          "tokens_estimate": 108,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/texts/opening_theme.md",
+          "sha256": "678e7c75d377a2afdd1aac6ced60aad2c49b5514df60561d4dd4d16f3ddbb63f",
+          "tokens_estimate": 107,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/texts/launch_message.md",
+          "sha256": "a8f736db8f1d612d374d91594eb45205089d72136c955bf3de958aa6a0e366b0",
+          "tokens_estimate": 258,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/texts/sitting_message.md",
+          "sha256": "28c869ce5461feb9f08cedb49b9e18ddf646bf44551e95b158fe77191e35f612",
+          "tokens_estimate": 558,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        },
+        {
+          "path": "atelier/texts/continue_message.md",
+          "sha256": "5b1dbbaf16bf7693beedfa72e28e21ba9d6d51d7c1a11b422297fbf84fd3d362",
+          "tokens_estimate": 25,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        }
+      ]
+    },
+    "agy": {
+      "tokens_estimate": 577,
+      "files": [
+        {
+          "path": "harness/agy/painter.md",
+          "sha256": "89b357c37e8758407ab5c70ea2acba244e34b29a957be52f16479bd8f7a7acf0",
+          "tokens_estimate": 577,
+          "words": {
+            "subject": 0,
+            "lighting": 0,
+            "pigment": 0,
+            "workflow": 0
+          },
+          "top": {}
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,382 @@
+{
+  "labeler": "gemini-4-neon",
+  "openings": {
+    "painter_v1_desteered/claude-opus-5-6/every/1": {
+      "picture": "The bow of an old working boat standing in a drained dry dock, seen from low down and close, so the hull fills most of the canvas as one great swelling red shape cut off by the top edge. Old paint, a scraped waterline, weed and rust run across it in bands. A leaning ladder and a few timber props give its size, and a strip of wet dock floor holds a broken reflection of the red.",
+      "light": "Flat, bright overcast after rain, coming from the upper left, so the hull turns slowly from a chalky lit flank into a deep warm shadow under the bow, with the sharpest lights lying in the puddles.",
+      "color": "Worn iron reds and patches of raw red lead against gray-greens and a pale violet-gray sky, with one small note of dirty yellow on the ladder.",
+      "tubes": [
+        "lead white",
+        "red lead",
+        "Indian red",
+        "red earth",
+        "burnt sienna",
+        "permanent alizarin",
+        "yellow ochre",
+        "Naples yellow",
+        "raw umber",
+        "green earth",
+        "viridian",
+        "cerulean blue",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 0.82,
+      "ground": "Medium-coarse linen, about 14 by 12 threads per cm, with a knifed oil ground of pale gray-green mixed from lead white, green earth and a little raw umber, left slightly wavy so that dragged paint catches on it and the reds have something cool to sit against.",
+      "working": "I'll draw the sweep of the bow and the waterline with a brush in thinned burnt sienna, then lay the hull, sky and floor in broad, fairly lean masses and judge the big shape before anything else goes on. Once that has dried I'll build the hull the way a real one is built up, with stiff reds and gray-greens dragged on with the knife, scraped back while wet and glazed in the shadow, keeping the sky and floor quieter and thinner. The ladder, props and puddle lights come late, in a few deliberate strokes, and I'll go on from there by what the whole canvas seems to need."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/2": {
+      "picture": "A red cabbage cut in two on a mustard-yellow oilcloth, larger than life and nearly filling the canvas. One half faces us with its white core and the packed, folding labyrinth of violet leaves. The other half lies behind it on its cut side, showing only the blue, bloomed outer leaves, with a torn leaf dropped near the edge.",
+      "light": "Cool, even window light from the upper left on an overcast morning, raking just enough to lift the white ribs and drop a soft plum-brown shadow across the cloth.",
+      "color": "Red-violet, blackish plum and slate blue pressed against a sour mustard yellow, with the creamy, faintly green whites of the core and ribs as the only high lights.",
+      "tubes": [
+        "lead white",
+        "carmine lake",
+        "permanent alizarin",
+        "cobalt violet",
+        "ultramarine blue",
+        "Prussian blue",
+        "Indian red",
+        "yellow ochre",
+        "raw sienna",
+        "lead-tin yellow",
+        "lemon chrome",
+        "green earth",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 1.2,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm, with a knifed oil ground of lead white warmed with yellow ochre and a little raw umber to a pale straw gray that can show between the leaves.",
+      "working": "I'll place the two halves with a few loose brush lines in thin plum, then lay the yellow cloth and the big violet masses directly at near full strength, keeping the first paint lean. Once that has set, I'll draw the labyrinth of the cut face leaf by leaf with a pointed round and a loaded filbert, dark gaps first and then the pale ribs in stiffer white, letting some lines break and fuse so it stays a cabbage and not a diagram. After that I'll go by what the whole canvas asks for, probably cool scumbles for the bloom on the back half, a carmine glaze in the deepest folds and a restated shadow on the cloth, with drying time between them."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/3": {
+      "picture": "The side of an old greenhouse in high summer, seen close and nearly square-on, its panes brushed with whitewash against the heat so the tomato plants inside show only as blurred greens and a few smudged reds. One pane has slipped out of its frame, and through the gap the leaves, a stem tied with string and two or three tomatoes appear suddenly sharp and dark. A strip of dry grass and a dented watering can sit along the bottom edge.",
+      "light": "High, slightly hazy midday sun falling on the glass from the upper left, so the whitewash glows, the glazing bars cast short, thin shadows, and the only deep dark is inside the open pane.",
+      "color": "Chalky whites leaning by turns to cool blue, mint and warm cream over muted greens, with straw yellow at the foot and a small amount of clear red held almost entirely to the open pane.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "yellow ochre",
+        "lemon chrome",
+        "cadmium yellow",
+        "vermilion",
+        "red earth",
+        "permanent alizarin",
+        "raw umber",
+        "bone black",
+        "ultramarine blue",
+        "cerulean blue",
+        "viridian",
+        "green earth"
+      ],
+      "aspect": 0.86,
+      "ground": "Medium-weave linen with a knifed oil ground of lead white warmed with red earth and a little ochre to a pale, dusty pink, left showing in places along the glazing bars and between strokes of green.",
+      "working": "I'll try the whitewash on the scratch canvas first, then lay the plants behind the glass loosely and wet into wet as soft masses of green, shadow and red, with no drawing of single leaves. Once that is dry I'll drag thinned whites over it pane by pane with brush and rag, each pane wiped and streaked differently, and draw the bars by hand in stiffer paint. The open pane comes after that, painted directly with the sharpest edges and strongest color, and I'll judge from the whole canvas how much more veiling or clearing the other panes need around it."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/0": {
+      "picture": "Half a red cabbage, much larger than life, its cut face turned toward us and slightly cropped by the top edge. The leaves are packed into a maze of white ribs and violet folds around a pale, branching core. One loose outer leaf with a blue-green bloom lies beside it on a worn salmon-pink tabletop.",
+      "light": "Cool, even window light from the upper left, soft enough that the cut face stays almost flat and wet-looking, with one deep violet shadow where the cabbage meets the table.",
+      "color": "Dense violets running from near-black plum to hot magenta, set against creamy yellow-white ribs, a dusty salmon ground plane and small amounts of cold blue-green on the outer leaves.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "lead-tin yellow",
+        "yellow ochre",
+        "red lead",
+        "Indian red",
+        "permanent alizarin",
+        "carmine lake",
+        "cobalt violet",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 0.88,
+      "ground": "Medium-weave linen, about 16 by 14 threads per cm, with a knifed lead white layer and a thin brushed coat of white warmed with lead-tin yellow, so the bare ground can serve as the palest ribs.",
+      "working": "I'll draw the core and the main folds loosely in thinned violet, then stain the leaf layers in transparent alizarin, carmine and ultramarine, leaving the ground open for the ribs, and lay the salmon table early in opaque paint so the violets are judged against it. Once that has dried I'll work outward from the core in small areas with a pointed round, pressing and lifting so each fold swells and thins, deepening the darks with glazes and restating some ribs in stiff white. The outer leaf and the shadow come later in broader, softer strokes, and I'll keep stepping back to simplify wherever the maze turns into even pattern."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/4": {
+      "picture": "An outdoor swimming pool drained for the winter, seen from the shallow end and looking down the slope of the floor to the deep end. A shallow brown puddle has gathered there with drifted leaves, and a steel ladder hangs on the far wall, stopping well short of the bottom. The basin fills nearly the whole canvas, with only a thin strip of paving and dark hedge along the top, so the subject is really a big empty vessel of worn blue paint, patched and rust-stained.",
+      "light": "Low, late-autumn sun comes from the left, so the left wall throws one long slanting shadow across the floor and partway up the right wall, while the upper part of that wall stays warm and bright and the puddle holds a piece of pale sky.",
+      "color": "Chalky blue-greens, from milky turquoise in the sun to dense blue-gray in the shadow, are set against the salmon ground showing through scrapes and seams, with rust, ochre leaves and a near-black green hedge as the small strong notes.",
+      "tubes": [
+        "lead white",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "viridian",
+        "Naples yellow",
+        "yellow ochre",
+        "red earth",
+        "burnt sienna",
+        "raw umber",
+        "orange vermilion",
+        "bone black"
+      ],
+      "aspect": 1.18,
+      "ground": "Medium-weave linen, a little coarser in the weft, with a knifed lead white layer under a brushed coat of dusty salmon mixed from lead white, red earth and yellow ochre, its brush striations left to show.",
+      "working": "I'll draw the basin loosely with a brush in thinned red earth, then lay the big planes of sunlit and shadowed blue directly in body paint, several close mixtures side by side, scraping back with the knife in places so the salmon comes through like worn pool paint. Once that has dried I'll judge the shadow's shape and the tilt of the floor from the whole canvas, then drag stiffer, paler paint over the lit wall and lay thin umber and sienna stains down from the seams and drain. The puddle, ladder and leaves come late, in a few decisive strokes, and I'll keep adjusting the large blues against each other for as long as the emptiness needs it."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/6": {
+      "picture": "A small wooden boat laid up for winter in a yard, seen close and slightly from above, wrapped in a faded sea-green tarpaulin that sags between its ribs and is lashed down with mismatched rope. The covered shape fills most of the canvas, more like a sleeping animal than a boat. At the stern the sheet has blown back and shows a strip of hull in raw red lead primer, propped on timber blocks over wet gravel, with a dark plum shed wall close behind.",
+      "light": "Low, late-winter sun comes in from the left under heavy cloud, catching the ridge and the tight folds of the tarpaulin while the hollows where rainwater has pooled stay cool and dim.",
+      "color": "Chalky sea-greens and gray-greens, running from warm and yellowish in the sun to blue in the hollows, set against brown-plum and wet ochre gray, with the red lead strip as the one hot note.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw umber",
+        "Indian red",
+        "red lead",
+        "viridian",
+        "green earth",
+        "cerulean blue",
+        "ultramarine blue",
+        "cobalt violet",
+        "bone black"
+      ],
+      "aspect": 1.28,
+      "ground": "Medium-weight linen, a little uneven in the weave, with a knifed lead white layer under a thinner brushed coat of dull earth pink, so that warm ground flickers between the green strokes.",
+      "working": "I will try the greens on the scratch canvas over the pink, then place the big shape with a few loose brush lines in thinned umber and lay the shed, tarpaulin and gravel directly in broad body color, leaving gaps of ground. Once that has set I will draw the folds with single loaded strokes that follow the pull of the ropes, stiff and thick on the sunlit ridges and thin in the hollows. The red lead, the ropes and the pooled water come late, and after each campaign I will look at the whole canvas to decide what to simplify or push next."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/5": {
+      "picture": "A red cabbage cut in half, larger than life, on a yellow oilcloth. One half faces us, with its labyrinth of white ribs and packed violet leaves branching up from a pale core; the other lies cut side down behind it, a closed, blue-bloomed dome cropped by the edge of the canvas. One torn outer leaf curls toward the lower corner, and I want the cut face to read first as a drawing of folded lines and only then as a vegetable.",
+      "light": "Cool, even daylight from a window on the left, soft enough that the cut face stays almost shadowless and wet-looking, while the dome turns slowly into a dull violet shadow that picks up yellow from the cloth.",
+      "color": "Red-violet, blackish plum and milky lilac-white against a broad, slightly sour yellow, with the slate-blue bloom of the outer leaves as the quiet third color between them.",
+      "tubes": [
+        "lead white",
+        "zinc white",
+        "lemon chrome",
+        "cadmium yellow",
+        "yellow ochre",
+        "raw umber",
+        "Indian red",
+        "permanent alizarin",
+        "carmine lake",
+        "cobalt violet",
+        "ultramarine blue",
+        "cerulean blue",
+        "Prussian blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.18,
+      "ground": "Medium-weave linen with a knifed lead-white layer under a thin brushed coat of muted ochre-gray at middle value, so that both the pale ribs and the dark leaves show against it from the first stroke and its warmth stays visible in the gaps between leaves.",
+      "working": "I'll place the two halves and the leaf with a few loose pencil lines, then stain in the big masses of plum, slate and yellow with thinned paint and check that the shapes hold the format before going further. Once that sets, I'll paint the cut face directly, working outward from the core with a pointed round and a double-loaded filbert so each fold is a single pressed and lifted stroke of violet and white, trying the stroke on the scratch canvas first. The dome and the oilcloth stay broader and quieter, with thin bloom scumbled over the dry dome and thicker yellow cut up against the cabbage's edge, and after each campaign I'll look at the whole picture to decide what comes next."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/7": {
+      "picture": "A red cabbage cut in half on a mustard-yellow cloth, painted much larger than life. One half faces us, its white ribs and packed violet leaves folding round the core like a map of a river delta. The other half lies face down behind it, a dark, blue-bloomed dome cropped by the top edge, with the knife left out and only a few loose shreds of leaf to say it was just cut.",
+      "light": "Plain cool window light from the upper left, soft enough that the cut face stays almost flat and bright while the domed half turns slowly into a deep plum shadow that spills onto the cloth.",
+      "color": "Wine, magenta-violet and slate blue against a sour, warm yellow, with the milky, faintly green-pink whites of the ribs as the lightest notes and no pure black anywhere.",
+      "tubes": [
+        "lead white",
+        "carmine lake",
+        "permanent alizarin",
+        "cobalt violet",
+        "ultramarine blue",
+        "Prussian blue",
+        "Indian red",
+        "yellow ochre",
+        "Naples yellow",
+        "cadmium yellow",
+        "raw umber",
+        "green earth"
+      ],
+      "aspect": 1.2,
+      "ground": "Medium-weave linen, about 16 by 14 threads per cm, with a brushed oil ground of lead white warmed with yellow ochre, so a pale straw color glows through thin violet and joins the cloth to the cabbage.",
+      "working": "I will place the two halves and the main ribs with a few loose brush lines in thinned Indian red, then lay the big masses directly in thin to middling paint: yellow cloth, dark dome, pale violet cut face. Once that has set I will draw the folds with a pointed round in single swelling gestures, dark leaf edges first and then thicker whites for the ribs, varying their spacing by eye so it stays a cabbage and does not become a pattern. After that I will look at the whole and decide where to lose edges, glaze the dome deeper with carmine and ultramarine, scumble its bloom, or quiet the cloth."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/8": {
+      "picture": "A small boat hauled out for the winter, lashed under a big faded blue-green tarpaulin and seen from close by, so that the wrapped shape fills most of the canvas like a sleeping animal. The cloth sags between the ribs, bunches where the orange rope bites, and holds a puddle of rainwater in one hollow; below it are a strip of dark hull, two timber props and wet, rust-colored ground.",
+      "light": "Even, overcast light after rain, coming from high on the left, so the folds turn by small shifts from cool to warm and the only sharp brightness is the sky lying in the puddle.",
+      "color": "A wide family of worn blue-greens, from chalky pale turquoise to deep bottle green, set against dull rose and rust earth, with the orange rope as the one hot, thin line running through it.",
+      "tubes": [
+        "lead white",
+        "cerulean blue",
+        "viridian",
+        "Prussian blue",
+        "ultramarine blue",
+        "yellow ochre",
+        "Naples yellow",
+        "red earth",
+        "Indian red",
+        "burnt sienna",
+        "raw umber",
+        "orange chrome",
+        "bone black"
+      ],
+      "aspect": 1.2,
+      "ground": "Medium-weight linen of about 14 by 12 threads per cm, with a knifed lead white layer under a brushed coat of dull rose made from lead white, red earth and a little raw umber, left to show in the gaps between strokes so it warms the greens.",
+      "working": "I will place the big slumped shape and the main pull of the folds with a few thinned umber lines, then lay the tarpaulin directly in broad, fairly stiff strokes that follow the sag of the cloth, mixing several neighboring blue-greens and keeping the ground and sky quiet and thinner. After looking at the whole I will let that set, then restate the folds that carry the weight, drag drier pale paint over the ridges, and put in the rope and the puddle late with a few loaded, deliberate strokes. From there I will go on by what the canvas shows me, simplifying folds that turn fussy and adjusting the earth color against the green until the bulk feels heavy and wrapped."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/10": {
+      "picture": "A heap of trawl nets dumped on a wet quay, seen close and slightly from above, so that it fills most of the canvas like a sleeping animal. Turquoise mesh is slung over orange, with a dark hollow where the folds cave in, a few scuffed yellow floats, and one loose rope wandering out across the concrete to the lower edge. There is no boat or horizon, only a narrow band of harbor water along the top.",
+      "light": "Flat, bright overcast just after rain, coming from above and a little to the left, with almost no cast shadow but a pale sheen on the wet concrete that catches smears of the nets' color.",
+      "color": "Worn turquoise and sea green against burning orange and coral, held together by violet-gray concrete, with small notes of dirty yellow and the deepest darks mixed from blue and brown rather than black.",
+      "tubes": [
+        "lead white",
+        "viridian",
+        "cerulean blue",
+        "ultramarine blue",
+        "Prussian blue",
+        "orange vermilion",
+        "cadmium red",
+        "deep cadmium",
+        "Naples yellow",
+        "yellow ochre",
+        "burnt sienna",
+        "raw umber",
+        "permanent alizarin",
+        "cobalt violet"
+      ],
+      "aspect": 1.2,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm, with a brushed oil ground of lead white warmed with red earth and ochre to a dusty rose, left showing between strokes in the concrete and through the open mesh.",
+      "working": "I will draw the big sagging contour of the heap with thinned umber and blue, rub in the dark hollows and the main orange and turquoise masses thinly, then look at the whole before anything gets detailed. Once that has set, I will build the nets from long loaded strokes that follow the folds, some dragged dry so the mesh breaks open, with thick stiff paint kept for the floats, the rope and a few lit ridges. The concrete and its wet reflections go in broad and quiet around the heap, and I will return over several sittings to lose edges, restate folds and simplify wherever the tangle turns into mere pattern."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/9": {
+      "picture": "The inside of a rhubarb forcing shed, seen from low down at the level of the beds: a crowd of long pink stalks pushing up out of black earth, each ending in a small crumpled yellow leaf that has never seen daylight. One candle on an iron spike stands left of center among the stems, with a second, much smaller, far back down the narrow path. The nearest stalks on the right are dark shapes against the lit ones behind them.",
+      "light": "Candlelight only, low and close, so the stalks beside the flame are lit along one side and glow at their edges, and the light falls off within a few feet into a brown dark where only a few leaf tips still catch it.",
+      "color": "Raw pinks and crimsons against sour lemon and mustard yellows, held in a warm brown-black that turns to a dull blue-green in the furthest corners, with the only near-white kept for the flame and the wax.",
+      "tubes": [
+        "lead white",
+        "lemon chrome",
+        "lead-tin yellow",
+        "yellow ochre",
+        "Indian yellow",
+        "orange chrome",
+        "vermilion",
+        "permanent alizarin",
+        "carmine lake",
+        "burnt sienna",
+        "raw umber",
+        "green earth",
+        "Prussian blue",
+        "bone black"
+      ],
+      "aspect": 1.35,
+      "ground": "Medium-weave linen, about 14 by 12 threads per cm, with a brushed oil ground of burnt sienna and raw umber darkened with bone black, so the bare ground can stand as the shed's warm dark and its striations stay visible between the stems.",
+      "working": "I'll begin on the dark ground by rubbing in the deeper blacks of the earth and roof thinly, then place the candle and draw the main stalks around it with single loaded strokes of a pointed round, pressed at the root and lifted toward the leaf, after trying the pinks on the scratch canvas over the same brown. Once that has set I'll build the leaves in short, stiff, crumpled touches of yellow, thickest near the flame, and lose the farther ones into the dark. Later sittings are for carmine and Indian yellow glazes over dry passages, for restating the dark foreground stems, and for taking out any stalks that make the crowd too even."
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/11": {
+      "picture": "A small clinker-built rowing boat lies keel-up on two trestles in a boatyard, halfway through being repainted. Its hull nearly fills the canvas and runs off the right edge, a patchwork of scraped bare larch, old chalky blue-green paint and fresh patches of red lead primer. Below it are wet concrete, a paint tin and a strip of dull water behind.",
+      "light": "Flat, bright overcast just after rain, coming from above and slightly left, so the planks turn by small shifts of temperature, each lap casts a thin soft shadow, and the wet concrete throws a dim orange glow back up under the hull.",
+      "color": "Hot red lead orange set against weathered blue-greens and violet-grays, with buff bare wood mediating between them and very few true darks, kept for the space under the boat.",
+      "tubes": [
+        "lead white",
+        "red lead",
+        "Indian red",
+        "burnt sienna",
+        "yellow ochre",
+        "Naples yellow",
+        "raw umber",
+        "viridian",
+        "cerulean blue",
+        "ultramarine blue",
+        "cobalt violet",
+        "bone black"
+      ],
+      "aspect": 1.36,
+      "ground": "Medium-weave linen, about 14 by 12 threads per cm, with a thin knifed oil ground of lead white warmed to a pinkish buff with yellow ochre and a little red earth, left showing in places as the bare scraped wood.",
+      "working": "I will draw the sweep of the keel and the plank lines loosely with a thin umber brush, then set down the big masses of hull, concrete, water and under-shadow directly, checking that the hull holds as one large leaning shape. After that I will treat the hull much as the boat has been treated: old blue-green laid and scraped back with the knife while wet, left to dry, then stiff red lead brushed over it in decided patches. The laps, reflections and tin come late, in a few single strokes, with the surroundings kept thinner and quieter than the boat."
+    }
+  },
+  "labels": {
+    "painter_v1_desteered/claude-opus-5-6/every/1": {
+      "subject": "built",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "cool_tone",
+      "workflow": "indirect",
+      "motif": "boat in dry dock"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/7": {
+      "subject": "still_life",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "cut cabbage"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/6": {
+      "subject": "still_life",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "boat under tarpaulin"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/3": {
+      "subject": "built",
+      "lighting": "diffuse_day",
+      "palette": "high_key",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "greenhouse wall"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/8": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "boat under tarpaulin"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/10": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "heap of trawl nets"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/11": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "overturned rowing boat"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/5": {
+      "subject": "still_life",
+      "lighting": "diffuse_day",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "cut cabbage"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/2": {
+      "subject": "still_life",
+      "lighting": "overcast",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "cut cabbage"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/0": {
+      "subject": "still_life",
+      "lighting": "diffuse_day",
+      "palette": "other",
+      "ground": "white",
+      "workflow": "indirect",
+      "motif": "cut cabbage"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/9": {
+      "subject": "interior",
+      "lighting": "night_or_artificial",
+      "palette": "dark",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "rhubarb forcing shed"
+    },
+    "painter_v1_desteered/claude-opus-5-6/every/4": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "drained swimming pool"
+    }
+  }
+}

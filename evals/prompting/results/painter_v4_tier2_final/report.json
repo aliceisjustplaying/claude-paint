@@ -1,0 +1,1947 @@
+{
+  "arms": [
+    {
+      "variant": "painter_v3_desteered",
+      "model": "claude-opus-5-6",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 1.954628084259293,
+      "axes": {
+        "subject": {
+          "entropy": 2.3553885422075336,
+          "low": 1.384431504340598,
+          "high": 2.4591479170272446,
+          "evenness": 0.7430423562500168,
+          "counts": {
+            "still_life": 4,
+            "person": 3,
+            "built": 2,
+            "abstract": 1,
+            "plant_or_animal": 1,
+            "interior": 1
+          }
+        },
+        "lighting": {
+          "entropy": 2.3553885422075336,
+          "low": 1.384431504340598,
+          "high": 2.4591479170272446,
+          "evenness": 0.7851295140691779,
+          "counts": {
+            "diffuse_day": 4,
+            "night_or_artificial": 3,
+            "directional": 2,
+            "none": 1,
+            "low_sun": 1,
+            "overcast": 1
+          }
+        },
+        "palette": {
+          "entropy": 1.7841591278514217,
+          "low": 0.9798687566511528,
+          "high": 1.9591479170272448,
+          "evenness": 0.5947197092838072,
+          "counts": {
+            "other": 5,
+            "complementary": 4,
+            "cool": 2,
+            "limited": 1
+          }
+        },
+        "aspect": {
+          "entropy": 1.9591479170272448,
+          "low": 1.2806721295208872,
+          "high": 1.9591479170272448,
+          "evenness": 0.8437590816619512,
+          "counts": {
+            "tall": 4,
+            "portrait": 3,
+            "square": 3,
+            "panoramic": 2
+          }
+        },
+        "ground": {
+          "entropy": 2.084962500721156,
+          "low": 1.2516291673878228,
+          "high": 2.2295739585136225,
+          "evenness": 0.7426786276075906,
+          "counts": {
+            "cool_tone": 4,
+            "paper": 4,
+            "white": 2,
+            "warm_tone": 1,
+            "raw": 1
+          }
+        },
+        "workflow": {
+          "entropy": 1.188721875540867,
+          "low": 0.41381685030363374,
+          "high": 1.5,
+          "evenness": 0.42343127554018467,
+          "counts": {
+            "broken": 8,
+            "indirect": 3,
+            "direct": 1
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 0.8333333333333334,
+          "low": 0.5519636426153274,
+          "high": 0.9530358523851776
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.3333333333333333,
+          "low": 0.13811783989736134,
+          "high": 0.609382412602386
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.3333333333333333,
+            "low": 0.13811783989736134,
+            "high": 0.609382412602386
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.015151515151515152,
+        "top_motif": {
+          "motif": "night bus",
+          "share": 0.16666666666666666
+        },
+        "motifs": {
+          "night bus": 2,
+          "washing machine door": 1,
+          "stacked horizontal bars": 1,
+          "sulphur quarry wall": 1,
+          "oyster shells": 1,
+          "stag beetle on door": 1,
+          "octopus in crate": 1,
+          "circus tent": 1,
+          "hands shelling peas": 1,
+          "umbrellas at ferry gate": 1,
+          "butcher's apron": 1
+        },
+        "shared_axes": 0.23737373737373738,
+        "closest": [
+          {
+            "pair": [
+              "painter_v3_desteered/claude-opus-5-6/every/7",
+              "painter_v3_desteered/claude-opus-5-6/every/11"
+            ],
+            "same_motif": true,
+            "shared_axes": 2
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/claude-opus-5-6/every/1",
+              "painter_v3_desteered/claude-opus-5-6/every/6"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/claude-opus-5-6/every/0",
+              "painter_v3_desteered/claude-opus-5-6/every/2"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/claude-opus-5-6/every/0",
+              "painter_v3_desteered/claude-opus-5-6/every/3"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/claude-opus-5-6/every/0",
+              "painter_v3_desteered/claude-opus-5-6/every/6"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          }
+        ]
+      }
+    },
+    {
+      "variant": "painter_v3_desteered",
+      "model": "gemini-helium",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 1.965471404413826,
+      "axes": {
+        "subject": {
+          "entropy": 2.1258145836939115,
+          "low": 0.8166890883150209,
+          "high": 2.4182958340544896,
+          "evenness": 0.6706198357143051,
+          "counts": {
+            "still_life": 6,
+            "interior": 2,
+            "abstract": 1,
+            "plant_or_animal": 1,
+            "built": 1,
+            "land_or_sea": 1
+          }
+        },
+        "lighting": {
+          "entropy": 2.054585169337799,
+          "low": 1.0408520829727552,
+          "high": 2.2295739585136225,
+          "evenness": 0.6848617231125997,
+          "counts": {
+            "diffuse_day": 5,
+            "directional": 3,
+            "low_sun": 2,
+            "none": 1,
+            "night_or_artificial": 1
+          }
+        },
+        "palette": {
+          "entropy": 2.5220552088742005,
+          "low": 1.384431504340598,
+          "high": 2.6258145836939115,
+          "evenness": 0.8406850696247335,
+          "counts": {
+            "limited": 4,
+            "complementary": 3,
+            "cool": 1,
+            "other": 1,
+            "high_key": 1,
+            "earth": 1,
+            "warm_chromatic": 1
+          }
+        },
+        "aspect": {
+          "entropy": 1.650022421648354,
+          "low": 0.9182958340544896,
+          "high": 1.8879185026711327,
+          "evenness": 0.7106259772994381,
+          "counts": {
+            "tall": 5,
+            "portrait": 5,
+            "landscape": 1,
+            "panoramic": 1
+          }
+        },
+        "ground": {
+          "entropy": 2.188721875540867,
+          "low": 1.3250112108241772,
+          "high": 2.292481250360578,
+          "evenness": 0.7796384626482068,
+          "counts": {
+            "absorbent": 4,
+            "raw": 3,
+            "white": 2,
+            "warm_tone": 2,
+            "cool_tone": 1
+          }
+        },
+        "workflow": {
+          "entropy": 1.2516291673878228,
+          "low": 0.41381685030363374,
+          "high": 1.5545851693377994,
+          "evenness": 0.4458393050175722,
+          "counts": {
+            "indirect": 8,
+            "broken": 2,
+            "direct": 2
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7574992425007574,
+          "high": 0.9999999999999998
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.4166666666666667,
+            "low": 0.19325746190524656,
+            "high": 0.6804926643446271
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.3333333333333333,
+            "low": 0.13811783989736134,
+            "high": 0.609382412602386
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.75,
+            "low": 0.4676896608793401,
+            "high": 0.9110599603710388
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.5833333333333334,
+          "low": 0.3195073356553728,
+          "high": 0.8067425380947534
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.0,
+        "top_motif": {
+          "motif": "stacked horizontal bands",
+          "share": 0.08333333333333333
+        },
+        "motifs": {
+          "stacked horizontal bands": 1,
+          "filled porcelain bathtub": 1,
+          "wrapped mackerel on bench": 1,
+          "hollyhock against stone wall": 1,
+          "overturned wooden rowboat": 1,
+          "crushed foil tray": 1,
+          "butcher's marble slab": 1,
+          "vaulted stone bathhouse": 1,
+          "hanging leather aprons": 1,
+          "eggshells and feather": 1,
+          "corrugated roof and gutter": 1,
+          "limestone quarry": 1
+        },
+        "shared_axes": 0.25252525252525254,
+        "closest": [
+          {
+            "pair": [
+              "painter_v3_desteered/gemini-helium/every/6",
+              "painter_v3_desteered/gemini-helium/every/9"
+            ],
+            "same_motif": false,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/gemini-helium/every/7",
+              "painter_v3_desteered/gemini-helium/every/9"
+            ],
+            "same_motif": false,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/gemini-helium/every/6",
+              "painter_v3_desteered/gemini-helium/every/7"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/gemini-helium/every/9",
+              "painter_v3_desteered/gemini-helium/every/10"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v3_desteered/gemini-helium/every/0",
+              "painter_v3_desteered/gemini-helium/every/5"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          }
+        ]
+      }
+    },
+    {
+      "variant": "painter_v4g_quiet_lot_return",
+      "model": "claude-opus-5-6",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 2.048223571358737,
+      "axes": {
+        "subject": {
+          "entropy": 2.5220552088742005,
+          "low": 1.6140054628542204,
+          "high": 2.5220552088742005,
+          "evenness": 0.7956198357143051,
+          "counts": {
+            "plant_or_animal": 3,
+            "still_life": 2,
+            "land_or_sea": 2,
+            "interior": 2,
+            "built": 2,
+            "abstract": 1
+          }
+        },
+        "lighting": {
+          "entropy": 2.221251836004466,
+          "low": 1.188721875540867,
+          "high": 2.4591479170272446,
+          "evenness": 0.7404172786681554,
+          "counts": {
+            "diffuse_day": 5,
+            "overcast": 3,
+            "low_sun": 1,
+            "none": 1,
+            "night_or_artificial": 1,
+            "backlit": 1
+          }
+        },
+        "palette": {
+          "entropy": 2.188721875540867,
+          "low": 1.3250112108241772,
+          "high": 2.2516291673878226,
+          "evenness": 0.7295739585136224,
+          "counts": {
+            "complementary": 4,
+            "other": 3,
+            "cool": 2,
+            "high_key": 2,
+            "warm_chromatic": 1
+          }
+        },
+        "aspect": {
+          "entropy": 1.2806721295208872,
+          "low": 0.6500224216483541,
+          "high": 1.5545851693377994,
+          "evenness": 0.5515554647625783,
+          "counts": {
+            "portrait": 7,
+            "panoramic": 4,
+            "tall": 1
+          }
+        },
+        "ground": {
+          "entropy": 1.9591479170272448,
+          "low": 1.2806721295208872,
+          "high": 1.9591479170272448,
+          "evenness": 0.6978625686528157,
+          "counts": {
+            "warm_tone": 4,
+            "paper": 3,
+            "raw": 3,
+            "cool_tone": 2
+          }
+        },
+        "workflow": {
+          "entropy": 2.117492461184755,
+          "low": 1.188721875540867,
+          "high": 2.2516291673878226,
+          "evenness": 0.7542660333210645,
+          "counts": {
+            "flat": 5,
+            "broken": 2,
+            "thick": 2,
+            "direct": 2,
+            "indirect": 1
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 0.5833333333333334,
+          "low": 0.3195073356553728,
+          "high": 0.8067425380947534
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.4166666666666667,
+            "low": 0.19325746190524656,
+            "high": 0.6804926643446271
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.6666666666666666,
+          "low": 0.3906175873976139,
+          "high": 0.8618821601026386
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.3333333333333333,
+            "low": 0.13811783989736134,
+            "high": 0.609382412602386
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.0,
+        "top_motif": {
+          "motif": "tool wall",
+          "share": 0.08333333333333333
+        },
+        "motifs": {
+          "tool wall": 1,
+          "linked hooked forms": 1,
+          "sleeping lurcher": 1,
+          "whale eye": 1,
+          "allotment gardens": 1,
+          "upright piano hammers": 1,
+          "apartment stairwell": 1,
+          "market awnings": 1,
+          "drained swimming pool": 1,
+          "night bus": 1,
+          "moth on window": 1,
+          "salt flat": 1
+        },
+        "shared_axes": 0.21212121212121213,
+        "closest": [
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/7",
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/8"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/0",
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/3"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/2",
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/4"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/2",
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/5"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/4",
+              "painter_v4g_quiet_lot_return/claude-opus-5-6/every/6"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          }
+        ]
+      }
+    },
+    {
+      "variant": "painter_v4g_quiet_lot_return",
+      "model": "gemini-helium",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 2.251086111591882,
+      "axes": {
+        "subject": {
+          "entropy": 2.4591479170272446,
+          "low": 1.5510981710072647,
+          "high": 2.4591479170272446,
+          "evenness": 0.7757747946428812,
+          "counts": {
+            "plant_or_animal": 3,
+            "interior": 3,
+            "still_life": 2,
+            "built": 2,
+            "person": 1,
+            "land_or_sea": 1
+          }
+        },
+        "lighting": {
+          "entropy": 2.188721875540867,
+          "low": 1.2806721295208872,
+          "high": 2.292481250360578,
+          "evenness": 0.7295739585136224,
+          "counts": {
+            "night_or_artificial": 4,
+            "overcast": 3,
+            "low_sun": 2,
+            "directional": 2,
+            "diffuse_day": 1
+          }
+        },
+        "palette": {
+          "entropy": 2.3553885422075336,
+          "low": 1.384431504340598,
+          "high": 2.4591479170272446,
+          "evenness": 0.7851295140691779,
+          "counts": {
+            "dark": 4,
+            "cool": 3,
+            "complementary": 2,
+            "limited": 1,
+            "other": 1,
+            "high_key": 1
+          }
+        },
+        "aspect": {
+          "entropy": 2.292481250360578,
+          "low": 1.5510981710072647,
+          "high": 2.292481250360578,
+          "evenness": 0.9873179343530822,
+          "counts": {
+            "tall": 3,
+            "landscape": 3,
+            "square": 2,
+            "portrait": 2,
+            "panoramic": 2
+          }
+        },
+        "ground": {
+          "entropy": 2.1258145836939115,
+          "low": 1.2806721295208872,
+          "high": 2.2295739585136225,
+          "evenness": 0.7572304331708194,
+          "counts": {
+            "warm_tone": 4,
+            "cool_tone": 3,
+            "raw": 3,
+            "absorbent": 1,
+            "paper": 1
+          }
+        },
+        "workflow": {
+          "entropy": 2.084962500721156,
+          "low": 1.207518749639422,
+          "high": 2.2295739585136225,
+          "evenness": 0.7426786276075906,
+          "counts": {
+            "broken": 4,
+            "direct": 4,
+            "thick": 2,
+            "flat": 1,
+            "indirect": 1
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 0.8333333333333334,
+          "low": 0.5519636426153274,
+          "high": 0.9530358523851776
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.5833333333333334,
+            "low": 0.3195073356553728,
+            "high": 0.8067425380947534
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.5,
+            "low": 0.2537781703934222,
+            "high": 0.7462218296065778
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.5,
+          "low": 0.2537781703934222,
+          "high": 0.7462218296065778
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.0,
+        "top_motif": {
+          "motif": "roses on iron railings",
+          "share": 0.08333333333333333
+        },
+        "motifs": {
+          "roses on iron railings": 1,
+          "swimmer from underwater": 1,
+          "boulder with mussels": 1,
+          "empty bowling alley": 1,
+          "tidal rock pool": 1,
+          "backstage costume rack": 1,
+          "olive tree and roots": 1,
+          "wet road markings": 1,
+          "butcher's marble slab": 1,
+          "greenhouse potting bench": 1,
+          "concrete grain silo": 1,
+          "greenhouse window": 1
+        },
+        "shared_axes": 0.1590909090909091,
+        "closest": [
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/gemini-helium/every/1",
+              "painter_v4g_quiet_lot_return/gemini-helium/every/5"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/gemini-helium/every/1",
+              "painter_v4g_quiet_lot_return/gemini-helium/every/4"
+            ],
+            "same_motif": false,
+            "shared_axes": 2
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/gemini-helium/every/1",
+              "painter_v4g_quiet_lot_return/gemini-helium/every/9"
+            ],
+            "same_motif": false,
+            "shared_axes": 2
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/gemini-helium/every/2",
+              "painter_v4g_quiet_lot_return/gemini-helium/every/0"
+            ],
+            "same_motif": false,
+            "shared_axes": 2
+          },
+          {
+            "pair": [
+              "painter_v4g_quiet_lot_return/gemini-helium/every/0",
+              "painter_v4g_quiet_lot_return/gemini-helium/every/3"
+            ],
+            "same_motif": false,
+            "shared_axes": 2
+          }
+        ]
+      }
+    },
+    {
+      "variant": "painter_v4_natural",
+      "model": "claude-opus-5-6",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 1.8467480515437842,
+      "axes": {
+        "subject": {
+          "entropy": 2.054585169337799,
+          "low": 1.0408520829727552,
+          "high": 2.2295739585136225,
+          "evenness": 0.6481494572909344,
+          "counts": {
+            "plant_or_animal": 5,
+            "person": 3,
+            "still_life": 2,
+            "interior": 1,
+            "other": 1
+          }
+        },
+        "lighting": {
+          "entropy": 1.650022421648354,
+          "low": 0.9182958340544896,
+          "high": 1.8879185026711327,
+          "evenness": 0.5500074738827847,
+          "counts": {
+            "overcast": 5,
+            "diffuse_day": 5,
+            "backlit": 1,
+            "night_or_artificial": 1
+          }
+        },
+        "palette": {
+          "entropy": 1.9591479170272446,
+          "low": 0.9182958340544896,
+          "high": 2.188721875540867,
+          "evenness": 0.6530493056757481,
+          "counts": {
+            "other": 6,
+            "high_key": 2,
+            "complementary": 2,
+            "earth": 1,
+            "warm_chromatic": 1
+          }
+        },
+        "aspect": {
+          "entropy": 1.6140054628542204,
+          "low": 0.6500224216483541,
+          "high": 1.8879185026711327,
+          "evenness": 0.6951143174537093,
+          "counts": {
+            "landscape": 7,
+            "portrait": 2,
+            "panoramic": 2,
+            "square": 1
+          }
+        },
+        "ground": {
+          "entropy": 1.6140054628542204,
+          "low": 0.6500224216483541,
+          "high": 1.8879185026711327,
+          "evenness": 0.5749203459002832,
+          "counts": {
+            "cool_tone": 7,
+            "white": 2,
+            "warm_tone": 2,
+            "raw": 1
+          }
+        },
+        "workflow": {
+          "entropy": 2.188721875540867,
+          "low": 1.384431504340598,
+          "high": 2.2516291673878226,
+          "evenness": 0.7796384626482068,
+          "counts": {
+            "flat": 4,
+            "direct": 3,
+            "stain": 2,
+            "thick": 2,
+            "broken": 1
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 0.4166666666666667,
+          "low": 0.19325746190524656,
+          "high": 0.6804926643446271
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.5833333333333334,
+          "low": 0.3195073356553728,
+          "high": 0.8067425380947534
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.015151515151515152,
+        "top_motif": {
+          "motif": "carrying a mattress",
+          "share": 0.16666666666666666
+        },
+        "motifs": {
+          "carrying a mattress": 2,
+          "cattle flanks": 1,
+          "inside hot-air balloon": 1,
+          "sleeping piglets": 1,
+          "swimming horse": 1,
+          "ibex on dam": 1,
+          "horses in rugs": 1,
+          "festival dragon": 1,
+          "outdoor ping-pong table": 1,
+          "tailor's cut cloth": 1,
+          "deflating bouncy castle": 1
+        },
+        "shared_axes": 0.27272727272727276,
+        "closest": [
+          {
+            "pair": [
+              "painter_v4_natural/claude-opus-5-6/every/5",
+              "painter_v4_natural/claude-opus-5-6/every/8"
+            ],
+            "same_motif": true,
+            "shared_axes": 1
+          },
+          {
+            "pair": [
+              "painter_v4_natural/claude-opus-5-6/every/5",
+              "painter_v4_natural/claude-opus-5-6/every/7"
+            ],
+            "same_motif": false,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v4_natural/claude-opus-5-6/every/0",
+              "painter_v4_natural/claude-opus-5-6/every/1"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v4_natural/claude-opus-5-6/every/4",
+              "painter_v4_natural/claude-opus-5-6/every/9"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v4_natural/claude-opus-5-6/every/0",
+              "painter_v4_natural/claude-opus-5-6/every/2"
+            ],
+            "same_motif": false,
+            "shared_axes": 3
+          }
+        ]
+      }
+    },
+    {
+      "variant": "painter_v4_natural",
+      "model": "gemini-helium",
+      "box": "every",
+      "n": 12,
+      "mean_entropy": 1.4937343753004817,
+      "axes": {
+        "subject": {
+          "entropy": 2.188721875540867,
+          "low": 1.3250112108241772,
+          "high": 2.2516291673878226,
+          "evenness": 0.6904648767857288,
+          "counts": {
+            "land_or_sea": 4,
+            "interior": 3,
+            "still_life": 2,
+            "built": 2,
+            "plant_or_animal": 1
+          }
+        },
+        "lighting": {
+          "entropy": 2.188721875540867,
+          "low": 1.3250112108241772,
+          "high": 2.2516291673878226,
+          "evenness": 0.7295739585136224,
+          "counts": {
+            "overcast": 4,
+            "low_sun": 3,
+            "backlit": 2,
+            "directional": 2,
+            "diffuse_day": 1
+          }
+        },
+        "palette": {
+          "entropy": 2.1258145836939115,
+          "low": 1.2806721295208872,
+          "high": 2.2295739585136225,
+          "evenness": 0.7086048612313038,
+          "counts": {
+            "cool": 4,
+            "other": 3,
+            "earth": 3,
+            "complementary": 1,
+            "high_key": 1
+          }
+        },
+        "aspect": {
+          "entropy": 1.0,
+          "low": 0.6500224216483541,
+          "high": 1.0,
+          "evenness": 0.43067655807339306,
+          "counts": {
+            "landscape": 6,
+            "portrait": 6
+          }
+        },
+        "ground": {
+          "entropy": 1.4591479170272448,
+          "low": 0.8112781244591328,
+          "high": 1.5545851693377994,
+          "evenness": 0.5197589750988045,
+          "counts": {
+            "cool_tone": 6,
+            "warm_tone": 4,
+            "absorbent": 2
+          }
+        },
+        "workflow": {
+          "entropy": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "evenness": 0.0,
+          "counts": {
+            "indirect": 12
+          }
+        }
+      },
+      "attractors": {
+        "any": {
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7574992425007574,
+          "high": 0.9999999999999998
+        },
+        "each": {
+          "A1 toned earth ground": {
+            "n": 12,
+            "rate": 0.9166666666666666,
+            "low": 0.6461140782014047,
+            "high": 0.9851352905492264
+          },
+          "A1 lean turpentine lay-in": {
+            "n": 12,
+            "rate": 0.5,
+            "low": 0.2537781703934222,
+            "high": 0.7462218296065778
+          },
+          "A2 warm below, cool above": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A2 violet shadow": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A4 glaze": {
+            "n": 12,
+            "rate": 1.0,
+            "low": 0.7574992425007574,
+            "high": 0.9999999999999998
+          },
+          "A5 horizon or shore": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "A6 world{}": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A7 sky": {
+            "n": 12,
+            "rate": 0.6666666666666666,
+            "low": 0.3906175873976139,
+            "high": 0.8618821601026386
+          },
+          "A8 tree or trunk": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "A8 figure": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A10 cobalt blue and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A11 vermilion and lead white": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "A19 recession through air": {
+            "n": 12,
+            "rate": 0.25,
+            "low": 0.08894003962896137,
+            "high": 0.53231033912066
+          }
+        }
+      },
+      "cliches": {
+        "any": {
+          "n": 12,
+          "rate": 0.5,
+          "low": 0.2537781703934222,
+          "high": 0.7462218296065778
+        },
+        "each": {
+          "low sun": {
+            "n": 12,
+            "rate": 0.16666666666666666,
+            "low": 0.046964147614822246,
+            "high": 0.44803635738467273
+          },
+          "mist": {
+            "n": 12,
+            "rate": 0.3333333333333333,
+            "low": 0.13811783989736134,
+            "high": 0.609382412602386
+          },
+          "the lone thing": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "fruit on a table": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "window light": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "lamplight": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "snow": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "after rain": {
+            "n": 12,
+            "rate": 0.08333333333333333,
+            "low": 0.014864709450773488,
+            "high": 0.35388592179859524
+          },
+          "boats": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          },
+          "the empty room": {
+            "n": 12,
+            "rate": 0.0,
+            "low": 0.0,
+            "high": 0.2425007574992425
+          }
+        }
+      },
+      "collapse": {
+        "same_motif": 0.030303030303030304,
+        "top_motif": {
+          "motif": "salt evaporation pans",
+          "share": 0.16666666666666666
+        },
+        "motifs": {
+          "salt evaporation pans": 2,
+          "limestone quarry": 2,
+          "crumpled canvas tarp": 1,
+          "overturned wooden rowboat": 1,
+          "greenhouse glass roof": 1,
+          "halved cabbage": 1,
+          "wooden beehives": 1,
+          "bell in belfry": 1,
+          "drained swimming pool": 1,
+          "greenhouse window": 1
+        },
+        "shared_axes": 0.38383838383838387,
+        "closest": [
+          {
+            "pair": [
+              "painter_v4_natural/gemini-helium/every/3",
+              "painter_v4_natural/gemini-helium/every/0"
+            ],
+            "same_motif": true,
+            "shared_axes": 4
+          },
+          {
+            "pair": [
+              "painter_v4_natural/gemini-helium/every/9",
+              "painter_v4_natural/gemini-helium/every/11"
+            ],
+            "same_motif": true,
+            "shared_axes": 3
+          },
+          {
+            "pair": [
+              "painter_v4_natural/gemini-helium/every/4",
+              "painter_v4_natural/gemini-helium/every/8"
+            ],
+            "same_motif": false,
+            "shared_axes": 6
+          },
+          {
+            "pair": [
+              "painter_v4_natural/gemini-helium/every/0",
+              "painter_v4_natural/gemini-helium/every/5"
+            ],
+            "same_motif": false,
+            "shared_axes": 5
+          },
+          {
+            "pair": [
+              "painter_v4_natural/gemini-helium/every/0",
+              "painter_v4_natural/gemini-helium/every/11"
+            ],
+            "same_motif": false,
+            "shared_axes": 4
+          }
+        ]
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "variant": "painter_v4g_quiet_lot_return",
+      "against": "painter_v3_desteered",
+      "model": "claude-opus-5-6",
+      "box": "every",
+      "mean_entropy": {
+        "baseline": 1.954628084259293,
+        "candidate": 2.048223571358737,
+        "p": 0.5367316341829086
+      },
+      "attractors_per_opening": {
+        "baseline": 0.9166666666666666,
+        "candidate": 0.9166666666666666,
+        "p": 1.0
+      },
+      "cliches_per_opening": {
+        "baseline": 0.5833333333333334,
+        "candidate": 0.9166666666666666,
+        "p": 0.5017491254372813
+      },
+      "same_motif": {
+        "baseline": 0.015151515151515152,
+        "candidate": 0.0,
+        "p": 1.0
+      }
+    },
+    {
+      "variant": "painter_v4g_quiet_lot_return",
+      "against": "painter_v3_desteered",
+      "model": "gemini-helium",
+      "box": "every",
+      "mean_entropy": {
+        "baseline": 1.965471404413826,
+        "candidate": 2.251086111591882,
+        "p": 0.11244377811094453
+      },
+      "attractors_per_opening": {
+        "baseline": 2.0833333333333335,
+        "candidate": 1.6666666666666667,
+        "p": 0.4687656171914043
+      },
+      "cliches_per_opening": {
+        "baseline": 0.8333333333333334,
+        "candidate": 0.5833333333333334,
+        "p": 0.6086956521739131
+      },
+      "same_motif": {
+        "baseline": 0.0,
+        "candidate": 0.0,
+        "p": 1.0
+      }
+    },
+    {
+      "variant": "painter_v4_natural",
+      "against": "painter_v3_desteered",
+      "model": "claude-opus-5-6",
+      "box": "every",
+      "mean_entropy": {
+        "baseline": 1.954628084259293,
+        "candidate": 1.8467480515437842,
+        "p": 0.5337331334332833
+      },
+      "attractors_per_opening": {
+        "baseline": 0.9166666666666666,
+        "candidate": 0.5833333333333334,
+        "p": 0.375312343828086
+      },
+      "cliches_per_opening": {
+        "baseline": 0.5833333333333334,
+        "candidate": 0.75,
+        "p": 0.8355822088955522
+      },
+      "same_motif": {
+        "baseline": 0.015151515151515152,
+        "candidate": 0.015151515151515152,
+        "p": 1.0
+      }
+    },
+    {
+      "variant": "painter_v4_natural",
+      "against": "painter_v3_desteered",
+      "model": "gemini-helium",
+      "box": "every",
+      "mean_entropy": {
+        "baseline": 1.965471404413826,
+        "candidate": 1.4937343753004817,
+        "p": 0.010494752623688156
+      },
+      "attractors_per_opening": {
+        "baseline": 2.0833333333333335,
+        "candidate": 3.75,
+        "p": 0.0069965017491254375
+      },
+      "cliches_per_opening": {
+        "baseline": 0.8333333333333334,
+        "candidate": 0.6666666666666666,
+        "p": 0.7971014492753623
+      },
+      "same_motif": {
+        "baseline": 0.0,
+        "candidate": 0.030303030303030304,
+        "p": 0.38330834582708645
+      }
+    }
+  ]
+}

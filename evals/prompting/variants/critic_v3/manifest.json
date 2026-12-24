@@ -1,0 +1,35 @@
+{
+  "id": "critic_v3",
+  "axis": "Visual evidence required for a finish verdict",
+  "hypothesis": "Separating interrupted work from broken pictorial relationships will catch missing passages without treating individual accents as unfinished work.",
+  "files": {
+    "harness/painter/critic_system_prompt.md": "critic.md"
+  },
+  "edits": [
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "After your first look, check the journal to see what has already been reworked across earlier visits before reopening a passage that already holds.",
+      "replace": "After deciding, use the journal for context on earlier visits."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "First use `look` on the whole canvas and form your own impression. Then ",
+      "replace": "First use `look` on the whole canvas. Complete your visual checks and decide privately. Only then "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": " Check the latest `Open passages:` in the journal if present, and look beyond it.",
+      "replace": " Keep your verdict independent of the notes."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Judge the picture honestly as it stands now: a readable composition is not finished if its drawing, light, paint handling or secondary passages are still flat, stiff or underdeveloped.",
+      "replace": "Approve a complete picture. If a visible break prevents it from holding together, say where and why."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "If finished, write one short paragraph (2-4 sentences) and stop without adding caveats or optional tweaks.",
+      "replace": "If finished, aim for two sentences in one paragraph (2-4 sentences total). Stop there. No caveats or suggested changes."
+    }
+  ]
+}

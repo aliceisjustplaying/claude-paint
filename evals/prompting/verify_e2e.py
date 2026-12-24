@@ -5,7 +5,7 @@
 # ///
 """Verify the prompting evals end to end, on real prompts, real paintings and live models.
 
-    verify_e2e.py [--model gemini-helium] [--judge claude-opus-5-6] [--labeler gemini-4-neon] [--offline]
+    verify_e2e.py [--model gpt-6.3-astra] [--judge claude-opus-5-6] [--labeler gpt-6.3-astra] [--offline]
 
 Five parts run side by side, each through the command a person would type:
 
@@ -227,7 +227,7 @@ def rows_of(path):
 
 def tier1(work, args):
     out = work / "critics.jsonl"
-    run = ("tier1_critic/run.py", "--manifest", MANIFEST, "--models", args.model, "--judge", args.judge, "--effort", "low", "--jobs", 5, "--out", out)
+    run = ("tier1_critic/run.py", "--manifest", MANIFEST, "--models", args.model, "--judge", args.judge, "--effort", "xhigh", "--jobs", 5, "--out", out)
     succeed(*run)
     rows = rows_of(out)
     arms = {(row["snapshot"], row["arm"]) for row in rows}
@@ -262,7 +262,7 @@ def tier2(work, args):
     files = [work / "baseline.jsonl", work / "candidate.jsonl"]
     variants = ["baseline", candidate(work / "variant")]
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(lambda pair: succeed("tier2_entropy/run.py", "--variant", pair[0], "--models", args.model, "--n", 3, "--effort", "low",
+        list(pool.map(lambda pair: succeed("tier2_entropy/run.py", "--variant", pair[0], "--models", args.model, "--n", 3, "--effort", "xhigh",
                                            "--jobs", 3, "--out", pair[1]), zip(variants, files)))
     rows = [row for path in files for row in rows_of(path)]
     errors = [row["error"] for row in rows if row.get("error")]
@@ -289,9 +289,9 @@ def tier2(work, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", default="gemini-helium")
+    parser.add_argument("--model", default="gpt-6.3-astra")
     parser.add_argument("--judge", default="claude-opus-5-6")
-    parser.add_argument("--labeler", default="gemini-4-neon")
+    parser.add_argument("--labeler", default="gpt-6.3-astra")
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
     parts = [tier0, bedrock, easel, *([] if args.offline else [tier1, tier2])]

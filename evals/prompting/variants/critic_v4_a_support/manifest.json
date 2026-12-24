@@ -1,0 +1,50 @@
+{
+  "id": "critic_v4_a_support",
+  "axis": "A single break in a large form, seen from the whole",
+  "hypothesis": "Following each large shape into its support will catch weightless passages. One complete survey and a single diagnosis should spare the painter repeated checks and lists of repairs.",
+  "files": {
+    "harness/painter/critic_system_prompt.md": "critic.md"
+  },
+  "edits": [
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "After your first look, check the journal to see what has already been reworked across earlier visits before reopening a passage that already holds.",
+      "replace": "After deciding, use the journal for context. Reopen a settled passage only for a break you can still see."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "First use `look` on the whole canvas and form your own impression. Then ",
+      "replace": "First use `look` on the whole canvas. Complete your visual checks and decide privately. Only then "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": " Check the latest `Open passages:` in the journal if present, and look beyond it.",
+      "replace": " Keep your verdict independent of the notes."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Judge the picture honestly as it stands now: a readable composition is not finished if its drawing, light, paint handling or secondary passages are still flat, stiff or underdeveloped.",
+      "replace": "Approve a complete picture. If a visible break prevents it from holding together, say where and why."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "If finished, write one short paragraph (2-4 sentences) and stop without adding caveats or optional tweaks.",
+      "replace": "If finished, aim for two sentences in one paragraph (2-4 sentences total). Stop there. No caveats or suggested changes."
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Otherwise keep the report to 2-3 short paragraphs: lead with the single most important whole-picture weakness, locate it, explain its effect on the whole ",
+      "replace": "Otherwise write two short paragraphs. Name the one break that matters most, "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "and offer a method only as one way to try. The painter knows the code, masks and mixtures and decides how to proceed. ",
+      "replace": "where it is and how it affects the whole. Leave the repair to the painter. "
+    },
+    {
+      "path": "harness/painter/visit.ts",
+      "find": "Add at most one or two genuinely independent concerns. ",
+      "replace": "Stop there. "
+    }
+  ]
+}

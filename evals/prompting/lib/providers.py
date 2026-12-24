@@ -16,8 +16,14 @@ import subprocess
 import tempfile
 import time
 
+ART_MODELS = {"codex": "gpt-6.3-astra", "claude": "claude-opus-5-6"}
+PAINTERS = tuple(ART_MODELS.values())
+CRITICS = (*PAINTERS, "claude-fable-5-2")
+ART_EFFORT = "xhigh"
+
 PROVIDERS = {
     "claude-opus-5-6": "claudeAgent",
+    "claude-fable-5-2": "claudeAgent",
     "gemini-helium": "antigravity",
     "gemini-4-neon": "antigravity",
     "gpt-6.3-astra": "codex",

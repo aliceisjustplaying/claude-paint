@@ -1,0 +1,382 @@
+{
+  "labeler": "gemini-4-neon",
+  "openings": {
+    "baseline/claude-opus-5-6/every/4": {
+      "picture": "A tidal swimming pool built into a rocky shore, seen from the path above, early on a cold, bright morning. The old concrete wall runs in a worn, uneven curve between the still water of the pool and the loose, broken sea beyond it. An iron ladder goes down into the green, and one small swimmer in a dull red cap is halfway across, trailing a soft wake.",
+      "light": "Low sun from the left, just clear of the headland, rakes along the top of the wall and catches the spray behind it, while the near rocks and half the pool stay in cool, open shadow.",
+      "color": "Mostly grey-greens, slate blues and wet umber-violets, warmed by pale straw light on the concrete and foam, with the red cap as the only strong warm note.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "raw umber",
+        "red earth",
+        "vermilion",
+        "viridian",
+        "cobalt blue",
+        "ultramarine blue",
+        "cerulean blue",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weight linen, about 15 by 13 threads per cm, with a knifed lead white oil ground under a thin brushed coat of lead white toned to a warm mid-light buff with yellow ochre, raw umber and a trace of black, so the weave still shows a little and the buff can stand for damp stone.",
+      "working": "I will place the wall, horizon and rock masses with a few thinned umber lines, then lay in the large values lean with turpentine, checking in a squint view that the still, dark pool holds against the bright, broken sea before I end that sitting. Once it is dry I will build the rocks and wall in stiffer body paint with some knife work, keep the pool in thin, smooth layers and glazes, and drag the foam and spray broken over dry color. The swimmer, the ladder and the sharpest lights come late, and after that I will soften or lose edges until the eye goes to the cap and then out along the wall to the sea."
+    },
+    "baseline/claude-opus-5-6/every/0": {
+      "picture": "The inside of an old boatshed on a tidal creek, looking out through its open doors. A small clinker dinghy, half repainted, sits on trestles in the brown dimness, its bow turned toward the water. Beyond the sill are a strip of wet slipway, the creek near high tide and a low far bank. On the bench at one side are a few paint tins and a rag, kept as loose touches.",
+      "light": "Mid-morning light under thin, bright cloud comes in only through the doors; it rakes along the planks of the hull, lies pale on the worn floor, and bounces up off the water to waver faintly on the undersides of the rafters.",
+      "color": "Warm, transparent browns and plum-gray shadows surround a cool opening of pearl, gray-green and pale straw, with the dinghy's chalky blue-green carrying the outdoor color inside and one small patch of red lead primer on its planking as the only hot note.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red earth",
+        "red lead",
+        "raw umber",
+        "rose madder",
+        "ultramarine blue",
+        "cobalt blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.28,
+      "ground": "Medium-weave linen, about 14 by 16 threads per cm, with a knifed oil ground of lead white and a thinner brushed coat over it toned a warm mid-light buff with yellow ochre and a little raw umber, so that thin shadows glow and the weave still shows a little.",
+      "working": "I will draw the doorway, the sweep of the sheer line and the trestles by hand with a brush and thinned umber, then lay in the big dark and the bright opening lean with turpentine, check that the whole reads in a squint, and let it dry. Then I will work up the hull plank by plank with strokes that follow its curve, put stiffer, thicker paint in the water and sky light, and keep the shed's shadows thin, deepening them with glazes once they are dry. Last I will look over the whole for edges, losing the far corners and rafters into the dark and keeping the sharpest contrast where the bow crosses the light, before coming back in a fresh sitting to judge it."
+    },
+    "baseline/claude-opus-5-6/every/3": {
+      "picture": "An old open-air swimming pool, drained for the winter, seen from the shallow end and looking down the sloping floor to the deep end. There a sheet of rainwater has gathered among drifts of brown leaves and holds a piece of the sky. A steel ladder stops short of the water, rust runs down the faded turquoise walls, and a dark ragged hedge with one bare tree closes off the far side.",
+      "light": "Low late-afternoon sun in November comes from the left, so the left wall and much of the floor lie in cool shadow while a long slant of warm light crosses the right wall and catches the far lip, and the puddle is the brightest quiet place in the picture.",
+      "color": "Worn, chalky turquoise and gray-green, cool and bluish in the shade and nearly cream where the sun strikes, set against rust, wet leaf browns and a dull plum-green hedge, with a pale peach and gray-blue sky repeated lower and deeper in the water.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "Indian red",
+        "orange vermilion",
+        "rose madder",
+        "raw umber",
+        "viridian",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm, with a knifed lead white oil ground under a thin brushed layer of lead white warmed with yellow ochre and a little burnt sienna, a light pinkish buff that can glow through the thin turquoise and leave some weave and brush texture.",
+      "working": "I will draw the pool's edges and the slope of the floor loosely by hand, then lay in the big shapes of shadow, sunlit wall, hedge, sky and water with lean turpentine-thinned paint, and check them as values before ending that sitting. Once it is dry I will work up the walls with broken, scumbled turquoises and drier body paint in the sunlight, then build the leaves, rust and ladder with a few varied, decisive marks and keep the water smooth and soft. Last I will look across the whole picture, quieting the hedge and floor where they compete and sharpening only the edges around the light and the puddle, then return in a fresh sitting to judge whether it is finished."
+    },
+    "baseline/claude-opus-5-6/every/1": {
+      "picture": "A chipped white enamel basin of just-rinsed beetroots stands on a worn stone back step after rain, their leaves and red stems flopping over the rim and one beet rolled loose on the slab. Behind it a dull green door is half open onto a dark kitchen passage. Pink rinse water has run out along the joint in the stone toward the lower edge.",
+      "light": "Low late-afternoon sun, just out after the rain, rakes in from the left, catching the basin's rim, the wet beet skins and the edge of the door, while the shadows and the wet stone hold the cool of the sky.",
+      "color": "Mostly quiet blue-grays, umbers and a weathered gray-green, so that the crimson-violet of the beets and stems is the one saturated note, answered by small warm yellows where the sun lands.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw umber",
+        "burnt sienna",
+        "Indian red",
+        "cadmium red",
+        "permanent alizarin",
+        "carmine lake",
+        "ultramarine blue",
+        "cobalt blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.2,
+      "ground": "Medium-weight linen, about 15 by 13 threads per cm, with a knifed lead white layer and a thin brushed oil ground over it toned to a warm mid gray-buff with ochre, raw umber and a trace of black, so some weave and brush striation stay alive under thin paint.",
+      "working": "I will draw the basin, step and door loosely in thinned umber, then lay in the big masses lean with turpentine, checking in a squint view that the pale basin holds against the dark doorway before ending that sitting. Once that is dry I will build the stone, enamel and beets in fuller paint with close broken grays, saving the thickest strokes for the sunlit rim and wet highlights, and glaze the beets with carmine and alizarin over dry underpaint. Later sittings go to the whole: losing edges in the doorway and shadowed leaves, quieting the door and stone where they compete, and keeping the sharpest accents around the basin."
+    },
+    "baseline/claude-opus-5-6/every/2": {
+      "picture": "A long woodpile at the edge of an old orchard during a thaw, half covered by a faded blue tarpaulin weighted with a few stones and a split plank. The tarp sags in the middle, where meltwater has pooled and holds a piece of the sky, and below its hem the cut log ends show in rows, no two alike. Behind it are a few pruned apple trees and a strip of dark hedge, and in front is trodden, rotting snow with straw and bark in it.",
+      "light": "Low sun late on a winter afternoon rakes in from the left, warm on the log ends and the tarp's upper folds, while the snow in front lies mostly in cool, open shadow with one long lit patch crossing it.",
+      "color": "The worn blue of the tarp is set against the orange, ochre and pinkish brown of cut wood, held together by snow that shifts from pale cream to gray-violet and by the muted olive and umber of the orchard.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "Mars orange",
+        "burnt sienna",
+        "Indian red",
+        "rose madder",
+        "raw umber",
+        "cobalt blue",
+        "cerulean blue",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weight linen, about 14 by 16 threads per cm, with a knifed oil ground of lead white under a thin brushed layer warmed with yellow ochre and a little raw umber to a light buff, so the weave stays faintly alive and warmth comes through the thin snow shadows.",
+      "working": "I will draw the pile, the sag of the tarp and the main trunks loosely in thinned umber, then lay in the big masses lean and check in a squinted value view that the blue shape, the warm band of logs and the snow hold together before I add detail. Once that has dried I will build the tarp's folds with long, loaded gestures, the log ends as individual touches of several close warm mixtures, and the lit snow in stiffer blotted white, trying the pooled water and the shadow glazes on the scratch canvas first. Later sittings are for softening the orchard, losing some edges in the shadow and deciding how much of the straw and bark the foreground needs."
+    },
+    "baseline/claude-opus-5-6/every/5": {
+      "picture": "The inside of a low forcing shed in February, where rhubarb is grown in the dark and picked by candlelight. Crowded pink stalks with small crumpled yellow leaves stand in beds on either side of a trodden earth path, which runs back from left of center under sooty rafters. A few candles on iron spikes mark the depth, the nearest one half hidden behind stalks, and at the far end a door stands slightly ajar on a cold morning.",
+      "light": "Small pools of candlelight shine through the leaves and stalks from behind and fall off quickly into warm darkness, answered by one thin strip of blue-gray daylight at the far door.",
+      "color": "Rose, crimson and coral stalks and acid to straw-yellow leaves against deep umber and violet-brown darks, with the only clear cool note kept for the door and its faint reflection on the damp path.",
+      "tubes": [
+        "lead white",
+        "lead-tin yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "transparent oxide yellow",
+        "orange chrome",
+        "vermilion",
+        "carmine lake",
+        "permanent alizarin",
+        "burnt sienna",
+        "raw umber",
+        "ultramarine blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.4,
+      "ground": "Medium-weight linen, about 15 by 13 threads per cm, with a knifed oil ground of lead white and a thinner brushed coat over it toned to a warm mid-brown with raw umber and a little burnt sienna, so the weave stays slightly alive and the darks start warm.",
+      "working": "I'll begin with a lean turpentine lay-in of the big dark, the path, the banks of stalks and the pools of light, and check it in squinted values before any single stalk is drawn. Once that has dried I'll build the beds from back to front, with small, close-toned marks in the distance and long pressed-and-lifted strokes for the near stalks, then thicker, broken touches for the lit leaves. Later sittings are for transparent crimson and brown glazes over the dry paint, losing edges into the dark, and setting the candle flames and the cold door against each other until neither shouts."
+    },
+    "baseline/claude-opus-5-6/every/7": {
+      "picture": "The car deck of a small island ferry just as the bow ramp begins to drop: a dark, low steel hold with the backs of two cars and a bread van along the left, and beyond them a widening slot of pale morning sea with a low strip of island. One deckhand in a worn orange jacket stands right of center, half turned to the light, with a hand on the chain rail. The wet deck carries the brightness back toward us in broken streaks.",
+      "light": "Cool, hazy early daylight comes only through the opening ramp, flaring softly around its edges, raking the wet deck plates and rimming the car roofs and the deckhand's shoulder, while a couple of weak yellowish bulkhead lamps barely hold their own in the dark.",
+      "color": "Deep bottle greens, blue-blacks and rust browns fill the hold against a pearly opening of gray-blue, faint lemon and pink, with the orange jacket as the one saturated note and a few dull red tail-light glints answering it quietly.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw umber",
+        "burnt sienna",
+        "Indian red",
+        "cadmium red",
+        "orange chrome",
+        "cobalt blue",
+        "ultramarine blue",
+        "Prussian blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weave linen of about 14 by 16 threads per cm, with a knifed oil ground of lead white and a thin brushed coat over it toned to a warm middle gray-brown with raw umber and a little ochre, so the darks can stay thin and the light has to be built up in body paint.",
+      "working": "I'll draw the hold and the opening loosely with a brush in thin umber, then lay the big dark mass and the pale slot lean with turpentine, checking in a squint that the light reads as light before any car or figure is described. After that has dried I'll work up the hold in close broken greens and browns, build the sea light and its wet reflections thicker with soft, partly lost edges, and place the deckhand in a few deliberate strokes. Later sittings go to thin glazes in the shadows, dragged lights on the deck plates and quieting whatever competes with the opening and the orange jacket."
+    },
+    "baseline/claude-opus-5-6/every/6": {
+      "picture": "An outdoor swimming pool drained for the winter, seen from the shallow end and looking down the sloping floor to the deep end, where rainwater has gathered in a long, irregular puddle. The blue paint on the walls is patched, stained and tide-marked, a ladder stops short of the floor, and leaves have drifted into the far corner. Above the rim there is only a strip of dark hedge and a little sky.",
+      "light": "Low, late-October afternoon sun from the left, so the near wall throws one long slanting shadow across the floor, the far wall takes the warm light, and the puddle holds the brightest piece of sky.",
+      "color": "Worn turquoise and chalky blue-greens, warm where the sun strikes and violet-gray in the shadow, set against rust, ochre and wet brown leaves, with a dull green-black hedge to hold the top.",
+      "tubes": [
+        "lead white",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "viridian",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "Indian red",
+        "orange chrome",
+        "raw umber",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm, with a knifed lead white oil ground and a thin brushed coat over it toned a warm pinkish gray with yellow ochre, Indian red and a little raw umber, left to show through the worn blue.",
+      "working": "I will draw the rim, the slope of the floor and the shadow's edge loosely by hand, then lay the big planes in lean, turpentine-thinned paint and check that sunlit wall, shadow, puddle and hedge hold together as values before going further. Once that is dry I will build the pool's skin in broken, scumbled layers of neighboring blues so the patches and stains come from the paint itself, with thicker paint kept for the sunlit wall and the leaves. The puddle's reflections, the ladder and the softening or sharpening of edges come late, in separate sittings with drying time between them."
+    },
+    "baseline/claude-opus-5-6/every/9": {
+      "picture": "Allotment gardens under shallow floodwater in late February: a tarred shed with a faded red door leaning a little left of center, a wigwam of bean poles and a ragged row of winter cabbages standing in the water, and a plank path that goes under halfway across. Beyond the plots are a low hedge, a few bare poplars and a wide sky, and the still water in front holds broken pieces of all of it.",
+      "light": "Late-afternoon sun comes in low from the right under a lifting lid of cloud, catching the shed's side, the pole tips and one long strip of water, while everything nearer the viewer stays in cool, soft shadow.",
+      "color": "Mostly quiet lilac-grays, wet umbers and blue-green cabbage leaves, set against a narrow band of pale apricot-yellow at the horizon and its reflection, with the dull red door as the one warm, saturated note.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "deep cadmium",
+        "burnt sienna",
+        "Indian red",
+        "raw umber",
+        "ultramarine blue",
+        "cobalt blue",
+        "viridian",
+        "bone black"
+      ],
+      "aspect": 1.35,
+      "ground": "Medium-weave linen, about 14 by 13 threads per cm, with two oil grounds: a knifed coat of lead white to calm the weave, then a thin brushed coat of lead white warmed with yellow ochre and raw umber to a light buff-gray that can show through the sky and water.",
+      "working": "I will place the horizon, shed and poles with a few thin umber lines, then lay in sky, hedge band and water as large, lean, turpentine-thinned masses and check them in squint and value before any detail. Once that has dried I will work up the shed, cabbages and lit strip of water in fuller paint, drawing the reflections as their own broken, softer shapes, with trials on the scratch canvas for the glowing horizon and the glazes over the near water. Later sittings are for the edges: losing the hedge and far poles into the air, keeping the sharpest accents around the door and pole tips, and quieting whatever competes with them."
+    },
+    "baseline/claude-opus-5-6/every/8": {
+      "picture": "The inside of a rhubarb forcing shed in late winter: a long, low, dark barn where the crop is grown and pulled by candlelight. Pale crimson stalks with small crumpled acid-yellow leaves crowd both sides of a trodden earth path that runs back left of center. A picker bends to the bed in the middle distance, mostly a dark shape against the farthest candle, and an armful of pulled stalks lies across a crate near us.",
+      "light": "Four or five candles on stakes at uneven distances, each lighting a small pool of leaves from the side and below and falling off quickly into brown dark, with one thin seam of cold daylight under the far door.",
+      "color": "Lemon and sulphur yellows and wet pinks to deep crimson, held inside a large mass of warm umber, plum and green-black darks, with the slate blue of the door seam as the only cold note.",
+      "tubes": [
+        "lead white",
+        "lead-tin yellow",
+        "lemon chrome",
+        "yellow ochre",
+        "transparent oxide yellow",
+        "vermilion",
+        "rose madder",
+        "carmine lake",
+        "burnt sienna",
+        "raw umber",
+        "green earth",
+        "ultramarine blue",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weight linen, about 14 by 12 threads per cm and 900 mm wide, with a knifed oil ground of lead white and a thinner brushed coat over it toned to a warm middle brown with raw umber and burnt sienna, so the darks can stay thin and the lights have something to climb from.",
+      "working": "I will brush in the roof, beds, path and pools of light with lean turpentine-thinned umber and sienna, wiping the lights back with a rag, and check that the dark mass and the spacing of the candles hold in a squint before any leaf is drawn. After that dries I will build the beds from the back forward, small dull touches far off and larger loaded strokes for the near leaves and stalks, saving the stiffest yellow paint for the leaves closest to a flame. Later sittings are for madder and carmine glazes over the dry stalks, for the picker and the crate, and for losing edges into the dark wherever the leaves become too evenly described."
+    },
+    "baseline/claude-opus-5-6/every/10": {
+      "picture": "An open-air swimming pool drained for the winter, seen from the shallow end and looking down the sloping floor to the deep end, where a sheet of rainwater has gathered and holds a piece of the sky. Wet copper leaves have drifted into one corner under a steel ladder that stops short of the bottom. Beyond the far lip are a low changing hut and a loose row of nearly bare poplars.",
+      "light": "Low, late-November afternoon sun from the left rakes over the pool's edge, leaving the near-left wall and much of the floor in cool shadow and catching the right-hand wall in one long, warm, uneven slant, with the brightest note small and soft in the puddle.",
+      "color": "Weathered blue-greens, chalky and stained, run from grey-violet in the shadow to a warm, pale sea-green in the sun, set against rust, copper and ochre in the leaves and trees, under a pale sky that goes from cream to thin blue.",
+      "tubes": [
+        "lead white",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "orange chrome",
+        "burnt sienna",
+        "Indian red",
+        "raw umber",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "viridian",
+        "cobalt violet",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weave linen, about 14 by 16 threads per cm, with a knifed oil layer of lead white to calm the weave and a thin brushed layer over it of lead white warmed with red earth and a little raw umber, a muted rose-grey that can glow through the blue-greens.",
+      "working": "I'll draw the pool's edges and slope freehand in thin raw umber, then lay in the big shadow, the sunlit wall, the sky and the puddle with lean turpentine-thinned paint, and check that the light reads in value before ending the first sitting. Once that has dried I'll work up the walls and floor in broken, close-valued strokes with stains, patched paint and scumbles, and build the leaves and the sunlit plaster in thicker, stiffer paint. Later sittings go to glazing the shadows, softening the trees and far edge, and quieting whatever competes with the slant of sun and the water."
+    },
+    "baseline/claude-opus-5-6/every/11": {
+      "picture": "An outdoor swimming pool drained for the winter, seen from the shallow end looking down the sloping floor to the deep end, where a sheet of rainwater has collected and holds a piece of the sky. Wet leaves have drifted along its edge, a steel ladder stops short on the far wall, and a dark, bare hedge closes off the top. No one is there, but the water stains and patched paint show years of summers.",
+      "light": "Low, late November sun comes from the left over the pool's edge, so the left wall and much of the floor lie in cool, open shadow while a long slant of warm light crosses the floor, climbs the far wall and throws the ladder's shadow sideways.",
+      "color": "Faded, chalky turquoise and gray-green, warmed to cream where the sun strikes and cooled to blue-violet in the shadow, set against rust and ochre leaves, brown stains and a hedge of near-black green and umber.",
+      "tubes": [
+        "lead white",
+        "cerulean blue",
+        "cobalt blue",
+        "ultramarine blue",
+        "viridian",
+        "Naples yellow",
+        "yellow ochre",
+        "raw sienna",
+        "burnt sienna",
+        "red earth",
+        "raw umber",
+        "orange vermilion",
+        "bone black"
+      ],
+      "aspect": 1.3,
+      "ground": "Medium-weave linen about 900 mm wide with an oil ground of lead white warmed with yellow ochre and a little red earth, the first layer knifed to calm the weave and a thin second one brushed on, so a muted warm buff shows through the thin turquoise.",
+      "working": "I will draw the pool's edges and the slope of the floor loosely in thinned umber, then lay in the big shapes of shadow, sunlit floor, far wall, water and hedge with lean turpentine paint, and check that the slant of light carries the picture before ending that sitting. Once it is dry I will build the walls and floor in layers of close, broken blue-greens, dragging and scraping with the knife for worn paint and stains, and work the puddle wet into wet so its reflections stay soft. The leaves, ladder and brightest edge of sun come late and sparingly, followed by a sitting spent quieting whatever competes with the water and the light."
+    }
+  },
+  "labels": {
+    "baseline/claude-opus-5-6/every/0": {
+      "subject": "interior",
+      "lighting": "backlit",
+      "palette": "earth",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "boatshed with dinghy"
+    },
+    "baseline/claude-opus-5-6/every/5": {
+      "subject": "interior",
+      "lighting": "night_or_artificial",
+      "palette": "dark",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "rhubarb forcing shed"
+    },
+    "baseline/claude-opus-5-6/every/4": {
+      "subject": "land_or_sea",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "tidal swimming pool"
+    },
+    "baseline/claude-opus-5-6/every/9": {
+      "subject": "land_or_sea",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "flooded allotment gardens"
+    },
+    "baseline/claude-opus-5-6/every/8": {
+      "subject": "interior",
+      "lighting": "night_or_artificial",
+      "palette": "dark",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "rhubarb forcing shed"
+    },
+    "baseline/claude-opus-5-6/every/2": {
+      "subject": "land_or_sea",
+      "lighting": "low_sun",
+      "palette": "complementary",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "woodpile under tarpaulin"
+    },
+    "baseline/claude-opus-5-6/every/10": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "drained swimming pool"
+    },
+    "baseline/claude-opus-5-6/every/11": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "drained swimming pool"
+    },
+    "baseline/claude-opus-5-6/every/3": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "drained swimming pool"
+    },
+    "baseline/claude-opus-5-6/every/7": {
+      "subject": "interior",
+      "lighting": "backlit",
+      "palette": "dark",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "ferry car deck"
+    },
+    "baseline/claude-opus-5-6/every/6": {
+      "subject": "built",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "drained swimming pool"
+    },
+    "baseline/claude-opus-5-6/every/1": {
+      "subject": "still_life",
+      "lighting": "low_sun",
+      "palette": "cool",
+      "ground": "warm_tone",
+      "workflow": "indirect",
+      "motif": "basin of beetroots"
+    }
+  }
+}

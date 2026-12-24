@@ -74,6 +74,10 @@ class AgyTests(unittest.IsolatedAsyncioTestCase):
                 await session.call_tool("paint", {"lua": "dab = b.touch"})
                 await session.call_tool("paint", {"lua": "dab(b, 0, 0)"})
                 await session.call_tool("look", {})
+                # finish_painting rejects in a sitting that added marks even after a whole-canvas look
+                painted_finish = await session.call_tool("finish_painting", {})
+                self.assertTrue(painted_finish.isError)
+                self.assertIn("painted in this sitting", painted_finish.content[0].text)
                 await session.call_tool("look", {"crop": "0,0,1,1"})
                 progress = []
 

@@ -176,6 +176,8 @@ class SittingEasel(ReadingEasel):
         if name == "finish_painting":
             if self.state["complete"]:
                 return self.completion()
+            if self.painting_count() > self.state["painting_before"]:
+                raise ValueError("finish_painting: you painted in this sitting; call end_sitting so you can return with fresh eyes (and let any critic visit), then take a whole-canvas look in normal color and call finish_painting")
             if not self.state["whole"]:
                 raise ValueError("finish_painting: take a whole-canvas look in normal color since your last marks before finishing")
             self.state["complete"] = True

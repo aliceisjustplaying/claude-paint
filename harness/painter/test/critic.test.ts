@@ -66,20 +66,20 @@ test("a later sitting's passages to take up: the open passages, then the critic'
 	assert.equal(passagesToTakeUp(s, false), "## Passages you left open\n\nYour open passages, from your journal handoff (notes/journal.md), quoted as you wrote them. They are what you noted last time, not the order of work: weigh each against the picture as a whole.\n\n> Open passages:\n> - the far shore: flat");
 	assert.equal(passagesToTakeUp(s, true), passagesToTakeUp(s, false) +
 		"\n\n## The critic's last visit\n\nThe critic's notes from its last visit (notes/critic.md), quoted as the critic wrote them. They are its view of the picture, not your list. " +
-		"Weigh each point against what you see, take up only what would clearly make the whole picture better, and say in your journal which you leave and why. " +
+		"Weigh each point seriously against what you see on the canvas — especially any weakness it identifies in drawing, light, depth or paint handling — take up what would make the whole picture stronger, and say in your journal which you leave and why. " +
 		"A point isn't first just because it is named: it competes with whatever would do most for the picture now. " +
 		"It doesn't see your code, masks or mixtures, so a method it suggests is one way to try, at the passage's real scale. " +
-		"When it says the picture is finished and you agree — or if you judge a remaining concern minor or speculative — take a whole-canvas look in normal color and call `finish_painting`.\n\n> From the critic's visit at the end of a sitting:\n>\n> Lift the sky.");
-	assert.match(passagesToTakeUp(s, 2), /## The critics' last visit[\s\S]*two independent readings, not your list and not a vote you need to satisfy unanimously[\s\S]*finish_painting/);
+		"When it says the picture is finished and you genuinely agree without making new marks in this sitting, take a whole-canvas look in normal color, record your reflections in your journal and call `finish_painting`; if you paint, end this sitting so you return with fresh eyes and a fresh critic visit before finishing.\n\n> From the critic's visit at the end of a sitting:\n>\n> Lift the sky.");
+	assert.match(passagesToTakeUp(s, 2), /## The critics' last visit[\s\S]*two independent readings, not your list[\s\S]*fresh sitting|without making new marks[\s\S]*finish_painting/);
 });
 
 test("revisit continuity, brevity guidance, verdict parsing, and unchanged-canvas skip", async () => {
 	const s = studio();
-	assert.doesNotMatch(visitMessage(s, "sitting", 1), /This is visit/);
-	const v2 = visitMessage(s, "sitting", 2);
-	assert.match(v2, /This is visit 2 on this painting\. After your first look, check the journal/);
-	assert.match(v2, /one short paragraph \(2-4 sentences\)/);
-	assert.match(v2, /2-3 short paragraphs/);
+	for (const n of [1, 2, 3]) assert.doesNotMatch(visitMessage(s, "sitting", n), /This is visit/);
+	const v4 = visitMessage(s, "sitting", 4);
+	assert.match(v4, /This is visit 4 on this painting\. After your first look, check the journal/);
+	assert.match(v4, /one short paragraph \(2-4 sentences\)/);
+	assert.match(v4, /2-3 short paragraphs/);
 	assert.deepEqual(parseVerdicts("From the critic's visit at the end of a sitting:\n\nVerdict: finished\nGreat."), ["finished"]);
 	assert.deepEqual(parseVerdicts("From the critic's visit at the end of a sitting:\n\nTwo independent readings.\n\n## Critic A\n\nVerdict: finished\nOk.\n\n## Critic B\n\nVerdict: not finished\nFix sky."), ["finished", "not finished"]);
 	assert.deepEqual(parseVerdicts("From the critic's visit at the end of a sitting:\n\nOnly one.\n\n## Critic A\n\nVerdict: finished\n\n## Critic B\n\nVisit unavailable."), ["finished", null]);

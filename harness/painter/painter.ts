@@ -66,6 +66,7 @@ export default function painter(pi: ExtensionAPI) {
 	const tpm = tokensPerMinuteFromEnv();
 	const limitWait = limitWaitFromEnv();
 	let sittingRecovery = process.env.PAINTER_SITTING_RECOVERY === "1";
+	const sittingPainted = process.env.PAINTER_SITTING_PAINTED === "1";
 	const passagesMode = process.env.PAINTER_OPEN_PASSAGES;
 	const critic = criticFromEnv();
 	let sitting = new AbortController();
@@ -94,7 +95,7 @@ export default function painter(pi: ExtensionAPI) {
 		unbind?.();
 		unbind = undefined;
 	});
-	for (const k of ["PAINTER_MAX_IMAGES", "PAINTER_MAX_IMAGE_MB", "PAINTER_INPUT_TPM", "PAINTER_LIMIT_PROBE_S", "PAINTER_LIMIT_GIVE_UP_H", "PAINTER_SITTING_RECOVERY", "PAINTER_OPEN_PASSAGES", "PAINTER_CRITIC"]) delete process.env[k];
+	for (const k of ["PAINTER_MAX_IMAGES", "PAINTER_MAX_IMAGE_MB", "PAINTER_INPUT_TPM", "PAINTER_LIMIT_PROBE_S", "PAINTER_LIMIT_GIVE_UP_H", "PAINTER_SITTING_RECOVERY", "PAINTER_SITTING_PAINTED", "PAINTER_OPEN_PASSAGES", "PAINTER_CRITIC"]) delete process.env[k];
 	const studio = process.cwd();
 	const read = createReadToolDefinition(studio);
 	const views = new Map<string, unknown[]>();
@@ -258,7 +259,7 @@ export default function painter(pi: ExtensionAPI) {
 		return { entries: [{ type: "context_edit" as const, targetId: last.sourceEntry.id, replacement: null }], continue: true };
 	});
 
-	registerEaselTools(pi, process.cwd(), limits);
+	registerEaselTools(pi, process.cwd(), limits, { paintedInSitting: sittingPainted });
 	if (critic) {
 		let askCount = 0;
 		const MAX_ASKS_PER_SITTING = 3;

@@ -23,8 +23,8 @@ Six failures without new marks or twelve total stop a run unfinished. Only an
 increase in recorded painting effects clears the stall count. A journal edit,
 a query or a missing effects file cannot reset it. A critic's verdict alone
 cannot end a painting. The painter finishes explicitly by calling
-`finish_painting` after a whole-canvas look in normal color since its last
-marks.
+`finish_painting` in a fresh sitting with no new marks on the painting, after a
+whole-canvas look in normal color.
 
 Keep the latest `Open passages:` list short and complete. The harness quotes it
 before the brief when a sitting resumes or the conversation is condensed, even

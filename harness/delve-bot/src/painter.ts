@@ -10,7 +10,7 @@ const asset = (name: string) => new URL(`../assets/${name}`, import.meta.url);
 const exec = promisify(execFile);
 
 // the house runner's (r40 r21_chains.py): its tools, its first message and its message for an interrupted sitting
-const TOOLS = "paint,look,note,status,log,read,finish_painting";
+const TOOLS = "paint,look,note,status,log,read";
 export const PAINTER_MSG = "Your brief is in BRIEF.md in this folder. Your last message is your reply: the " +
   "painting's title if you give it one and a few sentences about the picture. " +
   "At the end of a sitting you're continuing later, leave a handoff in your journal and last reply: passages still unresolved " +
@@ -18,8 +18,7 @@ export const PAINTER_MSG = "Your brief is in BRIEF.md in this folder. Your last 
   "what you observed and from recipes that failed (substrate and wetness, drying, recipe ratios, medium or thinner, brush load, " +
   "coverage and viewed result — never general behavioral rules or inspection checklists for yourself; label broader material " +
   "claims as hypotheses). Before retrying a failed recipe, identify what has changed and why that could address the observed " +
-  "failure. Record what you observed and what remains uncertain. Whenever you judge the painting finished, take a whole-canvas " +
-  "look in normal color since your last marks, record your reflections in your journal and call `finish_painting`.";
+  "failure. Record what you observed and what remains uncertain.";
 export const CONTINUE_MESSAGE = "Carry on where you left off.";
 
 export function painterJob(post: Post, root: { uri: string; cid: string }, instruction: string, config: Config): Job {

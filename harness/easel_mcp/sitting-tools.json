@@ -6,7 +6,7 @@
   },
   {
     "name": "finish_painting",
-    "description": "Finish the painting and end work on it. Can be called in any sitting once you have taken a whole-canvas look in normal color since your last marks on the painting. After calling finish_painting, give the painting's title (if you give it one) and a few sentences about the picture in your final reply.",
+    "description": "Finish the painting and end work on it. Can only be called in a fresh sitting in which you have made no marks on the painting, after taking a whole-canvas look in normal color. If you painted in this sitting, call end_sitting first so you can return with fresh eyes (and let any critic visit). After calling finish_painting, give the painting's title (if you give it one) and a few sentences about the picture in your final reply.",
     "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
   },
   {

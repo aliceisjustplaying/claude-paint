@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -65,10 +66,11 @@ esac
 	}
 });
 
-test("finish_painting requires only one whole-canvas look in normal color since the last paint", async () => {
+test("finish_painting requires a fresh sitting with no new painting marks and a whole-canvas look in normal color", async () => {
 	const studio = mkdtempSync(join(tmpdir(), "finish-tool-"));
 	mkdirSync(join(studio, "bin"));
 	mkdirSync(join(studio, "out/easel/painting"), { recursive: true });
+	mkdirSync(join(studio, "paintings/lua"), { recursive: true });
 	const path = "'" + (process.env.PATH ?? "/usr/bin:/bin").replaceAll("'", "'\\''") + "'";
 	writeFileSync(join(studio, "bin", "easel"), `#!/bin/sh
 PATH=${path}
@@ -81,25 +83,71 @@ case "$1" in
     ;;
 esac
 `, { mode: 0o755 });
-	const tools: Record<string, { execute: (...args: unknown[]) => Promise<{ content: { text?: string }[] }> }> = {};
-	registerEaselTools({ registerTool: (t: { name: string }) => { tools[t.name] = t as never; } } as never, studio, {} as never);
+	const makeTools = (options?: { paintedInSitting?: boolean }) => {
+		const tools: Record<string, { execute: (...args: unknown[]) => Promise<{ content: { text?: string }[] }> }> = {};
+		registerEaselTools({ registerTool: (t: { name: string }) => { tools[t.name] = t as never; } } as never, studio, {} as never, options);
+		return tools;
+	};
 	try {
-		await assert.rejects(tools.finish_painting.execute("id", {}), /whole-canvas look in normal color/);
-		await tools.look.execute("id", { crop: "0,0,10,10" });
-		await tools.look.execute("id", { mode: "value" });
-		await tools.look.execute("id", { scratch: true });
-		await assert.rejects(tools.finish_painting.execute("id", {}), /whole-canvas look in normal color/);
-		await tools.look.execute("id", {});
-		// painting again invalidates wholeLook until a fresh whole look is taken
-		await tools.paint.execute("id", { lua: "print(1)" });
-		await assert.rejects(tools.finish_painting.execute("id", {}), /whole-canvas look in normal color/);
-		await tools.look.execute("id", {});
-		const done = await tools.finish_painting.execute("id", {});
+		// Painting in a sitting blocks finish_painting even after a fresh whole-canvas look
+		const paintedSitting = makeTools();
+		await paintedSitting.paint.execute("id", { lua: "b:stroke({{0,0},{10,10}})" });
+		await paintedSitting.look.execute("id", {});
+		await assert.rejects(paintedSitting.finish_painting.execute("id", {}), /you painted in this sitting/);
+		assert.equal(existsSync(join(studio, "out/easel/finished.json")), false);
+
+		// A resumed sitting that already painted marks is also blocked
+		const continuedSitting = makeTools({ paintedInSitting: true });
+		await continuedSitting.look.execute("id", {});
+		await assert.rejects(continuedSitting.finish_painting.execute("id", {}), /you painted in this sitting/);
+
+		// A fresh sitting requires a whole-canvas normal-color look, allows scratch and zero-mark queries, then finishes
+		const freshSitting = makeTools();
+		await assert.rejects(freshSitting.finish_painting.execute("id", {}), /whole-canvas look in normal color/);
+		await freshSitting.look.execute("id", { crop: "0,0,10,10" });
+		await freshSitting.look.execute("id", { mode: "value" });
+		await freshSitting.look.execute("id", { scratch: true });
+		await freshSitting.paint.execute("id", { lua: "b:stroke({{0,0},{10,10}})", scratch: true });
+		await assert.rejects(freshSitting.finish_painting.execute("id", {}), /whole-canvas look in normal color/);
+		await freshSitting.look.execute("id", {});
+
+		// A non-marking Lua query confirmed by painting-effects.json does not block finishing
+		const initialLua = "--@ chunk 1\ncanvas{}\n";
+		writeFileSync(join(studio, "paintings/lua/painting.lua"), initialLua);
+		writeFileSync(join(studio, "out/easel/painting/painting-effects.json"), JSON.stringify({
+			source_sha256: createHash("sha256").update(initialLua).digest("hex"),
+			mark_effects: [1],
+		}));
+		writeFileSync(join(studio, "bin", "easel"), `#!${process.execPath}
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const cmd = process.argv[2];
+if (cmd === 'status') console.log('test canvas');
+else if (cmd === 'do') {
+  const lua = fs.readFileSync(0, 'utf8');
+  if (!process.argv.includes('--scratch')) {
+    const prev = fs.readFileSync('paintings/lua/painting.lua', 'utf8');
+    const next = prev + '--@ chunk 2\\n' + lua + '\\n';
+    fs.writeFileSync('paintings/lua/painting.lua', next);
+    const marks = /stroke/.test(lua) ? 1 : 0;
+    fs.writeFileSync('out/easel/painting/painting-effects.json', JSON.stringify({
+      source_sha256: createHash('sha256').update(next).digest('hex'),
+      mark_effects: [1, marks],
+    }));
+  }
+  console.log('day 1, 09:00\\nok \\u00b7 chunk 2');
+} else if (cmd === 'look') {
+  fs.writeFileSync('out/easel/painting/view.png', '');
+  console.log('out/easel/painting/view.png (10x10)');
+}
+`, { mode: 0o755 });
+		await freshSitting.paint.execute("id", { lua: "print(wait(0))" });
+		const done = await freshSitting.finish_painting.execute("id", {});
 		assert.match(done.content[0].text ?? "", /The painting is finished\./);
 		assert.equal(existsSync(join(studio, "out/easel/finished.json")), true);
-		await assert.rejects(tools.paint.execute("id", { lua: "print(2)" }), /already finished/);
+		await assert.rejects(freshSitting.paint.execute("id", { lua: "print(2)" }), /already finished/);
 		// idempotent second call
-		const again = await tools.finish_painting.execute("id", {});
+		const again = await freshSitting.finish_painting.execute("id", {});
 		assert.match(again.content[0].text ?? "", /The painting is finished\./);
 	} finally {
 		rmSync(studio, { recursive: true, force: true });

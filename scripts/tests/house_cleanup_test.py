@@ -123,6 +123,8 @@ class HouseCleanupTests(unittest.TestCase):
                     self.assertEqual(runner.painter_env(model, message),
                                      dict(CUSTOM="kept", PAINTER_SITTING_RECOVERY="1", PAINTER_OPEN_PASSAGES="1"))
                 self.assertEqual(runner.painter_env(model, runner.PAINTER_MSG), dict(CUSTOM="kept"))
+                self.assertEqual(runner.painter_env(model, runner.CONTINUE_MESSAGE, painted=True),
+                                 dict(CUSTOM="kept", PAINTER_SITTING_PAINTED="1"))
 
     def test_explicit_finish_painting_finishes_in_any_sitting_and_zero_marks_alone_does_not(self):
         for path in self.runners:
@@ -186,6 +188,11 @@ class HouseCleanupTests(unittest.TestCase):
                 os.utime(notes, (200, 200))
                 self.assertEqual(runner.critic_verdicts(self.studio, 200), ["finished", None])
                 self.assertIsNone(runner.critic_verdict(self.studio, 200))
+                # Three-critic council format: unanimous finished vs split on Critic C
+                notes.write_text(runner.CRITIC_SITTING_HEADER + "\n\nThree independent readings.\n\n## Critic A\n\nVerdict: finished\nGood.\n\n## Critic B\n\nVerdict: finished\nStrong.\n\n## Critic C\n\nVerdict: not finished\nRework sky.\n")
+                os.utime(notes, (200, 200))
+                self.assertEqual(runner.critic_verdicts(self.studio, 200), ["finished", "finished", "not finished"])
+                self.assertEqual(runner.critic_verdict(self.studio, 200), "not finished")
                 # Fresh asked visit counts when no visit failure marker exists (supports H3 unchanged-canvas skip)
                 notes.write_text(runner.CRITIC_ASKED_HEADER + "\n\nVerdict: finished\n")
                 os.utime(notes, (200, 200))
@@ -735,6 +742,7 @@ class HouseCleanupTests(unittest.TestCase):
                         commands = [
                             f"101 {easel} paint",
                             f"102 {easel} serve painting",
+                            f"118 {easel} session painting",
                             f"103 {studio}3/bin/easel paint",
                             f"104 /usr/bin/printf {easel} paint",
                             f"105 /usr/bin/editor {studio}/notes/easel_guide.md",
@@ -761,7 +769,7 @@ class HouseCleanupTests(unittest.TestCase):
                              patch.object(runner, "log"):
                             runner.stop_leftovers(studio, keep_server=keep_server)
                         killed = [call.args[0] for call in run.call_args_list[1:]]
-                        expected = ["101", "115", "116"] if keep_server else ["101", "102", "115", "116"]
+                        expected = ["101", "115", "116"] if keep_server else ["101", "102", "118", "115", "116"]
                         self.assertEqual(killed, [["kill", pid] for pid in expected])
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "uses Linux argv[0] process display")

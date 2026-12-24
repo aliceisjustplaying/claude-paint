@@ -9,7 +9,9 @@
  * The easel is opened by the runner before the painter starts and stays open across sittings;
  * if it isn't (a first run, a crash), the first tool call opens it, which replays the log.
  */
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Type } from "@earendil-works/pi-ai";
 import { createReadToolDefinition, defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { JOURNAL, reviseJournal } from "./journal.ts";
@@ -35,12 +37,43 @@ const label = (scratch?: boolean) => (scratch ? "[scratch canvas]" : "[painting]
 const tag = (p: { scratch?: boolean }, t: string) => `${label(p.scratch)}\n${t}`;
 
 export const FINISH_PAINTING_DESCRIPTION =
-	"Finish the painting and end work on it. Can be called in any sitting once you have taken a whole-canvas look in normal color since your last marks on the painting. " +
+	"Finish the painting and end work on it. Can only be called in a fresh sitting in which you have made no marks on the painting, after taking a whole-canvas look in normal color. " +
+	"If you painted in this sitting, end the sitting first so you can return with fresh eyes (and let any critic visit). " +
 	"After calling finish_painting, give the painting's title (if you give it one) and a few sentences about the picture in your final reply.";
 
-export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: PruneLimits): void {
+/** Engine-recorded mark counts from painting-effects.json when valid for painting.lua, else undefined. */
+function paintingEffects(studio: string): { effects: number; chunks: number } | undefined {
+	const source = join(studio, "paintings/lua/painting.lua");
+	if (!existsSync(source)) return { effects: 0, chunks: 0 };
+	const evidencePath = join(studio, "out/easel/painting/painting-effects.json");
+	if (!existsSync(evidencePath)) return undefined;
+	try {
+		const text = readFileSync(source);
+		const evidence = JSON.parse(readFileSync(evidencePath, "utf8")) as { source_sha256?: unknown; mark_effects?: unknown };
+		const chunks = text.toString("utf8").split("\n").filter((line) => line.startsWith("--@ chunk ")).length;
+		if (
+			evidence.source_sha256 !== createHash("sha256").update(text).digest("hex") ||
+			!Array.isArray(evidence.mark_effects) ||
+			evidence.mark_effects.length !== chunks ||
+			evidence.mark_effects.some((n) => typeof n !== "number" || !Number.isInteger(n) || n < 0)
+		) {
+			return undefined;
+		}
+		return { effects: (evidence.mark_effects as number[]).reduce((a, b) => a + b, 0), chunks };
+	} catch {
+		return undefined;
+	}
+}
+
+export function registerEaselTools(
+	pi: ExtensionAPI,
+	studio: string,
+	limits: PruneLimits,
+	options: { paintedInSitting?: boolean } = {},
+): void {
 	const read = createReadToolDefinition(studio);
 	let wholeLook = false;
+	let paintedInSitting = Boolean(options.paintedInSitting);
 	pi.registerTool({
 		...defineTool({
 			name: "reference_list",
@@ -87,8 +120,16 @@ export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: Pru
 				if (p.new_scratch && !p.scratch) throw new Error("paint: new_scratch goes with scratch: true");
 				if (!p.scratch && isFinished(studio)) throw new Error("paint: the painting is already finished");
 				try {
+					const before = !p.scratch ? paintingEffects(studio) : undefined;
 					const reply = text(tag(p, paintReply(await atEasel(studio, ["do", "-", ...on(p), ...(p.new_scratch ? ["--new"] : [])], p.lua, signal))));
-					if (!p.scratch) wholeLook = false;
+					if (!p.scratch) {
+						const after = paintingEffects(studio);
+						const marked = before === undefined || after === undefined || after.chunks <= before.chunks || after.effects > before.effects;
+						if (marked) {
+							wholeLook = false;
+							paintedInSitting = true;
+						}
+					}
 					return reply;
 				} catch (e) {
 					throw new Error(hideCounters((e as Error).message));
@@ -109,6 +150,9 @@ export function registerEaselTools(pi: ExtensionAPI, studio: string, limits: Pru
 			async execute() {
 				if (isFinished(studio)) {
 					return text("The painting is finished. Give the painting's title (if you give it one) and a few sentences about the picture in your final reply.");
+				}
+				if (paintedInSitting) {
+					throw new Error("finish_painting: you painted in this sitting; end this sitting so you can return with fresh eyes (and let any critic visit), then take a whole-canvas look in normal color and call finish_painting");
 				}
 				if (!wholeLook) {
 					throw new Error("finish_painting: take a whole-canvas look in normal color since your last marks before finishing");

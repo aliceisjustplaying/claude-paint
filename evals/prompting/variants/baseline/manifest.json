@@ -1,0 +1,44 @@
+{
+  "id": "baseline",
+  "axis": "none",
+  "hypothesis": "The prompts as committed.",
+  "bundles": {
+    "painter": [
+      "harness/painter/system_prompt.md",
+      {"path": "scripts/claude_easel", "from": "Use the easel MCP tools. The studio has already rolled", "to": "a few sentences about the painting and stop."},
+      "notes/round29/runner/brief_template.md",
+      {"path": "atelier/house/r21_chains.py", "from": "OPENING[\"every\"] = (", "to": "reference images or image models.\")"},
+      {"path": "atelier/house/r21_chains.py", "from": "READING[\"every\"] = (", "to": "as needed.\")"},
+      "harness/easel_mcp/launch-message.txt",
+      "harness/easel_mcp/sitting-message.txt",
+      "harness/easel_mcp/finishing-message.txt",
+      "harness/easel_mcp/finishing-message-council.txt",
+      "harness/easel_mcp/finishing-message-self.txt",
+      "harness/easel_mcp/tools.json",
+      "harness/easel_mcp/sitting-tools.json",
+      "harness/easel_mcp/critic-tools.json",
+      "notes/easel_guide.md",
+      "notes/techniques.md",
+      "notes/round29/runner/studio_notes.md",
+      "notes/research/every_materials.md",
+      "notes/research/oil_paint_physics.md"
+    ],
+    "critic": [
+      "harness/painter/critic_system_prompt.md",
+      {"path": "harness/painter/visit.ts", "from": "export function visitMessage", "to": "].join(\"\\n\\n\");"},
+      {"path": "harness/easel_mcp/server.py", "from": "\"Look at the painting as it is now.", "to": "options explicitly.\""}
+    ],
+    "atelier": [
+      "atelier/texts/system_prompt.md",
+      "atelier/texts/brief_template.md",
+      "atelier/texts/opening_free.md",
+      "atelier/texts/opening_theme.md",
+      "atelier/texts/launch_message.md",
+      "atelier/texts/sitting_message.md",
+      "atelier/texts/continue_message.md"
+    ],
+    "agy": [
+      "harness/agy/painter.md"
+    ]
+  }
+}

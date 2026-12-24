@@ -1,0 +1,51 @@
+{
+  "subject": {
+    "land_or_sea": "open landscape, coast, sea or sky",
+    "still_life": "arranged or found objects",
+    "interior": "a room or enclosed space is the subject",
+    "person": "a figure, portrait or group is the subject",
+    "built": "buildings, streets, industry, infrastructure",
+    "abstract": "non-representational or geometric",
+    "plant_or_animal": "a plant, animal or natural object seen for itself",
+    "invented": "an impossible, surreal or imagined scene",
+    "other": "none of these"
+  },
+  "lighting": {
+    "diffuse_day": "ordinary or midday daylight",
+    "low_sun": "dawn, sunset, golden hour, dusk",
+    "overcast": "flat gray light, fog, mist",
+    "directional": "one strong directional light, natural or not",
+    "night_or_artificial": "night, lamps, screens, fire",
+    "backlit": "the main forms against the light",
+    "none": "even studio light, or light is not a concern",
+    "other": "none of these"
+  },
+  "palette": {
+    "earth": "ochres, umbers, siennas lead",
+    "cool": "blues, grays, cool greens lead",
+    "warm_chromatic": "strong reds, oranges, yellows lead",
+    "limited": "monochrome or two or three tubes",
+    "high_key": "pale, pastel, close to white",
+    "dark": "mostly dark, tenebrist",
+    "complementary": "built on an opposition of two strong hues",
+    "other": "none of these"
+  },
+  "ground": {
+    "white": "white or near-white oil ground",
+    "warm_tone": "toned with ochre, umber, red or another warm color",
+    "cool_tone": "toned gray, blue or another cool or neutral color",
+    "absorbent": "chalk, gesso or another absorbent ground, whatever its color",
+    "raw": "raw or sized cloth left to show",
+    "paper": "paper or pastel support",
+    "other": "none of these"
+  },
+  "workflow": {
+    "indirect": "thin lay-in, then body paint, then glazes or later layers over dry paint",
+    "direct": "alla prima, wet into wet, finished as it goes",
+    "thick": "impasto or knife from early on",
+    "broken": "scumble, dry brush or separate touches of color build the picture",
+    "stain": "washes or stains carry it",
+    "flat": "hard-edged or flat shapes laid beside or over each other",
+    "other": "none of these"
+  }
+}

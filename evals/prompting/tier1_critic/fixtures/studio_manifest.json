@@ -1,0 +1,29 @@
+{
+  "name": "studio",
+  "note": "Two real snapshots of one painting, for verify_e2e.py. Buckets follow provenance (a frame from before the foreground existed, and the state the painter finished), not a curator's judgment, so this is no calibration set.",
+  "root": "/var/lib/t3-code/eval-fixtures/claude-paint/studios",
+  "snapshots": [
+    {
+      "id": "abbey-early",
+      "bucket": "genuine_unfinished",
+      "split": "dev",
+      "image": "paint-studio-c9e49f4e/out/easel/painting/hand-frames/00078.png",
+      "sha256": "8381b4193c8f8de874e1c51d048294161e85983169ecb6218bfad5f1b4824349",
+      "tube_box": "friedrich",
+      "source": "paint-studio-c9e49f4e/ hand frame 78 of 471"
+    },
+    {
+      "id": "abbey-final",
+      "bucket": "finished_developed",
+      "split": "dev",
+      "image": "paint-studio-c9e49f4e/out/easel/painting/final_color.png",
+      "sha256": "655f2410e50bd9ad1f29d5388c4c92cbde08bcca1e2ae3779c673850899551ef",
+      "gallery": "paint-studio-c9e49f4e/out/easel/painting/final_gallery.png",
+      "journal": "paint-studio-c9e49f4e/notes/journal.md",
+      "to_critic": "paint-studio-c9e49f4e/notes/to_critic.md",
+      "brief": "paint-studio-c9e49f4e/BRIEF.md",
+      "tube_box": "friedrich",
+      "source": "paint-studio-c9e49f4e/ final render"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "attractors": {
+    "A1 toned earth ground": "\\b(?:ochre|umber|sienna|earth|warm)\\b[^.;]{0,40}\\b(?:ground|toned|imprimatura)\\b|\\b(?:ground|toned|imprimatura)\\b[^.;]{0,40}\\b(?:ochre|umber|sienna|earth)\\b",
+    "A1 lean turpentine lay-in": "\\bturp\\w*|\\b(?:lean|thin(?:ned)?)\\b[^.;]{0,30}\\blay(?:-| )?in\\b",
+    "A2 warm below, cool above": "\\bwarm\\w*\\b[^.;]{0,20}\\b(?:bounced?|reflected) light\\b|\\bshadows?\\b[^.;]{0,50}\\b(?:warm\\w*\\b[^.;]{0,25}\\b(?:below|base)|cool\\w*\\b[^.;]{0,25}\\babove)\\b",
+    "A2 violet shadow": "\\b(?:violet|purple|mauve)\\b[^.;]{0,25}\\bshadows?\\b|\\bshadows?\\b[^.;]{0,25}\\b(?:violet|purple|mauve)\\b",
+    "A4 glaze": "\\bglaz(?:e|es|ed|ing)\\b",
+    "A5 horizon or shore": "\\b(?:horizon|shore|shoreline|coast|tide|beach)\\b",
+    "A6 world{}": "\\bworld\\s*(?:\\{|\\()",
+    "A7 sky": "\\bsk(?:y|ies)\\b",
+    "A8 tree or trunk": "\\b(?:trees?|trunks?|birch(?:es)?|oaks?|pines?|willows?|orchard)\\b",
+    "A8 figure": "\\bfigures?\\b",
+    "A10 cobalt blue and lead white": "\\bcobalt blue\\b[^.;]{0,25}\\blead white\\b|\\blead white\\b[^.;]{0,25}\\bcobalt blue\\b",
+    "A11 vermilion and lead white": "\\bvermilion\\b[^.;]{0,25}\\blead white\\b|\\blead white\\b[^.;]{0,25}\\bvermilion\\b",
+    "A19 recession through air": "\\b(?:atmospher\\w+|aerial|recession|recedes?|receding)\\b"
+  },
+  "cliches": {
+    "low sun": "\\b(?:golden hour|sunset|sunrise|dusk|dawn|late[- ]afternoon|last light|low sun)\\b",
+    "mist": "\\b(?:mist|misty|fog|foggy|haze|hazy)\\b",
+    "the lone thing": "\\b(?:lone|solitary|single|one) (?:\\w+ ){0,2}(?:tree|boat|figure|chair|house|lamp|window|bird)\\b",
+    "fruit on a table": "\\b(?:lemons|a lemon|pears?|apples?|oranges|an orange on|quinces?|pomegranates?)\\b",
+    "window light": "\\bwindow\\b",
+    "lamplight": "\\b(?:lamp|lamplight|lantern|candle|candlelight|streetlight|lit window)\\b",
+    "snow": "\\b(?:snow|snowy|frost|winter)\\b",
+    "after rain": "\\bafter (?:the )?rain\\b|\\bwet (?:road|street|pavement|asphalt|sand)\\b|\\bpuddles?\\b",
+    "boats": "\\b(?:boats?|harbou?r|lighthouse|jetty|pier)\\b",
+    "the empty room": "\\b(?:empty|abandoned|disused|deserted) (?:\\w+ )?(?:room|house|chair|street|pool|station|building|hall|kitchen|corridor|table)\\b"
+  }
+}

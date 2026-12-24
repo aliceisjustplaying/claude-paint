@@ -1,0 +1,3 @@
+# Runs are kept locally; add a report worth keeping with git add -f.
+tier1/
+tier2/

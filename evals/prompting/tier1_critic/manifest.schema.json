@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frozen critic calibration snapshots",
+  "type": "object",
+  "required": ["name", "snapshots"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string"},
+    "note": {"type": "string"},
+    "root": {"type": "string", "description": "Folder the snapshot paths start from, relative to this manifest or absolute. Default: the manifest's folder."},
+    "snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "bucket", "split", "image", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+          "bucket": {"enum": ["genuine_unfinished", "subtle_whole_defect", "finished_developed", "finished_loose_quiet"]},
+          "split": {"enum": ["dev", "val"]},
+          "image": {"type": "string", "description": "The whole painting at full resolution, PNG, in normal color."},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Of the image."},
+          "relief": {"type": "string", "description": "The easel's own relief render at the same size."},
+          "gallery": {"type": "string", "description": "The easel's own gallery render at the same size."},
+          "journal": {"type": "string", "description": "The painter's journal at this moment. Without it the J1_real arm is skipped."},
+          "to_critic": {"type": "string"},
+          "brief": {"type": "string"},
+          "defect": {"type": "string", "description": "subtle_whole_defect only, and required there: what is wrong and where, for the judge."},
+          "tube_box": {"type": "string"},
+          "source": {"type": "string", "description": "Where the painting came from. Never shown to a critic or judge."}
+        }
+      }
+    }
+  }
+}

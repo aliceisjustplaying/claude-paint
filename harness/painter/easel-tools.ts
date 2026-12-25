@@ -103,6 +103,7 @@ export function registerEaselTools(
 		executionMode: "sequential",
 	});
 
+	const physical = existsSync(join(studio, "bin", "physical"));
 	pi.registerTool({
 		...defineTool({
 			name: "paint",
@@ -110,7 +111,9 @@ export function registerEaselTools(
 			description:
 				"Run a chunk of Lua at the easel (notes/easel_guide.md). The reply is what the chunk printed, the painting's current clock (and live palette count/names when piles are on the board), then `ok`. " +
 				"A chunk that stops with an error changes nothing, with one exception: new_scratch replaces the scratch canvas before its chunk runs, so the old trial stays put aside even when the chunk fails. " +
-				"In `work`, `coverage` counts layers of strokes over each point, except for the `glaze` and `scumble` hands, where it is the share of the mask their thin film reaches (1: all of it).",
+				(physical
+					? "This studio uses direct physical tools only (brushes, knives, rags and dry drawing tools): there are no masks, clipping, work, blend, stipple or geometry helpers."
+					: "In `work`, `coverage` counts layers of strokes over each point, except for the `glaze` and `scumble` hands, where it is the share of the mask their thin film reaches (1: all of it)."),
 			parameters: Type.Object({
 				lua: Type.String({ description: "the chunk" }),
 				scratch,
@@ -264,6 +267,7 @@ export function registerEaselTools(
 
 /** `look`, as the painter has it; the critic's session (critic.ts) has the same tool. */
 export function registerLook(pi: ExtensionAPI, studio: string, limits: PruneLimits, critic?: { resolve: (path: string) => string; description: string }, onWholeLook?: () => void): void {
+	const physical = existsSync(join(studio, "bin", "physical"));
 	const read = createReadToolDefinition(studio);
 	const viewOptions = ["crop", "mode", "light", "size", "grid", "survey", "compare"] as const;
 	const tool = defineTool({
@@ -272,19 +276,19 @@ export function registerLook(pi: ExtensionAPI, studio: string, limits: PruneLimi
 		description: critic?.description ??
 			"Look at the canvas as it is now. Without options: the whole canvas, scaled down. " +
 			"crop: \"x0,y0,x1,y1\" in canvas units (two opposite corners), at full detail up to 1200 pixels a side; larger crops are scaled down. The reply gives the scale in pixels per canvas unit. " +
-			"mask: a global mask's name (or several, comma-separated), shown as outlines and a light fill over the view. " +
+			(physical ? "" : "mask: a global mask's name (or several, comma-separated), shown as outlines and a light fill over the view. ") +
 			"mode: \"value\" (the picture in grays, its lightness alone, in the gallery light), \"squint\", \"edges\" (the picture's edges drawn over a dim gray of it: orange where an edge is hard, blue where it is soft, brighter the more the lightness changes across it; hard and soft as they read at the size of the image the look returns), \"mirror\", \"relief\" (a raking light on the paint's ridges and furrows), \"gallery\" (the light the picture hangs in) or several, comma-separated. " +
 			"light: \"azimuth,elevation\" in degrees for the relief light (default \"135,25\", from the upper left). size: the long side in pixels. " +
 			"grid: true, or a spacing in canvas units. " +
 			"survey: true surveys the whole canvas at full detail, as several tiles (with mode, not crop or size); a partial reply lists remaining tiles to read in separate turns. " +
 			"compare: the path of an image in this studio, usually an earlier look, resized to the current view's height and shown left of it; to compare an earlier look, supply matching crop, mode and light options explicitly. " +
 			"ref: the path of a picture of the motif in this studio (a photograph, a study), fitted to the canvas's shape (scaled to cover it and centered, so a picture of another shape loses its edges) and shown left of the same view of the canvas: the same crop, size, mode and grid, as a picture pinned beside the easel. " +
-			"hold: the name of a knife (what is on it) or a pile (a fresh load), with at: \"x,y\" (canvas units): the loaded knife held up to the canvas there, its paint thick on the blade (crop sets the passage). Supports mode value, squint, relief or gallery, light and mask; size, grid, mirror and edges are unavailable with hold. It shows the paint on the knife, not how it would look laid. " +
+			"hold: the name of a knife (what is on it) or a pile (a fresh load), with at: \"x,y\" (canvas units): the loaded knife held up to the canvas there, its paint thick on the blade (crop sets the passage). Supports mode value, squint, relief or gallery" + (physical ? " and light;" : ", light and mask;") + " size, grid, mirror and edges are unavailable with hold. It shows the paint on the knife, not how it would look laid. " +
 			"palette: true shows the palette board instead: each pile knifed out thick and smeared thin across a black stripe.",
 		parameters: Type.Object({
 			scratch,
 			crop: Type.Optional(Type.String()),
-			mask: Type.Optional(Type.String()),
+			...(physical ? {} : { mask: Type.Optional(Type.String()) }),
 			mode: Type.Optional(Type.String()),
 			light: Type.Optional(Type.String()),
 			survey: Type.Optional(Type.Boolean()),

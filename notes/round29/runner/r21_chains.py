@@ -29,6 +29,7 @@ from copied_shapes import copied_shapes
 # a studio's box comes from its bin/box and a painting's log; an inherited EASEL_BOX would conflict with both
 # (review 2026-09-29): the runner and everything it starts run without it
 os.environ.pop("EASEL_BOX", None)
+os.environ.pop("EASEL_PHYSICAL", None)
 
 HOME = Path.home()
 A = HOME / "src/a"
@@ -137,7 +138,7 @@ def return_message(sittings):
     added no marks without calling `finish_painting`). Omit the previous reply on finishing sittings."""
     latest = next((s for s in reversed(sittings)
                    if s.get("status") == "completed" or added_painting(s)), {})
-    if latest.get("status") == "completed" and added_painting(latest) and latest.get("critic_verdict") == "finished":
+    if (latest.get("status") == "completed" and added_painting(latest) and latest.get("critic_verdict") == "finished" and latest.get("open_passages_none")):
         return FINISHING_MESSAGE_COUNCIL if (latest.get("critic_count") or 1) >= 2 else FINISHING_MESSAGE
     if (latest.get("status") == "completed"
             and latest.get("critic_verdict") is None
